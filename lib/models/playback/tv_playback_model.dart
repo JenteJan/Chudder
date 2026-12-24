@@ -38,6 +38,22 @@ class TvPlaybackModel extends PlaybackModel {
   static DateTime? _lastScheduledAt;
   static String? _lastGuideProgId;
   static bool _isSwitching = false;
+
+  /// The guide has a hole here, or has run out: nothing was on air when it was
+  /// last looked at.
+  static bool _inGap = false;
+
+  /// Until when the tick leaves the guide alone. A programme that is not on
+  /// air stays that way for as long as a hole in the guide lasts, or for as
+  /// long as this device's clock is ahead of the server's, and every tick of
+  /// it fetched the whole channel list again.
+  static DateTime? _notBefore;
+
+  /// How long a look that found no programme coming up either is good for.
+  static const _gapLook = Duration(minutes: 5);
+
+  /// How soon the guide is asked again after it did not answer.
+  static const _retryAfter = Duration(seconds: 15);
   final ChannelModel channel;
 
   final bool isNativePlayerBackend;
@@ -96,6 +112,8 @@ class TvPlaybackModel extends PlaybackModel {
     _refreshTimer?.cancel();
     _refreshTimer = null;
     _lastScheduledAt = null;
+    _inGap = false;
+    _notBefore = null;
   }
 
   void _tick(Ref ref) {
@@ -113,7 +131,7 @@ class TvPlaybackModel extends PlaybackModel {
     final now = DateTime.now();
 
     if (!_isProgramValid(currentProgram, now)) {
-      _switchProgram(ref);
+      if (_notBefore?.isAfter(now) != true) _switchProgram(ref);
       return;
     }
 
@@ -132,20 +150,38 @@ class TvPlaybackModel extends PlaybackModel {
   Future<void> _switchProgram(Ref ref) async {
     if (_isSwitching) return;
     _isSwitching = true;
+    _notBefore = DateTime.now().add(_retryAfter);
     try {
       final currentModel = ref.read(playBackModel);
       if (currentModel is! TvPlaybackModel) {
         return;
       }
 
-      final tempState = await ref.read(liveTvProvider.notifier).fetchDashboard();
+      // Looking again in a gap, only this channel's programmes: the channels
+      // are the ones of a moment ago, and fetching them empties the rows of a
+      // guide that is open.
+      final wasInGap = _inGap;
+      final liveTv = ref.read(liveTvProvider.notifier);
+      final tempState = wasInGap ? ref.read(liveTvProvider) : await liveTv.fetchDashboard();
       final updatedChannel =
           tempState.channels.firstWhereOrNull((c) => c.id == currentModel.channel.id) ?? currentModel.channel;
-      final currentChannelPrograms = await ref.read(liveTvProvider.notifier).fetchPrograms(updatedChannel);
-      final channelWithPrograms = updatedChannel.copyChannelWith(programs: currentChannelPrograms);
+      final askedAt = DateTime.now();
+      final currentChannelPrograms = wasInGap
+          ? await liveTv.fetchProgramsForChannel(updatedChannel.copyChannelWith(startDate: askedAt, endDate: askedAt))
+          : await liveTv.fetchPrograms(updatedChannel);
 
       final now = DateTime.now();
-      final prog = channelWithPrograms.currentProgram;
+      final onAir = [?updatedChannel.iCurrentProgram, ...currentChannelPrograms]
+          .firstWhereOrNull((program) => _isProgramValid(program, now));
+      final next = currentChannelPrograms
+          .where((program) => program.startDate.isAfter(now))
+          .sortedBy((program) => program.startDate)
+          .firstOrNull;
+      // In a gap the one coming up is shown, if there is one; never one that
+      // has ended.
+      final prog = onAir ?? next;
+      final channelWithPrograms = (prog == null ? updatedChannel.withoutProgress() : updatedChannel)
+          .copyChannelWith(programs: currentChannelPrograms);
 
       final start = prog?.startDate ?? now;
       final end = prog?.endDate ?? now;
@@ -162,18 +198,28 @@ class TvPlaybackModel extends PlaybackModel {
       final newModel = latestModel.copyWith(
         channel: channelWithPrograms,
         currentProgram: prog,
+        noProgram: prog == null,
         position: newPosition,
         duration: newDuration,
       );
 
       ref.read(playBackModel.notifier).update((state) => newModel);
-      ref.read(liveProgrammeProgressProvider.notifier).state = (position: newPosition, duration: newDuration);
+      ref.read(liveProgrammeProgressProvider.notifier).state =
+          prog == null ? null : (position: newPosition, duration: newDuration);
 
-      if (prog != null && prog.endDate.isAfter(now)) {
-        _scheduleRefreshAt(prog.endDate, ref);
-      }
+      _inGap = onAir == null;
+      final lookAt = onAir?.endDate ?? next?.startDate ?? now.add(_gapLook);
+      _notBefore = lookAt;
+      _scheduleRefreshAt(lookAt, ref);
 
+      // Still nothing: the native player's guide has been told so already.
+      if (wasInGap && prog == null) return;
       await _sendNativeGuideUpdate(ref, prog, channelWithPrograms, tempState, latestModel.isNativePlayerBackend);
+    } catch (_) {
+      // Not left to the tick: in a gap with no programme to show it has
+      // nothing to go by.
+      if (_tickTimer != null) _scheduleRefreshAt(DateTime.now().add(_retryAfter), ref);
+      rethrow;
     } finally {
       _isSwitching = false;
     }
@@ -338,6 +384,9 @@ class TvPlaybackModel extends PlaybackModel {
   PlaybackModel copyWith({
     ChannelModel? channel,
     ChannelProgram? currentProgram,
+
+    /// Lets go of the programme, which a null [currentProgram] keeps.
+    bool noProgram = false,
     bool? isNativePlayerBackend,
     PlaybackInfoResponse? playbackInfo,
     ItemBaseModel? item,
@@ -350,7 +399,7 @@ class TvPlaybackModel extends PlaybackModel {
   }) =>
       TvPlaybackModel(
         channel: channel ?? this.channel,
-        currentProgram: currentProgram ?? this.currentProgram,
+        currentProgram: noProgram ? null : currentProgram ?? this.currentProgram,
         isNativePlayerBackend: isNativePlayerBackend ?? this.isNativePlayerBackend,
         playbackInfo: playbackInfo ?? this.playbackInfo,
         item: item ?? this.item,

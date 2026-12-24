@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import 'package:auto_route/auto_route.dart';
@@ -6,6 +8,7 @@ import 'package:iconsax_plus/iconsax_plus.dart';
 import 'package:intl/intl.dart';
 
 import 'package:chudder/models/items/channel_model.dart';
+import 'package:chudder/models/items/channel_program.dart';
 import 'package:chudder/providers/items/channel_details_provider.dart';
 import 'package:chudder/providers/user_provider.dart';
 import 'package:chudder/screens/details_screens/components/channel_program_item.dart';
@@ -29,6 +32,24 @@ class ChannelDetailScreen extends ConsumerStatefulWidget {
 
 class _ChannelDetailScreenState extends ConsumerState<ChannelDetailScreen> {
   ChannelDetailsProvider get providerInstance => channelDetailsProvider(widget.item.id);
+
+  List<ChannelProgram>? _rowsMadeFrom;
+  List<_GuideRow> _rows = const [];
+
+  /// The guide in lines, sorted into days once for each answer rather than in
+  /// every build of the page.
+  List<_GuideRow> _rowsOf(ChannelModel channel) {
+    if (!identical(_rowsMadeFrom, channel.programs)) {
+      _rowsMadeFrom = channel.programs;
+      _rows = [
+        for (final day in channel.programsMap.entries) ...[
+          (day: day.key, program: null),
+          for (final program in day.value) (day: null, program: program),
+        ],
+      ];
+    }
+    return _rows;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -54,85 +75,128 @@ class _ChannelDetailScreenState extends ConsumerState<ChannelDetailScreen> {
         },
       ),
       onRefresh: () async => await ref.read(providerInstance.notifier).fetchDetails(widget.item.id),
-      content: (context, padding) => channel != null
-          ? Container(
-              color: Theme.of(context).colorScheme.surface.withAlpha(175),
-              child: Padding(
-                padding: const EdgeInsets.only(top: 64).add(padding),
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.start,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    OverviewHeader(
-                      name: channel.name,
-                      image: channel.images?.copyWith(
-                        logo: () => channel.images?.primary,
-                      ),
-                      mainButton: MediaPlayButton(
-                        //Remove programs when playing channel to avoid progress report
-                        item: channel.withoutProgress(),
-                        onPressed: (restart) {
-                          channel.play(context, ref);
-                        },
-                      ),
-                      minHeight: 50,
-                      centerButtons: Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
-                        alignment: wrapAlignment,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        children: [
-                          SelectableIconButton(
-                            onPressed: () async {
-                              await ref
-                                  .read(userProvider.notifier)
-                                  .setAsFavorite(!channel.userData.isFavourite, channel.id);
-                            },
-                            selected: channel.userData.isFavourite,
-                            selectedIcon: IconsaxPlusBold.heart,
-                            icon: IconsaxPlusLinear.heart,
-                          ),
-                          SelectableIconButton(
-                            onPressed: () async {
-                              await showItemActionsSheet(
-                                context,
-                                ref,
-                                channel,
-                                // Not "show details": this is the page it opens.
-                                actions: channel.generateActions(context, ref, exclude: const {ItemActions.details}),
-                              );
-                            },
-                            selected: false,
-                            icon: IconsaxPlusLinear.more,
-                          ),
-                        ],
-                      ),
-                    ),
-                    ...channel.programsMap.entries.map(
-                      (e) => Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 12),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          mainAxisSize: MainAxisSize.min,
+      // All of it in the slivers: one surface under the header and the guide,
+      // and the programmes built as they scroll in. A week of guide is a few
+      // hundred of them, and in one column the page built every one, with the
+      // picture behind its closed panel, before it could show the first.
+      content: (context, padding) => const SizedBox(width: double.infinity),
+      slivers: (context, padding) => [
+        if (channel != null)
+          DecoratedSliver(
+            decoration: BoxDecoration(color: Theme.of(context).colorScheme.surface.withAlpha(175)),
+            sliver: SliverMainAxisGroup(
+              slivers: [
+                SliverToBoxAdapter(
+                  child: DetailColumnClip(
+                    child: Padding(
+                      padding: const EdgeInsets.only(top: 64).add(padding),
+                      child: OverviewHeader(
+                        name: channel.name,
+                        image: channel.images?.copyWith(
+                          logo: () => channel.images?.primary,
+                        ),
+                        mainButton: MediaPlayButton(
+                          //Remove programs when playing channel to avoid progress report
+                          item: channel.withoutProgress(),
+                          onPressed: (restart) {
+                            channel.play(context, ref);
+                          },
+                        ),
+                        minHeight: 50,
+                        centerButtons: Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          alignment: wrapAlignment,
+                          crossAxisAlignment: WrapCrossAlignment.center,
                           children: [
-                            Text(
-                              DateFormat.yMMMMd().format(e.key),
-                              textAlign: TextAlign.start,
-                              style: Theme.of(context).textTheme.titleLarge,
+                            SelectableIconButton(
+                              onPressed: () async {
+                                await ref
+                                    .read(userProvider.notifier)
+                                    .setAsFavorite(!channel.userData.isFavourite, channel.id);
+                              },
+                              selected: channel.userData.isFavourite,
+                              selectedIcon: IconsaxPlusBold.heart,
+                              icon: IconsaxPlusLinear.heart,
                             ),
-                            const Divider(),
-                            ...e.value.map(
-                              (program) => ChannelProgramItem(program: program),
+                            SelectableIconButton(
+                              onPressed: () async {
+                                await showItemActionsSheet(
+                                  context,
+                                  ref,
+                                  channel,
+                                  // Not "show details": this is the page it opens.
+                                  actions: channel.generateActions(context, ref, exclude: const {ItemActions.details}),
+                                );
+                              },
+                              selected: false,
+                              icon: IconsaxPlusLinear.more,
                             ),
                           ],
                         ),
                       ),
                     ),
-                  ],
+                  ),
                 ),
-              ),
-            )
-          : Container(),
+                SliverPadding(
+                  padding: padding,
+                  sliver: SliverList.builder(
+                    itemCount: _rowsOf(channel).length,
+                    itemBuilder: (context, index) => switch (_rowsOf(channel)[index]) {
+                      (:final day?, program: _) => _DayHeading(day: day, first: index == 0),
+                      (day: _, :final program?) => ChannelProgramItem(key: ValueKey(program.id), program: program),
+                      _ => null,
+                    },
+                  ),
+                ),
+                const SliverToBoxAdapter(child: SizedBox(height: 12)),
+                // The surface covers the artwork to the foot of the screen
+                // while the guide is still coming, and under a short one.
+                SliverLayoutBuilder(
+                  builder: (context, constraints) => SliverToBoxAdapter(
+                    child: SizedBox(
+                      height: math.max(
+                        0,
+                        constraints.viewportMainAxisExtent -
+                            constraints.precedingScrollExtent -
+                            MediaQuery.paddingOf(context).bottom,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+      ],
     );
   }
+}
+
+/// A line of the channel's guide: the heading of a day, or a programme.
+typedef _GuideRow = ({DateTime? day, ChannelProgram? program});
+
+class _DayHeading extends StatelessWidget {
+  const _DayHeading({required this.day, required this.first});
+
+  final DateTime day;
+
+  /// The guide's first day, with no day before it to keep clear of.
+  final bool first;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: EdgeInsets.only(top: first ? 12 : 24),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              DateFormat.yMMMMd().format(day),
+              textAlign: TextAlign.start,
+              style: Theme.of(context).textTheme.titleLarge,
+            ),
+            const Divider(),
+          ],
+        ),
+      );
 }

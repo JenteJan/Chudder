@@ -117,6 +117,7 @@ class ChannelRowState extends ConsumerState<ChannelRow> {
                 program: program,
                 metrics: metrics,
                 cellStart: cell.start,
+                cellWidth: cell.width,
                 tone: widget.selectedProgram?.id == program.id
                     ? _CellTone.selected
                     : !program.endDate.isAfter(now)
@@ -239,6 +240,7 @@ class _ProgramCell extends StatefulWidget {
     required this.program,
     required this.metrics,
     required this.cellStart,
+    required this.cellWidth,
     required this.tone,
     required this.autofocus,
     required this.onTap,
@@ -252,6 +254,7 @@ class _ProgramCell extends StatefulWidget {
   /// Where the cell starts in its row, for its words to keep to the visible
   /// start when the cell begins off screen.
   final double cellStart;
+  final double cellWidth;
   final _CellTone tone;
   final bool autofocus;
   final VoidCallback onTap;
@@ -285,7 +288,7 @@ class _ProgramCellState extends State<_ProgramCell> {
   @override
   void didUpdateWidget(_ProgramCell oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.cellStart != widget.cellStart) _follow();
+    if (oldWidget.cellStart != widget.cellStart || oldWidget.cellWidth != widget.cellWidth) _follow();
   }
 
   @override
@@ -296,12 +299,18 @@ class _ProgramCellState extends State<_ProgramCell> {
 
   /// Only a cell whose start is out of view moves its words, and it rebuilds
   /// only when that changes: the rest of the row is left alone as it scrolls.
+  /// So is a cell that has gone by: its words stop at [_furthest], where they
+  /// used to be moved on, unseen, with every pixel of the scroll.
   void _follow() {
     final position = _position;
     final offset = position == null || !position.hasPixels ? 0.0 : position.pixels;
-    final indent = (offset - widget.cellStart).clamp(0.0, double.infinity).roundToDouble();
+    final indent = (offset - widget.cellStart).clamp(0.0, _furthest(widget.cellWidth)).roundToDouble();
     if (indent != _indent && mounted) setState(() => _indent = indent);
   }
+
+  /// How far in the words of a cell [width] wide may go: while there is room
+  /// for them before its end.
+  static double _furthest(double width) => math.max(0.0, width - 72);
 
   @override
   Widget build(BuildContext context) {
@@ -328,9 +337,8 @@ class _ProgramCellState extends State<_ProgramCell> {
         lit: lights && _focused,
         child: LayoutBuilder(
           builder: (context, constraints) {
-            // The words keep to the visible start while there is room for
-            // them before the cell's end.
-            final indent = _indent.clamp(0.0, math.max(0.0, constraints.maxWidth - 72)).toDouble();
+            // The words keep to the visible start.
+            final indent = _indent.clamp(0.0, _furthest(constraints.maxWidth)).toDouble();
             final width = constraints.maxWidth - indent;
             // Too narrow for a word: the cell alone, so no sliver of a
             // title shows at its edge.

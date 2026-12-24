@@ -27,17 +27,59 @@ class ChannelProgramItem extends StatefulWidget {
   State<ChannelProgramItem> createState() => _ChannelProgramItemState();
 }
 
-class _ChannelProgramItemState extends State<ChannelProgramItem> with SingleTickerProviderStateMixin {
+class _ChannelProgramItemState extends State<ChannelProgramItem> with AutomaticKeepAliveClientMixin {
   bool _expanded = false;
 
+  /// Whether the panel's contents are there: from when it is first opened
+  /// until it has closed again. Built behind every closed panel, each
+  /// programme of the guide fetched its picture without showing it.
+  bool _details = false;
+
   Timer? _timer;
+
+  /// An open panel stays open when it is scrolled out of view.
+  @override
+  bool get wantKeepAlive => _expanded;
 
   @override
   void initState() {
     super.initState();
-    _timer = Timer.periodic(const Duration(minutes: 1), (_) {
-      if (mounted) setState(() {});
+    _waitForChange();
+  }
+
+  @override
+  void didUpdateWidget(covariant ChannelProgramItem oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.program != widget.program) _waitForChange();
+  }
+
+  /// Only what is on air changes as the page stands there: its bar moves on
+  /// every minute. One still to come waits for its start, and one that has
+  /// ended for nothing.
+  void _waitForChange() {
+    _timer?.cancel();
+    _timer = null;
+    final now = DateTime.now();
+    final untilStart = widget.program.startDate.difference(now);
+    final untilEnd = widget.program.endDate.difference(now);
+    if (untilEnd.isNegative) return;
+    const minute = Duration(minutes: 1);
+    final wait = !untilStart.isNegative ? untilStart : (untilEnd < minute ? untilEnd : minute);
+    // A little past it, so that it has changed by then.
+    _timer = Timer(wait + const Duration(milliseconds: 100), () {
+      if (!mounted) return;
+      setState(() {});
+      _waitForChange();
     });
+  }
+
+  void _setExpanded(bool expanded) {
+    if (!mounted) return;
+    setState(() {
+      _expanded = expanded;
+      if (expanded) _details = true;
+    });
+    updateKeepAlive();
   }
 
   @override
@@ -63,12 +105,13 @@ class _ChannelProgramItemState extends State<ChannelProgramItem> with SingleTick
         ),
       );
     } else {
-      setState(() => _expanded = !_expanded);
+      _setExpanded(!_expanded);
     }
   }
 
   @override
   Widget build(BuildContext context) {
+    super.build(context);
     final program = widget.program;
     final timeRemainingInPercentage = getTimeRemainingInPercentage(
       program.startDate,
@@ -88,13 +131,9 @@ class _ChannelProgramItemState extends State<ChannelProgramItem> with SingleTick
                 context.ensureVisible();
               }
               if (AdaptiveLayout.inputDeviceOf(context) == InputDevice.dPad && focus) {
-                setState(() {
-                  _expanded = true;
-                });
+                _setExpanded(true);
               } else if (!focus && _expanded) {
-                setState(() {
-                  _expanded = false;
-                });
+                _setExpanded(false);
               }
             },
             borderRadius: lookCardRadius(context),
@@ -152,52 +191,12 @@ class _ChannelProgramItemState extends State<ChannelProgramItem> with SingleTick
                     duration: const Duration(milliseconds: 250),
                     curve: Curves.easeInOut,
                     alignment: Alignment.topCenter,
+                    onEnd: () {
+                      if (!_expanded && _details) setState(() => _details = false);
+                    },
                     child: ConstrainedBox(
                       constraints: _expanded ? const BoxConstraints() : const BoxConstraints(maxHeight: 0),
-                      child: Container(
-                        width: double.infinity,
-                        padding: const EdgeInsets.all(12),
-                        child: IntrinsicHeight(
-                          child: Row(
-                            crossAxisAlignment: CrossAxisAlignment.center,
-                            spacing: 12,
-                            children: [
-                              if (program.images?.primary != null)
-                                SizedBox(
-                                  width: 100,
-                                  child: Container(
-                                    decoration: FladderTheme.defaultPosterDecoration,
-                                    clipBehavior: Clip.hardEdge,
-                                    child: AspectRatio(
-                                      aspectRatio: 0.75,
-                                      child: FladderImage(
-                                        image: program.images?.primary,
-                                        fit: BoxFit.cover,
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              Expanded(
-                                child: Column(
-                                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    OverviewText(
-                                      program.overview ?? '',
-                                      style: Theme.of(context).textTheme.bodyMedium,
-                                      maxLines: 10,
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
-                                    SimpleLabel(
-                                      label: Text(program.officialRating),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
+                      child: _details ? _ProgramDetails(program: program) : const SizedBox(width: double.infinity),
                     ),
                   ),
                 ],
@@ -208,6 +207,59 @@ class _ChannelProgramItemState extends State<ChannelProgramItem> with SingleTick
       ),
     );
   }
+}
+
+/// What a programme's panel opens to: its picture, overview and rating.
+class _ProgramDetails extends StatelessWidget {
+  const _ProgramDetails({required this.program});
+
+  final ChannelProgram program;
+
+  @override
+  Widget build(BuildContext context) => Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(12),
+        child: IntrinsicHeight(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            spacing: 12,
+            children: [
+              if (program.images?.primary != null)
+                SizedBox(
+                  width: 100,
+                  child: Container(
+                    decoration: FladderTheme.defaultPosterDecoration,
+                    clipBehavior: Clip.hardEdge,
+                    child: AspectRatio(
+                      aspectRatio: 0.75,
+                      child: FladderImage(
+                        image: program.images?.primary,
+                        fit: BoxFit.cover,
+                      ),
+                    ),
+                  ),
+                ),
+              Expanded(
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    OverviewText(
+                      program.overview ?? '',
+                      style: Theme.of(context).textTheme.bodyMedium,
+                      maxLines: 10,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    SimpleLabel(
+                      label: Text(program.officialRating),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
 }
 
 double getTimeRemainingInPercentage(DateTime start, DateTime end) {
