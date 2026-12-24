@@ -609,6 +609,13 @@ void main() {
       expect(restarts(e), 0);
       expect(e.errors, 0);
     });
+    _story(dlna, 'dry while it says it plays, it gets the film again from there', (e) {
+      e.pass(minute * 20);
+      e.stall(quiet: true);
+      expect(e.loads, 2);
+      e.settle();
+      expect(e.errors, 0);
+    });
     _story(chromecast, 'an hour of sleep is not a picture that stands still', (e) {
       e.pass(minute * 20);
       e.linkSuspended(seconds(5));

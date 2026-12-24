@@ -59,7 +59,7 @@ void randomEvening(CastEvening e) {
       case 16 when receiver:
         e.refuses(1 + r.nextInt(3));
         e.pickAudio(e.audio == defaultAudio ? otherAudio : defaultAudio);
-      case 14 when e.kind == EveningDevice.chromecast:
+      case 14 when !receiver:
         e.stall(quiet: true);
       case 15 when e.kind == EveningDevice.chromecast:
         e.receiverSticks();

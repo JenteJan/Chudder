@@ -148,6 +148,10 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPlayer,
   DateTime? _stalledSince;
   static const _stallLimit = Duration(seconds: 45);
 
+  /// webOS says it plays on when it has run dry, with its clock standing still:
+  /// a phone that slept for longer than it had film left it like that for good.
+  final _standstill = StandstillWatch(const Duration(seconds: 20));
+
   /// Where the stream began to play, for how long it has.
   Duration? _playedFrom;
 
@@ -377,6 +381,7 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPlayer,
     _handingOver = true;
     _breakDelay?.cancel();
     _stalledSince = null;
+    _standstill.reset();
     _playedFrom = null;
     _pauseOwed = false;
     // Seeks from before are in [startPosition]; what is asked for from here on
@@ -1500,7 +1505,15 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPlayer,
     }
 
     if (transportState == 'PLAYING' && position != null) {
-      _retries.played(_ladder.current?.step, position - (_playedFrom ??= position));
+      final from = _playedFrom ??= position;
+      _retries.played(_ladder.current?.step, position - from);
+      // One whose clock never moved at all may simply have none.
+      if (_wantsPlay && position != from && _standstill.stands(position)) {
+        _standstill.reset();
+        if (_tryAgain(position, 'it stands still while it says it plays')) return;
+      }
+    } else if (transportState != 'PLAYING') {
+      _standstill.reset();
     }
 
     lastState = lastState.update(
