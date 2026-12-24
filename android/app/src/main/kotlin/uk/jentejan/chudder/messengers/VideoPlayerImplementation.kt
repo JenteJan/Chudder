@@ -37,6 +37,15 @@ class VideoPlayerImplementation(
 
     var subsInitialized = false
 
+    /**
+     * Whether a film is on its way into the player: that takes a second, and
+     * the first one waits for the player's screen as well.
+     */
+    private var opening = false
+
+    /** Where a skip in that time went, which is where the film then starts. */
+    private var skippedTo: Long? = null
+
     val isTVMode: Flow<Boolean> = playbackData.asStateFlow().map {
         it?.mediaInfo?.playbackType == PlaybackType.TV
     }
@@ -47,6 +56,7 @@ class VideoPlayerImplementation(
     ) {
         try {
             println("Send playable data")
+            skippedTo = null
             playbackData.value = playableData
             callback(Result.success(true))
             return
@@ -76,6 +86,7 @@ class VideoPlayerImplementation(
     }
 
     override fun open(url: String, play: Boolean, callback: (Result<Boolean>) -> Unit) {
+        opening = true
         Handler(Looper.getMainLooper()).postDelayed(delayInMillis = 1.seconds.inWholeMilliseconds) {
             try {
                 playbackData.value?.let {
@@ -113,9 +124,13 @@ class VideoPlayerImplementation(
                 player?.setMediaItem(mediaItem)
                 player?.prepare()
 
-                val startPosition = playbackData.value?.startPosition ?: 0L
+                val startPosition = skippedTo ?: playbackData.value?.startPosition ?: 0L
                 if (startPosition > 0L) {
                     player?.seekTo(startPosition)
+                }
+                if (player != null) {
+                    opening = false
+                    skippedTo = null
                 }
                 player?.playWhenReady = play
                 callback(Result.success(true))
@@ -154,6 +169,7 @@ class VideoPlayerImplementation(
 
     override fun seekTo(position: Long) {
         VideoPlayerObject.setPendingPlaybackChangeSource(PlaybackChangeSource.SYNCPLAY)
+        if (opening) skippedTo = position
         player?.seekTo(position)
     }
 
