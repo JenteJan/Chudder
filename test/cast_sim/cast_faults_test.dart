@@ -886,12 +886,77 @@ void main() {
       e.settle();
       expect(e.film, 1);
     });
+    for (final sees in [true, false]) {
+      final phone = sees ? '' : ', for a phone that does not get to the server';
+      _story(receiver, 'the server away for a moment stops the clock and not the film$phone', (e) {
+        e.seesServer = sees;
+        e.pass(minute * 20);
+        for (final away in const [5, 20, 60, 90]) {
+          e.serverAway(seconds(away));
+          final off = e.shown - (e.tv.filmAt ?? e.shown);
+          expect(off.abs(), lessThan(12));
+          e.settle();
+          e.pass(minute * 2);
+        }
+        expect(e.errors, 0);
+      });
+      _story(receiver, 'away as the cast starts$phone', (e) {
+        e.seesServer = sees;
+        e.serverAway(seconds(40));
+        e.settle();
+        expect(e.errors, 0);
+      });
+      _story(receiver, 'away during a change, a seek and a resume$phone', (e) {
+        e.seesServer = sees;
+        for (final change in <void Function()>[
+          () => e.pickAudio(otherAudio),
+          () => e.pickQuality(4000000),
+          () => e.seekTo(4000),
+          () => e.pickSubtitle(3),
+        ]) {
+          e.pass(minute * 5);
+          e.note('! server away');
+          e.server.down = true;
+          e.disturb(loads: 6);
+          e.pass(seconds(2));
+          change();
+          e.pass(seconds(2));
+          e.serverAway(seconds(25));
+          e.settle();
+        }
+        if (e.errors > 0) e.fail('an error');
+      });
+      _story(receiver, 'away as the next film is to begin$phone', (e) {
+        e.seesServer = sees;
+        e.pass(minute);
+        e.seekTo(7140);
+        e.pass(seconds(20));
+        while (e.tv.clock < 7197) {
+          e.pass(seconds(1));
+        }
+        e.serverAway(seconds(35));
+        e.settle();
+        expect(e.film, 1);
+        expect(e.errors, 0);
+      });
+    }
+    _story(receiver, 'a server that takes long to answer is not asked twice', (e) {
+      e.seesServer = true;
+      e.pass(minute * 5);
+      (e.device as SimReceiver).infoTime = seconds(17);
+      final before = e.loads;
+      e.pickAudio(otherAudio);
+      e.pass(minute);
+      expect(e.loads, before + 1);
+      e.settle();
+    });
     _story(receiver, 'play after an error plays, from where it was', (e) {
       e.pass(minute * 20);
-      e.serverAway(minute * 2);
+      e.serverAway(minute * 6);
       expect(e.errors, 1);
+      expect(e.shown, inInclusiveRange(1190, 1260));
       e.settle();
-      expect(e.shown, greaterThan(1200));
+      expect(e.shown, greaterThan(1190));
     });
     _story(receiver, 'a link that is down while it connects costs no more than that', (e) {
       e.linkSuspended(seconds(20));

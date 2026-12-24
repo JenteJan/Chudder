@@ -277,6 +277,7 @@ class CastEvening {
       );
       created
         ..knownDuration = _length
+        ..serverAnswers = _serverAnswers
         ..onReceiverChangedItem = _followed;
       player = created;
     } else if (device case final SimChromecast chromecast) {
@@ -310,6 +311,15 @@ class CastEvening {
     connected = true;
     await player.init(VideoPlayerSettingsModel());
     await player.loadVideo('', playing, startPosition: from);
+  }
+
+  /// On another network than the television, the phone does not get to the
+  /// server at all.
+  late bool seesServer = random.nextInt(4) > 0;
+
+  Future<bool> _serverAnswers() async {
+    await Future<void>.delayed(net.latency);
+    return seesServer && !server.down && !net.cut;
   }
 
   Map<String, dynamic> _stub(int film) => {
@@ -664,6 +674,8 @@ class CastEvening {
   void serverAway(Duration length) {
     note('! server away for $length');
     server.down = true;
+    // Asked again and again until it is back.
+    if (kind == EveningDevice.receiver) disturb(loads: 3 + length.inSeconds ~/ 15);
     server.breakStreams();
     pass(length);
     note('! server back');
