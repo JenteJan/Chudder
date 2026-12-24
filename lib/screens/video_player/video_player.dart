@@ -136,6 +136,10 @@ class _VideoPlayerState extends ConsumerState<VideoPlayer> with WidgetsBindingOb
 
   late PlaybackModel? currentPlaybackModel = ref.read(playBackModel);
 
+  /// The page opened last. One still on its way out when the next film opened
+  /// its own has nothing more to say about whether the player is open.
+  static _VideoPlayerState? _latest;
+
   /// The route this is on, when it is one that flies (see [VideoPlayerRoute]).
   VideoPlayerRoute? _route;
 
@@ -265,7 +269,9 @@ class _VideoPlayerState extends ConsumerState<VideoPlayer> with WidgetsBindingOb
       // could go fullScreen, which vanished every minimized surface.
       final routeOpenNotifier = ref.read(isVideoPlayerRouteOpenProvider.notifier);
       final currentPlaybackState = ref.read(mediaPlaybackProvider).state;
-      if (currentPlaybackState == VideoPlayerState.fullScreen) {
+      if (!identical(_latest, this)) {
+        // Another player page is up already.
+      } else if (currentPlaybackState == VideoPlayerState.fullScreen) {
         Future.microtask(() {
           try {
             routeOpenNotifier.state = false;
@@ -291,6 +297,7 @@ class _VideoPlayerState extends ConsumerState<VideoPlayer> with WidgetsBindingOb
 
   @override
   void dispose() {
+    if (identical(_latest, this)) _latest = null;
     _detachRoute();
     _emptyCloseTimer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
@@ -301,6 +308,7 @@ class _VideoPlayerState extends ConsumerState<VideoPlayer> with WidgetsBindingOb
   @override
   void initState() {
     super.initState();
+    _latest = this;
     WidgetsBinding.instance.addObserver(this);
     Future.microtask(() {
       // A pull that minimized the last player is not where this one starts.

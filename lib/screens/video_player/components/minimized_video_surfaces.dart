@@ -34,7 +34,9 @@ class MinimizedVideoSurfaces {
   /// frame a surface is mounted in, when its box exists but has no size yet.
   static VideoSurfaceFrame? get top {
     for (final surface in _surfaces.reversed) {
-      final box = surface.key.currentContext?.findRenderObject();
+      // Not `findRenderObject`: a surface being taken down may still be here,
+      // and is passed over below.
+      final box = (surface.key.currentContext as Element?)?.renderObject;
       if (box is! RenderBox || !box.attached || !box.hasSize) continue;
       return VideoSurfaceFrame(rect: box.localToGlobal(Offset.zero) & box.size, radius: surface.radius);
     }
