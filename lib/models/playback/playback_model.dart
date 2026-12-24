@@ -605,6 +605,8 @@ class PlaybackModelHelper {
       if (await connectivity.serverAnswers()) {
         // Marked offline meanwhile, only downloads would be looked at.
         await connectivity.checkConnectivity();
+        // What was connected before is dead, and would be waited on.
+        if (tries > 0) ConnectivityStatus.retireConnections();
         if (!stillWanted()) return null;
         final model = await setUp();
         if (model != null) return stillWanted() ? model : null;

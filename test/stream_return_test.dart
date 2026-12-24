@@ -18,6 +18,7 @@ import 'package:chudder/models/media_playback_model.dart';
 import 'package:chudder/models/playback/direct_playback_model.dart';
 import 'package:chudder/models/playback/playback_recovery.dart';
 import 'package:chudder/providers/api_provider.dart';
+import 'package:chudder/providers/connectivity_provider.dart';
 import 'package:chudder/providers/settings/video_player_settings_provider.dart';
 import 'package:chudder/providers/shared_provider.dart';
 import 'package:chudder/providers/stream_return.dart';
@@ -39,6 +40,16 @@ class _Jellyfin extends FakeJellyfinOpenApi {
   bool away = false;
   int asked = 0;
 
+  /// Away without a word: what it is asked meanwhile is never answered.
+  bool silent = false;
+  int probed = 0;
+
+  Future<bool> answers(String _) async {
+    probed++;
+    if (silent) await Future<void>.delayed(const Duration(seconds: 5));
+    return !away && !silent;
+  }
+
   @override
   Future<chopper.Response<PlaybackInfoResponse>> itemsItemIdPlaybackInfoPost({
     required String? itemId,
@@ -59,6 +70,7 @@ class _Jellyfin extends FakeJellyfinOpenApi {
     required PlaybackInfoDto? body,
   }) async {
     asked++;
+    if (silent) await Completer<void>().future;
     if (away) throw http.ClientException('Connection refused');
     final source = servers.sourceOf(servers.video(itemId!)).copyWith(supportsDirectPlay: true);
     return chopper.Response(http.Response('', 200), PlaybackInfoResponse(mediaSources: [source]));
@@ -176,6 +188,8 @@ void main() {
     preferences = await SharedPreferences.getInstance();
   });
 
+  tearDown(() => ConnectivityStatus.probeServer = probeJellyfinReachable);
+
   MediaPlaybackModel now() => container.read(mediaPlaybackProvider);
 
   /// Runs [body] with the film playing at [place]. Each question to the server
@@ -185,6 +199,7 @@ void main() {
     final servers = FakeSubtitleServers([film]);
     player = _Player();
     jellyfin = _Jellyfin(servers);
+    ConnectivityStatus.probeServer = jellyfin.answers;
     container = ProviderContainer(
       overrides: [
         userProvider.overrideWith(() => FakeSignedIn(admin: true)),
@@ -217,13 +232,25 @@ void main() {
         async.elapse(const Duration(seconds: 90));
         expect(player.loads, isEmpty);
         expect((now().playing, now().buffering, now().errorPlaying), (true, true, false));
-        expect(jellyfin.asked, greaterThan(10));
+        expect(jellyfin.probed, greaterThan(10));
 
         jellyfin.away = false;
         async.elapse(const Duration(seconds: 10));
         expect(player.loads.single.at, place);
         expect(player.loads.single.url, contains('Static=true'), reason: 'the file as it is, as it was');
         expect((now().playing, now().buffering), (true, false));
+      });
+    });
+
+    test('comes back soon after a network that went without a word', () {
+      playing((async) {
+        jellyfin.silent = true;
+        player.breakOff(place);
+        async.elapse(const Duration(seconds: 90));
+        expect(player.loads, isEmpty);
+        jellyfin.silent = false;
+        async.elapse(const Duration(seconds: 14));
+        expect(player.loads.single.at, place);
       });
     });
 
@@ -378,9 +405,9 @@ void main() {
         expect(now().errorPlaying, isFalse);
         async.elapse(const Duration(minutes: 11));
         expect(now().errorPlaying, isTrue);
-        final asked = jellyfin.asked;
+        final asked = jellyfin.probed;
         async.elapse(const Duration(minutes: 5));
-        expect(jellyfin.asked, asked);
+        expect(jellyfin.probed, asked);
       });
     });
   });

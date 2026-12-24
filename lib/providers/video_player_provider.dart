@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:clock/clock.dart';
 
 import 'package:chudder/providers/adaptive_quality_provider.dart';
+import 'package:chudder/providers/connectivity_provider.dart';
 import 'package:chudder/providers/watched_languages_provider.dart';
 import 'package:chudder/models/item_base_model.dart';
 import 'package:chudder/models/items/audio_model.dart';
@@ -194,6 +195,9 @@ class VideoPlayerNotifier extends StateNotifier<MediaControlsWrapper> {
   PlaybackFailure? _brokeOff;
   String? _brokeOffItem;
 
+  /// The server did not answer since it broke off.
+  bool _awayInBreak = false;
+
   /// The load that is to get it back has not played yet.
   bool _returning = false;
 
@@ -233,6 +237,19 @@ class VideoPlayerNotifier extends StateNotifier<MediaControlsWrapper> {
     if (!stillBroken()) return ReturnTry.over;
     // Loading it again plays it. In a group the load waits for the group.
     if (!playbackState.playing && !_isSyncPlayActive) return ReturnTry.held;
+    // Asked first, as that says no within seconds. Asked for the film, a
+    // network that is gone without a word is waited on by the system, for
+    // two minutes and more: well after it was back.
+    if (!await ref.read(connectivityStatusProvider.notifier).serverAnswers()) {
+      _awayInBreak = true;
+      return ReturnTry.notYet;
+    }
+    if (_awayInBreak) {
+      // The connections kept from before are dead, and would be waited on.
+      _awayInBreak = false;
+      ConnectivityStatus.retireConnections();
+    }
+    if (!stillBroken()) return ReturnTry.over;
     // A return that did not open reads 0:00.
     final stands = state.lastState?.position ?? Duration.zero;
     final position = returning && stands < const Duration(seconds: 1) ? _loadStart : stands;
