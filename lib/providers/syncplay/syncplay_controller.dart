@@ -804,6 +804,8 @@ class SyncPlayController {
       await leaveGroup(forget: false);
     }
 
+    if (groupId != _joiningGroupId) _abandonJoin();
+
     // Check if WebSocket is connected. A dropped socket used to end the
     // attempt here - the join POST was never sent, so neither the app (which
     // logged this at INFO) nor the server had any record of it, and the user
@@ -898,6 +900,8 @@ class SyncPlayController {
   /// Used by both [joinGroup] and [_attemptSilentRejoin].
   Future<bool> _sendJoinRequest(String groupId) async {
     final completer = _joinGroupCompleter = Completer<bool>();
+    _joiningGroupId = groupId;
+    if (_leftWhileJoining == groupId) _leftWhileJoining = null;
     try {
       // The POST's own answer was never looked at: only a thrown exception
       // was logged, so a non-2xx that did not throw left no trace and the
@@ -963,6 +967,7 @@ class SyncPlayController {
   void _completeJoinRequest(bool joined) {
     final completer = _joinGroupCompleter;
     _joinGroupCompleter = null;
+    _joiningGroupId = null;
     if (completer != null && !completer.isCompleted) {
       completer.complete(joined);
     }
@@ -1550,6 +1555,7 @@ class SyncPlayController {
     // Whatever the server says to it: a leave that failed was undone by the
     // next reconnect.
     _lastGroupId = null;
+    _abandonJoin();
     if (!_state.isInGroup) {
       return;
     }
@@ -2156,6 +2162,36 @@ class SyncPlayController {
   /// until the rejoin is answered.
   bool _rejoining = false;
 
+  /// The group whose join is on its way, and the one left while its was.
+  String? _joiningGroupId;
+  String? _leftWhileJoining;
+
+  /// Lets go of a join that is on its way: its answer is not wanted any more.
+  void _abandonJoin() {
+    if (_joinGroupCompleter == null || _joiningGroupId == null) return;
+    _leftWhileJoining = _joiningGroupId;
+    _completeJoinRequest(false);
+  }
+
+  /// The server's yes to a join of [groupId] that was let go of meanwhile:
+  /// nobody wants to be there, and it is told so. True when it was that.
+  bool _unwantedJoin(String? groupId) {
+    if (groupId == null || groupId != _leftWhileJoining) return false;
+    _leftWhileJoining = null;
+    log('SyncPlay: joined $groupId after leaving it; leaving again');
+    // Not when another group is being joined or is in: that move took this
+    // session out already, and a leave would end the new one.
+    if (_joinGroupCompleter == null && !_state.isInGroup) {
+      unawaited(
+        _api.syncPlayLeavePost().then<void>(
+              (_) {},
+              onError: (Object e) => log('SyncPlay: Failed to leave group: $e'),
+            ),
+      );
+    }
+    return true;
+  }
+
   /// Counts the rejoins, so an older one still waiting to try again stops.
   int _rejoinAttempts = 0;
 
@@ -2197,7 +2233,9 @@ class SyncPlayController {
         break;
       case 'SyncPlayGroupUpdate':
         log('SyncPlay: GroupUpdate data: $data');
-        if ((data as Map<String, dynamic>)['Type'] == 'UserJoined') _userJoinedAt = clock.now();
+        final update = data as Map<String, dynamic>;
+        if (update['Type'] == 'UserJoined') _userJoinedAt = clock.now();
+        if (update['Type'] == 'GroupJoined' && _unwantedJoin((update['Data'] as Map?)?['GroupId'] as String?)) break;
         _messageHandler.handleGroupUpdate(data, _state);
         break;
       default:
