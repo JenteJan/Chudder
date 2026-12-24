@@ -501,6 +501,11 @@ class TvEngine {
   void _alignSubtitle() {
     final cue = _cue;
     if (plan == null || cue == null) return;
+    // Begun after the last line there is nothing left to be out of step.
+    if (cue.film < _begin) {
+      sidecarOff = 0;
+      return;
+    }
     sidecarOff = (cue.clock - _first + _begin) - cue.film;
   }
 
