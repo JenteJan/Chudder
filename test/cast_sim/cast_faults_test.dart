@@ -413,6 +413,70 @@ void main() {
   });
 
   group('the Jellyfin receiver:', () {
+    void longPause(CastEvening e) {
+      e.pass(minute * 20);
+      e.pressPause();
+      e.pass(minute * 12);
+    }
+
+    _story(receiver, 'resumed after its screensaver came on, the picture is back too', (e) {
+      longPause(e);
+      final at = e.shown;
+      e.pressPlay();
+      e.settle();
+      expect((e.device as SimReceiver).restarts, 1);
+      expect(e.shown, closeTo(at + 150, 30));
+    });
+    _story(receiver, 'changed and moved after its screensaver came on, it shows that, still paused', (e) {
+      longPause(e);
+      e.pickAudio(otherAudio);
+      e.pass(seconds(1));
+      e.seekTo(3000);
+      e.pickQuality(4000000);
+      e.settle();
+      expect((e.device as SimReceiver).restarts, 1);
+      e.pressPlay();
+      e.settle();
+      expect((e.device as SimReceiver).restarts, 1);
+      expect(e.shown, greaterThan(3000));
+    });
+    _story(receiver, 'paused with its remote while the phone sleeps, the picture is back when resumed', (e) {
+      e.pass(minute * 20);
+      e.sleep(
+        minute * 14,
+        soon: () {
+          e.playing = false;
+          e.remote(e.device.remotePause, 'pause');
+        },
+      );
+      e.settle();
+      e.pressPlay();
+      e.settle();
+      expect((e.device as SimReceiver).restarts, 1);
+    });
+    _story(receiver, 'resumed with the link down after a long pause, the picture comes with the link', (e) {
+      longPause(e);
+      e.mayEnd();
+      e.device
+        ..linkDown = true
+        ..link(CastLinkEvent.suspended);
+      e.pressPlay();
+      e.pass(seconds(10));
+      e.device
+        ..linkDown = false
+        ..link(CastLinkEvent.resumed);
+      e.disturb(loads: 1);
+      e.settle();
+      expect((e.device as SimReceiver).restarts, 1);
+    });
+    _story(receiver, 'a short pause does not start it anew', (e) {
+      e.pass(minute * 20);
+      e.pressPause();
+      e.pass(minute * 4);
+      e.pressPlay();
+      e.settle();
+      expect((e.device as SimReceiver).restarts, 0);
+    });
     List<Duration> given(CastEvening e) {
       final places = <Duration>[];
       (e.player as JellyfinReceiverPlayer).onCannotPlay = places.add;

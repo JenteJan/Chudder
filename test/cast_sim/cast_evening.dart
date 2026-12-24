@@ -480,6 +480,12 @@ class CastEvening {
       if ((shown - target).abs() > 3 && (shown - _lastTruth).abs() > 11) fail('waits at another place');
       return;
     }
+    if (truth == null && server.films[film].length - shown < 12) {
+      // The film is over this very moment.
+      final before = film;
+      pass(const Duration(seconds: 20));
+      if (allDone || state.completed || film != before) return;
+    }
     if (truth == null) fail('nothing on the television');
     if (state.playing != playing) fail('the app says playing ${state.playing}');
     if (tv.state != (playing ? TvState.playing : TvState.paused)) fail('the television is ${tv.state.name}');
@@ -580,11 +586,15 @@ class CastEvening {
 
   // What happens to them.
 
-  void sleep(Duration length) {
+  void sleep(Duration length, {void Function()? soon}) {
     note('! phone asleep for $length');
     phone.frozen = true;
     // What it was sent keeps coming for as long as it has some ahead.
     mayEnd(length + const Duration(minutes: 3));
+    if (soon != null) {
+      pass(const Duration(minutes: 1));
+      soon();
+    }
     pass(length);
     note('! phone awake');
     _woke = now;
