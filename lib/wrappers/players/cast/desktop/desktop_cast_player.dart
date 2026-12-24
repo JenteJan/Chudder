@@ -283,11 +283,18 @@ class DesktopCastTransport implements CastMessageTransport, RestartsReceiver, As
 /// don't apply here, because we own the connection and know the receiver is
 /// listening before we send anything.
 class DesktopJellyfinCastPlayer extends JellyfinReceiverPlayer {
-  DesktopJellyfinCastPlayer._(DesktopCastTransport super.transport, super.context, super.deviceName,
-      {required super.onSessionEnded, required this.launchedReceiver});
+  @visibleForTesting
+  DesktopJellyfinCastPlayer(DesktopCastTransport super.transport, super.context, super.deviceName,
+      {required super.onSessionEnded, required this.launchedReceiver, this.onSessionId});
 
   @override
   final bool launchedReceiver;
+
+  /// Told the [sessionId] of a receiver that was started anew.
+  final void Function(String sessionId)? onSessionId;
+
+  @override
+  void receiverStartedAnew() => onSessionId?.call(sessionId);
 
   /// The receiver session on the device, remembered so a restarted app can
   /// rejoin it.
@@ -302,6 +309,7 @@ class DesktopJellyfinCastPlayer extends JellyfinReceiverPlayer {
     String appId,
     JellyfinCastContext context, {
     required void Function() onSessionEnded,
+    void Function(String sessionId)? onSessionId,
     String? joinSessionId,
     Duration timeout = const Duration(seconds: 20),
   }) async {
@@ -313,7 +321,7 @@ class DesktopJellyfinCastPlayer extends JellyfinReceiverPlayer {
       joinSessionId: joinSessionId,
       timeout: timeout,
     );
-    return DesktopJellyfinCastPlayer._(DesktopCastTransport(channel, appId), context, device.name,
-        onSessionEnded: onSessionEnded, launchedReceiver: channel.launched);
+    return DesktopJellyfinCastPlayer(DesktopCastTransport(channel, appId), context, device.name,
+        onSessionEnded: onSessionEnded, onSessionId: onSessionId, launchedReceiver: channel.launched);
   }
 }

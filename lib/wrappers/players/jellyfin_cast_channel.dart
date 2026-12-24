@@ -132,6 +132,10 @@ class JellyfinCastChannel {
     return await _channel.invokeMethod<bool>('setReceiverAppId', {'appId': appId}) ?? false;
   }
 
+  /// Asks the watched receiver where it really is (Android); the answer comes
+  /// over [mediaStatus].
+  Future<void> askMediaStatus() => _channel.invokeMethod('askMediaStatus');
+
   /// Asks the receiver app of the session for a sign of life (Android): false
   /// when it does not answer, so that it is gone or someone else's by now; null
   /// where the native side has no way to ask.

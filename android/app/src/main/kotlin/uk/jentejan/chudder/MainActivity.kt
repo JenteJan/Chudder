@@ -62,6 +62,7 @@ import uk.jentejan.chudder.wallpaper.WallpaperApiUtility
 import uk.jentejan.chudder.watchnext.WatchNextChannel
 import java.io.File
 import java.util.Objects
+import java.util.concurrent.TimeUnit
 import org.json.JSONObject
 
 class WallpaperFileProvider : FileProvider()
@@ -400,6 +401,32 @@ class MainActivity : AudioServiceFragmentActivity(), NativeVideoActivity {
                     val client = if (on) session?.remoteMediaClient else null
                     watchCastMedia(client)
                     result.success(client != null)
+                }
+                // The position in between is only counted on from the last thing
+                // the receiver said, also while its picture stands still.
+                "askMediaStatus" -> {
+                    castMediaClient?.requestStatus()
+                    result.success(null)
+                }
+                // Whether our own app still runs on the device and answers.
+                // Someone else who takes the device ends the session, but a
+                // phone that slept hears of that only once it asks.
+                "receiverAnswers" -> {
+                    val client = session?.remoteMediaClient
+                    if (session == null || !session.isConnected || client == null) {
+                        result.success(false)
+                    } else {
+                        val asked = session.sessionId
+                        // What the device itself runs, told through the listener.
+                        runCatching { session.requestStatus() }
+                        client.requestStatus().setResultCallback({ answer ->
+                            val now = runCatching {
+                                CastContext.getSharedInstance(applicationContext).sessionManager.currentCastSession
+                            }.getOrNull()
+                            Log.d("FladderCast", "receiver answers: ${answer.status}")
+                            result.success(answer.status.isSuccess && now?.isConnected == true && now.sessionId == asked)
+                        }, 5, TimeUnit.SECONDS)
+                    }
                 }
                 "setTextTrackStyle" -> {
                     val client = session?.remoteMediaClient

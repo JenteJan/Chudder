@@ -1,6 +1,7 @@
 // Starting a stuck receiver anew: over the desktop's own connection, and
 // through the Cast SDK's sessions on a phone.
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 
@@ -8,10 +9,12 @@ import 'package:fake_async/fake_async.dart';
 import 'package:flutter_chrome_cast/flutter_chrome_cast.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:chudder/models/settings/video_player_settings.dart';
 import 'package:chudder/wrappers/players/cast/cast_message_transport.dart';
 import 'package:chudder/wrappers/players/cast/cast_session_start.dart';
 import 'package:chudder/wrappers/players/cast/desktop/castv2_channel.dart';
 import 'package:chudder/wrappers/players/cast/desktop/desktop_cast_player.dart';
+import 'package:chudder/wrappers/players/cast/jellyfin_cast_protocol.dart';
 import 'package:chudder/wrappers/players/remote_device.dart';
 
 class _Channel implements CastV2Channel {
@@ -272,6 +275,68 @@ void main() {
         expect(events, [CastLinkEvent.suspended]);
         expect(link.canRestart, isFalse);
       });
+    });
+  });
+
+  test('the session of a receiver started anew is the one to come back to', () {
+    fakeAsync((async) {
+      final anew = <String>[];
+      final old = _Channel('old');
+      final player = DesktopJellyfinCastPlayer(
+        DesktopCastTransport(
+          old,
+          'app',
+          connect:
+              (
+                host,
+                port,
+                appId, {
+                String? joinSessionId,
+                String? insteadOf,
+                Duration timeout = const Duration(seconds: 15),
+              }) async => _Channel('new'),
+        ),
+        const JellyfinCastContext(
+          serverAddress: 'https://server',
+          accessToken: 'token',
+          userId: 'user',
+          deviceId: 'device',
+          serverId: 'server',
+          serverVersion: '',
+          itemStub: {'Id': 'film', 'Name': 'Film', 'Type': 'Movie', 'MediaType': 'Video', 'IsFolder': false},
+          startPosition: Duration.zero,
+        ),
+        'TV',
+        onSessionEnded: () {},
+        launchedReceiver: true,
+        onSessionId: anew.add,
+      );
+      void says(String type, {bool paused = false}) => old._messages.add(
+        jsonEncode({
+          'type': type,
+          'data': {
+            'ItemId': 'film',
+            'PlayState': {'IsPaused': paused, 'PositionTicks': 600000000},
+            'NowPlayingItem': {'Id': 'film', 'RunTimeTicks': 36000000000},
+          },
+        }),
+      );
+      player.init(VideoPlayerSettingsModel());
+      player.loadVideo('', true);
+      async.elapse(const Duration(seconds: 5));
+      says('playbackprogress');
+      async.elapse(const Duration(seconds: 5));
+      player.pause();
+      says('playbackprogress', paused: true);
+      async.elapse(const Duration(minutes: 15));
+      expect(anew, isEmpty);
+      player.play();
+      async.elapse(const Duration(seconds: 10));
+      expect(old.stopped, isTrue);
+      expect(anew, ['new']);
+      expect(player.sessionId, 'new');
+      player.leave();
+      async.elapse(const Duration(seconds: 1));
     });
   });
 
