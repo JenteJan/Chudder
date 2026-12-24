@@ -1,4 +1,3 @@
-import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -6,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:extended_image/extended_image.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:chudder/providers/book_viewer_provider.dart';
 import 'package:chudder/providers/settings/book_viewer_settings_provider.dart';
 import 'package:chudder/screens/book_viewer/book_viewer_controls.dart';
 
@@ -68,9 +68,9 @@ class BookViewerReader extends ConsumerWidget {
           bookViewSettings.readDirection == ReadDirection.leftToRight ? nextPage() : previousPage();
         }
       },
-      child: ExtendedImage.file(
+      child: ExtendedImage(
+        image: bookPageImage(pages[index - 1]),
         fit: BoxFit.contain,
-        imageCacheName: pages[index - 1],
         mode: ExtendedImageMode.gesture,
         initGestureConfigHandler: (state) {
           double? initialScale = !bookViewSettings.keepPageZoom
@@ -113,7 +113,6 @@ class BookViewerReader extends ConsumerWidget {
             hitTestBehavior: HitTestBehavior.translucent,
           );
         },
-        File(pages[index - 1]),
       ),
     );
   }
