@@ -19,7 +19,6 @@ import 'package:chudder/widgets/shared/focus_ring.dart';
 import 'package:chudder/util/item_base_model/item_base_model_extensions.dart';
 import 'package:chudder/util/list_padding.dart';
 import 'package:chudder/util/localization_helper.dart';
-import 'package:chudder/util/refresh_state.dart';
 import 'package:chudder/widgets/shared/enum_selection.dart';
 import 'package:chudder/widgets/shared/focus_row.dart';
 import 'package:chudder/widgets/shared/horizontal_list.dart';
@@ -277,10 +276,9 @@ class _EpisodePosterState extends ConsumerState<EpisodePosters> {
                   : () {
                       episode.navigateTo(context, tag: tag);
                     },
-              onLongPress: () async {
-                await showItemActionsSheet(context, ref, episode, actions: episode.generateActions(context, ref));
-                context.refreshData();
-              },
+              // The sheet refreshes the page itself, when something was changed.
+              onLongPress: () =>
+                  showItemActionsSheet(context, ref, episode, actions: episode.generateActions(context, ref)),
               onPlay: () => widget.playEpisode(episode),
               actions: episode.generateActions(context, ref),
               isCurrentEpisode: widget.selectedEpisode?.id == episode.id,

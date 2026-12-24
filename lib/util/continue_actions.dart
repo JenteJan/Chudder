@@ -37,7 +37,7 @@ Future<void> removeFromContinueWatching(
     return;
   }
   site.read(dashboardProvider.notifier).refetchContinue().ignore();
-  await site.refreshOrigin();
+  await site.refreshAfterMark(item);
 }
 
 /// The show's name, as the hidden list shows it.

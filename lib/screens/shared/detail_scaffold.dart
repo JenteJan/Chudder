@@ -169,6 +169,10 @@ class DetailScaffold extends ConsumerStatefulWidget {
   /// The refresh for such a change, when it should be quieter than
   /// [onRefresh]; [onRefresh] otherwise.
   final Future<void> Function()? liveRefresh;
+
+  /// The refresh for something played or marked, when the page can do with
+  /// less than [onRefresh] - see [WatchedRefresh].
+  final WatchedRefresh? watched;
   final bool posterFillsContent;
   final Color? dominantColor;
   const DetailScaffold({
@@ -183,6 +187,7 @@ class DetailScaffold extends ConsumerStatefulWidget {
     this.onRefresh,
     this.liveIds,
     this.liveRefresh,
+    this.watched,
     this.posterFillsContent = false,
     this.dominantColor,
     super.key,
@@ -516,6 +521,7 @@ class _DetailScaffoldState extends ConsumerState<DetailScaffold> {
             }
           },
           refreshOnStart: true,
+          watched: widget.watched,
           // Straight to the page's own refresh, not through the one above: a
           // change on the server is no reason to deal another backdrop.
           liveUpdates: widget.onRefresh == null

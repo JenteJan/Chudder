@@ -48,6 +48,7 @@ import 'package:chudder/util/item_base_model/item_base_model_extensions.dart';
 import 'package:chudder/util/item_base_model/play_item_helpers.dart';
 import 'package:chudder/util/list_padding.dart';
 import 'package:chudder/util/localization_helper.dart';
+import 'package:chudder/util/refresh_state.dart';
 import 'package:chudder/util/people_extension.dart';
 import 'package:chudder/util/router_extension.dart';
 import 'package:chudder/widgets/shared/subtle_icon_button.dart';
@@ -298,6 +299,28 @@ class _ShowDetailScreenState extends ConsumerState<ShowDetailScreen> {
     return future;
   }
 
+  /// Played or marked, the episodes say so themselves, and only which one comes
+  /// next is asked for.
+  late final WatchedRefresh _watched = WatchedRefresh(
+    current: () => mounted && ref.read(providerId.notifier).current,
+    afterMark: (item) async {
+      if (item is EpisodeModel && mounted) await ref.read(providerId.notifier).refreshNextUp();
+    },
+    afterPlaying: () => ref.read(providerId.notifier).refreshAfterPlaying(),
+  );
+
+  /// Runs [play], which refreshes the page once the player is left. Not every
+  /// way out of it does - a player that was only minimized is brought back
+  /// without - and then a page that is behind, or that something was cast
+  /// from, still has its refresh.
+  Future<void> _playing(Future<void> Function() play) async {
+    final fetches = ref.read(providerId.notifier).fetchCount;
+    await play();
+    if (!mounted) return;
+    final shows = ref.read(providerId.notifier);
+    if (shows.fetchCount == fetches && !shows.current) await _refresh();
+  }
+
   Future<void> _refresh() {
     if (_inFlight == null && !loading && mounted) setState(() => loading = true);
     return _fetch();
@@ -527,6 +550,7 @@ class _ShowDetailScreenState extends ConsumerState<ShowDetailScreen> {
         },
       ),
       onRefresh: _refresh,
+      watched: _watched,
       // A new episode goes into its season, a new season into the show.
       liveIds: () => [seriesId, ...?details?.editTargets.map((item) => item.id)],
       liveRefresh: _fetch,
@@ -574,21 +598,19 @@ class _ShowDetailScreenState extends ConsumerState<ShowDetailScreen> {
                             // pointer nothing autofocuses at all.
                             autoFocus: OverviewHeader.showsArtworkButton(context) ? false : null,
                             onPressed: (restart) async {
-                              await playTarget.play(
-                                detailsContext,
-                                ref,
-                                startPosition: restart ? Duration.zero : null,
-                              );
-                              _refresh();
+                              await _playing(() => playTarget.play(
+                                    detailsContext,
+                                    ref,
+                                    startPosition: restart ? Duration.zero : null,
+                                  ));
                             },
                             onLongPressed: (restart) async {
-                              await playTarget.play(
-                                detailsContext,
-                                ref,
-                                showPlaybackOption: true,
-                                startPosition: restart ? Duration.zero : null,
-                              );
-                              _refresh();
+                              await _playing(() => playTarget.play(
+                                    detailsContext,
+                                    ref,
+                                    showPlaybackOption: true,
+                                    startPosition: restart ? Duration.zero : null,
+                                  ));
                             },
                           ),
                     artworkButton: playTarget == null
@@ -598,21 +620,19 @@ class _ShowDetailScreenState extends ConsumerState<ShowDetailScreen> {
                             large: true,
                             showRestartOption: false,
                             onPressed: (restart) async {
-                              await playTarget.play(
-                                detailsContext,
-                                ref,
-                                startPosition: restart ? Duration.zero : null,
-                              );
-                              _refresh();
+                              await _playing(() => playTarget.play(
+                                    detailsContext,
+                                    ref,
+                                    startPosition: restart ? Duration.zero : null,
+                                  ));
                             },
                             onLongPressed: (restart) async {
-                              await playTarget.play(
-                                detailsContext,
-                                ref,
-                                showPlaybackOption: true,
-                                startPosition: restart ? Duration.zero : null,
-                              );
-                              _refresh();
+                              await _playing(() => playTarget.play(
+                                    detailsContext,
+                                    ref,
+                                    showPlaybackOption: true,
+                                    startPosition: restart ? Duration.zero : null,
+                                  ));
                             },
                           ),
                     // The whole show in a random order, whichever season or
@@ -625,9 +645,8 @@ class _ShowDetailScreenState extends ConsumerState<ShowDetailScreen> {
                       onTap: allEpisodes.length < 2
                           ? null
                           : () async {
-                              await List<ItemBaseModel>.of(allEpisodes)
-                                  .playLibraryItems(detailsContext, ref, shuffle: true);
-                              _refresh();
+                              await _playing(() => List<ItemBaseModel>.of(allEpisodes)
+                                  .playLibraryItems(detailsContext, ref, shuffle: true));
                             },
                     ),
                     menuButton: SubtleIconButton(
@@ -821,8 +840,7 @@ class _ShowDetailScreenState extends ConsumerState<ShowDetailScreen> {
                   onSeasonChanged: _selectSeason,
                   onEpisodeSelected: _selectEpisode,
                   onPlayEpisode: (episode) async {
-                    await episode.play(detailsContext, ref);
-                    _refresh();
+                    await _playing(() => episode.play(detailsContext, ref));
                   },
                 ),
               // An episode's own chapters, so they arrive and leave with it.
@@ -844,8 +862,8 @@ class _ShowDetailScreenState extends ConsumerState<ShowDetailScreen> {
                           holdPlace: true,
                           contentPadding: padding,
                           onPressed: (chapter) async {
-                            await selectedEpisode.play(detailsContext, ref, startPosition: chapter.startPosition);
-                            _refresh();
+                            await _playing(() =>
+                                selectedEpisode.play(detailsContext, ref, startPosition: chapter.startPosition));
                           },
                         ),
                       if ((details.seasons?.isEmpty ?? true) && loading)

@@ -16,7 +16,6 @@ import 'package:chudder/util/focus_provider.dart';
 import 'package:chudder/util/item_base_model/item_base_model_extensions.dart';
 import 'package:chudder/util/item_base_model/play_item_helpers.dart';
 import 'package:chudder/util/localization_helper.dart';
-import 'package:chudder/util/refresh_state.dart';
 import 'package:chudder/widgets/shared/clickable_text.dart';
 import 'package:chudder/widgets/shared/horizontal_list.dart';
 import 'package:chudder/widgets/shared/item_actions.dart';
@@ -57,15 +56,13 @@ class SpecialFeaturesRow extends ConsumerWidget {
           heroTag: tag,
           blur: false,
           onTap: () => {onSpecialFeatureTap(specialFeature, context, ref)},
-          onLongPress: () async {
-            await showItemActionsSheet(
-              context,
-              ref,
-              specialFeature,
-              actions: specialFeature.generateActions(context, ref, exclude: {ItemActions.details}),
-            );
-            context.refreshData();
-          },
+          // The sheet refreshes the page itself, when something was changed.
+          onLongPress: () => showItemActionsSheet(
+            context,
+            ref,
+            specialFeature,
+            actions: specialFeature.generateActions(context, ref, exclude: {ItemActions.details}),
+          ),
           actions: specialFeature.generateActions(context, ref, exclude: {ItemActions.details}),
         );
       },
