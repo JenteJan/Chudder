@@ -206,7 +206,7 @@ class AirPlayVideoPlayer extends BasePlayer implements RemotePlayer {
       await _output.load(stream.url, start: startPosition, subtitle: stream.playlistSubtitle);
     } catch (error, stack) {
       if (load != _loads) return;
-      if (_ladder.failed()) {
+      if (_ladder.onceMore(StreamFailure.refused) || _ladder.failed(StreamFailure.refused)) {
         _log.warning('AVPlayer does not play ${stream.format} (${stream.step.name}): $error');
         return loadVideo(url, _wantsPlaying, startPosition: startPosition);
       }
@@ -250,10 +250,15 @@ class AirPlayVideoPlayer extends BasePlayer implements RemotePlayer {
 
   /// The stream was refused or does not start: the next one, where the film
   /// was to start. False when there is none, or this one did play.
-  bool _changeStream(String why) {
+  bool _changeStream(String why, StreamFailure cause) {
     final tried = _ladder.current;
-    if (_started || !_ladder.failed()) return false;
-    _log.warning('No picture from ${tried?.format} (${tried?.step.name}): $why - having the server change more of it');
+    if (_started) return false;
+    final again = _ladder.onceMore(cause);
+    if (!again && !_ladder.failed(cause)) return false;
+    _log.warning(
+      'No picture from ${tried?.format} (${tried?.step.name}): $why - '
+      '${again ? 'once more' : 'having the server change more of it'}',
+    );
     unawaited(loadVideo('', _wantsPlaying, startPosition: _startPosition).catchError((Object error) {
       _doneChoosing(error);
       _signalEnded('no stream that plays');
@@ -277,14 +282,14 @@ class AirPlayVideoPlayer extends BasePlayer implements RemotePlayer {
     }
     if (_startTimer?.isActive ?? false) return;
     _startTimer = Timer(startGrace, () {
-      if (!_sessionEnded) _changeStream('not started after ${startGrace.inSeconds}s');
+      if (!_sessionEnded) _changeStream('not started after ${startGrace.inSeconds}s', StreamFailure.slow);
     });
   }
 
   void _onState() {
     if (!_loaded || _sessionEnded) return;
     final state = _output.state.value;
-    if (state.error case final error? when _changeStream(error)) return;
+    if (state.error case final error? when _changeStream(error, StreamFailure.refused)) return;
     _watchStart(state);
     if (state.error != null && _choosing != null) {
       _log.warning('AVPlayer reported an error: ${state.error}');

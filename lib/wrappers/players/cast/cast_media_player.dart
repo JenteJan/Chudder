@@ -195,6 +195,13 @@ class CastMediaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPl
   /// The device does not hear this app, now or ever again.
   bool _outOfReach = false;
 
+  /// The next load goes through this app, which sees there whether the network
+  /// and the server hold.
+  bool _watchFeed = false;
+
+  /// That was tried for this stream, with or without a way.
+  bool _watchedFeed = false;
+
   /// Nothing has begun yet on the receiver started anew.
   bool _fresh = false;
 
@@ -307,7 +314,9 @@ class CastMediaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPl
     _subtitleStreamIndex = stream.subtitleStreamIndex ?? _subtitleStreamIndex;
     final served = await _proxy.start(stream.url, rendererHost: deviceHost, rendererPort: 8009);
     if (load != _load || _closed) return;
-    final direct = await route?.urlFor(stream.url);
+    final watched = served != null && _watchFeed;
+    _watchFeed = false;
+    final direct = watched ? null : await route?.urlFor(stream.url);
     if (load != _load || _closed) return;
     final film = direct ?? served;
     if (film == null) return _giveUp('this device has no address on the network');
@@ -356,7 +365,7 @@ class CastMediaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPl
       true => conversionStartLimit,
       false => startLimit,
     };
-    _startWatch = AwakeTimer(limit, () => _failed('it never began', certain: false));
+    _startWatch = AwakeTimer(limit, () => _failed('it never began', StreamFailure.slow));
     await _link.load(
       CastMediaLoad(
         url: film,
@@ -394,18 +403,23 @@ class CastMediaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPl
     _noteTheirs(state);
     switch (state) {
       case CastMediaState.failed:
-        _failed('error ${status.error ?? 'unknown'}');
+        _failed('error ${status.error ?? 'unknown'}', StreamFailure.refused);
       case CastMediaState.finished:
         // A conversion the server broke off ends like a film that is over:
         // that marked it watched and put on the next episode.
         final left = length == null ? Duration.zero : length - (_seekTarget ?? lastState.position);
-        if (left > endedEarly) return _failed('it ended ${left.inSeconds}s before the end');
+        if (left > endedEarly) {
+          return _failed(
+            'it ended ${left.inSeconds}s before the end',
+            _began ? StreamFailure.feed : StreamFailure.refused,
+          );
+        }
         _finish();
         unawaited(_ladder.conversions?.over());
       case CastMediaState.gone:
         // Fed by this app it broke off with the link; from the server itself it
         // was stopped, or it would have gone on.
-        if (_direct == null) return _failed('it has nothing on any more');
+        if (_direct == null) return _failed('it has nothing on any more', StreamFailure.refused);
         _signalEnded('the device has nothing on any more');
       case CastMediaState.stopped:
         // Ours are off the books before the receiver confirms them, so this
@@ -426,7 +440,10 @@ class CastMediaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPl
         }
         if (_missesPicture(status, under)) return;
         // Past the moment a missing picture would have shown.
-        if (under > const Duration(seconds: 4)) _ladder.played();
+        if (under > const Duration(seconds: 4)) {
+          _ladder.played();
+          _watchedFeed = false;
+        }
         _retries.played(_ladder.current?.step, under);
         _report(status, position, playing: true, buffering: !_began);
         if (_began && _seekTarget == null && position != null && _standstill.stands(position)) _stoodStill(position);
@@ -438,7 +455,7 @@ class CastMediaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPl
         // A connection can die without a word: then nothing comes any more and
         // the device waits for ever.
         if (_began && !(_stallWatch?.isActive ?? false)) {
-          _stallWatch = AwakeTimer(stallLimit, () => _failed('it waits for more of it'));
+          _stallWatch = AwakeTimer(stallLimit, () => _failed('it waits for more of it', _dry));
         }
         if (!_began) _watchOpen(status);
         _report(status, position, buffering: true);
@@ -479,7 +496,7 @@ class CastMediaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPl
     if (_openWatch != null || !(status.hasPicture ?? false)) return;
     _openWatch = AwakeTimer(
       openLimit,
-      () => _failed('it has the stream open and never began', certain: false),
+      () => _failed('it has the stream open and never began', StreamFailure.slow),
       unless: () => _proxy.waitsForServer,
     );
   }
@@ -489,7 +506,7 @@ class CastMediaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPl
     _standstill.reset();
     const why = 'it stands still while it says it plays';
     if (_goesThroughApp(why, at)) return;
-    if (!_tryAgain(at, why)) _failed(why);
+    if (!_tryAgain(at, why)) _failed(why, _dry);
   }
 
   void _finish() {
@@ -586,22 +603,34 @@ class CastMediaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPl
       _pictureUntold = true;
       return false;
     }
-    _failed('it shows no picture');
+    _failed('it shows no picture', StreamFailure.format);
     return true;
   }
 
-  void _failed(String why, {bool certain = true}) {
+  /// A device that began and then moves no more: with enough on offer that is
+  /// the device's doing.
+  StreamFailure get _dry => _direct == null && !_feedFailed ? StreamFailure.refused : StreamFailure.feed;
+
+  /// Whether what went through this app stopped short of the device.
+  bool get _feedFailed => _proxy.upstreamBroke || _proxy.waitsForServer || !_proxy.delivered;
+
+  void _failed(String why, StreamFailure reported) {
     if (!_loaded || _closed) return;
     _loaded = false;
     _stopWatches();
     final tried = _ladder.current;
     _log.info('"$deviceName" does not play this (${tried?.format ?? 'unknown format'}, ${tried?.step.name}): $why');
     final from = _seekTarget ?? (_began ? lastState.position : _askedAt);
-    if (_goesThroughApp(why, from)) return;
+    if (_goesThroughApp(why, from)) {
+      // Refused there too, it was the film.
+      _ladder.onceMore(reported);
+      return;
+    }
     // It took the stream and never began, without a word of what is wrong with
     // it: that says nothing about the format until a receiver started anew does
     // the same.
-    final stuck = !certain && _heard && !_proxy.waitsForServer;
+    final late = reported == StreamFailure.slow;
+    final stuck = late && _heard && !_proxy.waitsForServer;
     if (stuck && _restartReceiver(from, why)) return;
     final onFresh = stuck && _fresh;
     _fresh = false;
@@ -610,9 +639,27 @@ class CastMediaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPl
     final can = _retries.playedStep == tried?.step || _ladder.hasPlayed;
     // A conversion that is slow to begin gets a second chance before the
     // picture pays for it.
-    final slow = !certain && (tried?.transcoding ?? false);
-    if (!onFresh && (!_heard || (slow || can && !certain ? _retries.slowStart() : can)) && _tryAgain(from, why)) return;
-    if (_ladder.failed(certain: certain)) {
+    final slow = late && (tried?.transcoding ?? false);
+    // Fetched by the device itself, nobody here saw how that went.
+    final cause = switch (reported) {
+      StreamFailure.format => reported,
+      _ when _direct == null && _feedFailed => StreamFailure.feed,
+      StreamFailure.slow when _direct != null => StreamFailure.feed,
+      _ => reported,
+    };
+    final again = !_heard || (slow || can && late ? _retries.slowStart() : can || !late && cause == StreamFailure.feed);
+    if (!onFresh && again && _tryAgain(from, why)) return;
+    if (_ladder.onceMore(cause) && _tryAgain(from, why)) return;
+    final unseen = cause == StreamFailure.refused && _direct != null;
+    if (unseen && !can && !_watchedFeed) {
+      _log.info('$why - once more through this app, to see whether it is the film');
+      _watchFeed = true;
+      _watchedFeed = true;
+      unawaited(loadVideo('', _wantsPlay, startPosition: from));
+      return;
+    }
+    _watchedFeed = false;
+    if (_ladder.failed(unseen ? StreamFailure.feed : cause)) {
       unawaited(loadVideo('', _wantsPlay, startPosition: from));
     } else {
       _giveUp(why);

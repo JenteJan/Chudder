@@ -88,6 +88,10 @@ class LocalMediaProxy {
   bool upstreamBroke = false;
   bool upstreamRanOut = false;
 
+  /// The renderer has had something of the media, so it got here and the
+  /// server gave it.
+  bool delivered = false;
+
   /// When the renderer's connection for the media went before it had all.
   DateTime? rendererHungUpAt;
 
@@ -115,6 +119,7 @@ class LocalMediaProxy {
       onListen: () => from = upstream.listen(
         (data) {
           dry(time.clock.now());
+          if (request == _mediaRequests) delivered = true;
           through.add(data);
         },
         onError: (Object error, StackTrace stack) {
@@ -165,6 +170,7 @@ class LocalMediaProxy {
     _dryAt = null;
     upstreamBroke = false;
     upstreamRanOut = false;
+    delivered = false;
     rendererHungUpAt = null;
     // Not the previous item's, should this one's not be learned.
     contentType = 'video/mp4';
@@ -352,6 +358,8 @@ class LocalMediaProxy {
       }
 
       if (request.method == 'HEAD') {
+        // Some judge by the headers alone.
+        if (answered && !isArt) delivered = true;
         await upstreamResp.drain();
         await response.close();
         return;

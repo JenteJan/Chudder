@@ -259,13 +259,17 @@ void main() {
         output.tell(onTelevision: true);
         output.tell(onTelevision: true, error: 'refused', at: 0);
         async.flushMicrotasks();
-        expect(output.urls, ['original', 'keepVideo']);
-        expect(output.calls, ['load 60', 'play', 'load 60', 'play']);
+        expect(output.urls, ['original', 'original'], reason: 'it might be the network');
+        output.tell(onTelevision: true);
+        output.tell(onTelevision: true, error: 'refused', at: 0);
+        async.flushMicrotasks();
+        expect(output.urls, ['original', 'original', 'keepVideo']);
+        expect(output.calls, ['load 60', 'play', 'load 60', 'play', 'load 60', 'play']);
         expect(learned, isEmpty, reason: 'it might be the network');
         output.tell(onTelevision: true, playing: true, at: 64);
         expect(learned, [('hevc', CastStreamStep.keepVideo)]);
         async.elapse(AirPlayVideoPlayer.startGrace * 2);
-        expect((output.urls.length, ended), (2, 0));
+        expect((output.urls.length, ended), (3, 0));
       });
     });
 
@@ -296,12 +300,12 @@ void main() {
       fakeAsync((async) {
         final output = _Output(onTelevision: false);
         start(async, output);
-        for (final _ in CastStreamStep.values) {
+        for (var i = 0; i < CastStreamStep.values.length * 2; i++) {
           output.tell(onTelevision: true);
           output.tell(onTelevision: true, error: 'refused', at: 0);
           async.flushMicrotasks();
         }
-        expect(output.urls, ['original', 'keepVideo', 'safe']);
+        expect(output.urls, ['original', 'original', 'keepVideo', 'keepVideo', 'safe', 'safe']);
         expect(ended, 1);
 
         final other = _Output(onTelevision: false);
@@ -366,12 +370,12 @@ void main() {
         expect((outcome, ended), ('given up', 0));
 
         final output = choose(async);
-        for (final _ in CastStreamStep.values) {
+        for (var i = 0; i < CastStreamStep.values.length * 2; i++) {
           output.tell(onTelevision: false, error: 'gone');
           async.flushMicrotasks();
           output.tell(onTelevision: false);
         }
-        expect(output.urls, ['original', 'keepVideo', 'safe']);
+        expect(output.urls, ['original', 'original', 'keepVideo', 'keepVideo', 'safe', 'safe']);
         expect((outcome, ended), ('given up', 0));
       });
     });

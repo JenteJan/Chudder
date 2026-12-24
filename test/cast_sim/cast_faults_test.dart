@@ -336,6 +336,22 @@ void main() {
         e.settle();
         expect(e.tv.plan!['step'], CastStreamStep.keepVideo.name);
       });
+      for (final direct in [if (kind == chromecast) true, false]) {
+        _story(kind, 'breaks in its first seconds are not held against the film', direct: direct, (e) {
+          for (var i = 0; i < 2; i++) {
+            while (e.tv.plan == null || e.tv.state == TvState.idle) {
+              e.pass(ms(100));
+            }
+            e.pass(ms(300));
+            e.breakStreams();
+            e.pass(seconds(2));
+          }
+          e.settle();
+          e.pickSubtitle(3);
+          e.settle();
+          expect(e.tv.plan!['step'] ?? CastStreamStep.keepVideo.name, CastStreamStep.keepVideo.name);
+        });
+      }
       _story(kind, 'a conversion that ends early goes on from there, and is not the end of the film', (e) {
         e.pass(minute * 20);
         e.endEarly();
@@ -1005,7 +1021,7 @@ void main() {
       final learned = <CastStreamStep>[];
       final ladder = RemoteStreamLadder(onLearned: (_, step) => learned.add(step));
       await ladder.open(build);
-      expect(ladder.failed(certain: false), isTrue);
+      expect(ladder.failed(StreamFailure.slow), isTrue);
       expect((await ladder.open(build))!.step, CastStreamStep.safe);
       ladder.played();
       expect((await ladder.open(build))!.step, CastStreamStep.keepVideo);

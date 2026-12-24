@@ -106,17 +106,20 @@ void main() {
   for (final verdict in [TvVerdict.refuses, TvVerdict.refusesPlay, TvVerdict.dropsIt]) {
     test('a file the TV ${verdict.name} is converted, from where the phone was', () async {
       await cast(FakeDlnaTv(judge: (stream) => onlyConverted(stream, verdict)), start: const Duration(minutes: 20));
-      expect(await until(() => player.lastState.position > const Duration(minutes: 20, seconds: 1)), isTrue);
+      expect(await until(() => player.lastState.position > const Duration(minutes: 20, seconds: 1), seconds: 30), isTrue);
       expect(player.transcoding, isTrue);
       expect(player.lastState.error, isFalse);
       expect(ended, 0);
-      expect(built, [CastStreamStep.original, CastStreamStep.keepVideo]);
+      // One that says nothing may have lost the network: that has it twice.
+      final tries = verdict == TvVerdict.dropsIt ? 2 : 1;
+      expect(built, [...List.filled(tries, CastStreamStep.original), CastStreamStep.keepVideo]);
 
       // The next episode is of the same make: no second failure.
+      expect(await until(() => learned.isNotEmpty), isTrue);
       player.updateTrackSelection();
       await player.loadVideo('', true);
       expect(tv.streams.last.contentType, 'video/x-matroska');
-      expect(tv.streams.where((stream) => stream.contentType == 'video/mp4'), hasLength(1));
+      expect(tv.streams.where((stream) => stream.contentType == 'video/mp4'), hasLength(tries));
     });
   }
 
@@ -132,6 +135,7 @@ void main() {
     await cast(FakeDlnaTv(judge: (_) => built.last == CastStreamStep.safe ? TvVerdict.plays : TvVerdict.refuses));
     expect(await until(() => player.lastState.playing && tv.state == 'PLAYING', seconds: 20), isTrue);
     expect(built, CastStreamStep.values);
+    expect(await until(() => learned.isNotEmpty), isTrue);
     player.updateTrackSelection();
     await player.loadVideo('', true);
     expect(built.skip(3), [CastStreamStep.original, CastStreamStep.safe]);
@@ -139,12 +143,12 @@ void main() {
 
   test('a TV that plays nothing at all says so, once', () async {
     await cast(FakeDlnaTv(judge: (_) => TvVerdict.dropsIt));
-    // Three tries in real time, some 16 seconds; more on a busy computer.
-    expect(await until(() => player.lastState.error, seconds: 45), isTrue);
+    // Several tries in real time, more on a busy computer.
+    expect(await until(() => player.lastState.error, seconds: 90), isTrue);
     expect(player.lastState.buffering, isFalse);
-    expect(built, CastStreamStep.values);
+    expect(built.toSet().toList(), CastStreamStep.values);
     expect(ended, 0);
-  });
+  }, timeout: const Timeout(Duration(minutes: 2)));
 
   group('a subtitle picked while the TV is still taking the film', () {
     for (final wait in const [0, 100, 600, 1800]) {
