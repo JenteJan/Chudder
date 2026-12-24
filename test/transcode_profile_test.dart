@@ -1,5 +1,7 @@
 // What the server is asked to transcode to for the app's own players.
 
+import 'package:flutter/foundation.dart';
+
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:chudder/jellyfin/jellyfin_open_api.swagger.dart';
@@ -51,6 +53,19 @@ void main() {
     expect(hls.audioCodec!.split(','), containsAll(['aac', 'mp3', 'mp2', 'ac3', 'eac3']));
     expect(hls.audioCodec!.split(','), isNot(contains('truehd')));
     expect(hls.maxAudioChannels, '6');
+  });
+
+  test('on Linux mpv gets MPEG-TS too', () {
+    // The system's mpv there: FFmpeg 6.1 does not find a place further on in
+    // the server's fMP4, and the film was over without a picture.
+    TranscodingProfile on(TargetPlatform platform) =>
+        defaultProfile(PlayerOptions.libMPV, platform: platform).transcodingProfiles!.single;
+    expect(on(TargetPlatform.linux).container, 'ts');
+    expect(on(TargetPlatform.linux).videoCodec, 'hevc,h264');
+    expect(on(TargetPlatform.linux).audioCodec!.split(',').first, 'aac');
+    for (final platform in TargetPlatform.values.where((platform) => platform != TargetPlatform.linux)) {
+      expect(on(platform).container, 'mp4', reason: '$platform');
+    }
   });
 
   test('everything else in the profile is as it was', () {

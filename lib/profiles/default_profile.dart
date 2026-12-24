@@ -92,7 +92,7 @@ DeviceProfile defaultProfile(
         type: DlnaProfileType.audio,
       ),
     ],
-    transcodingProfiles: [hlsTranscodingProfile(player, policy: policy)],
+    transcodingProfiles: [hlsTranscodingProfile(player, policy: policy, platform: platform)],
     containerProfiles: const [],
     codecProfiles: policy.codecProfiles,
     subtitleProfiles: const [
@@ -154,8 +154,13 @@ const fmp4AudioCodecs = 'aac,ac3,eac3,dts,truehd,flac,opus,mp3';
 /// The native player keeps MPEG-TS and 5.1: its own MP4 reader is not known
 /// to take TrueHD or DTS in fMP4. It decodes the audio with FFmpeg too
 /// (Jellyfin's media3 decoder), so it takes the same TS audio.
-TranscodingProfile hlsTranscodingProfile(PlayerOptions player, {DecodePolicy? policy}) {
-  final fmp4 = player == PlayerOptions.libMPV;
+///
+/// On Linux mpv gets TS as well. It is the system's own there, and the FFmpeg
+/// 6.1 under the one of Ubuntu 24.04 does not find a place further on in the
+/// server's fMP4: it ran through every piece to the end without a picture,
+/// and the film was over.
+TranscodingProfile hlsTranscodingProfile(PlayerOptions player, {DecodePolicy? policy, TargetPlatform? platform}) {
+  final fmp4 = player == PlayerOptions.libMPV && (platform ?? defaultTargetPlatform) != TargetPlatform.linux;
   return TranscodingProfile(
     audioCodec: fmp4 ? fmp4AudioCodecs : tsAudioCodecs,
     container: fmp4 ? 'mp4' : 'ts',
