@@ -45,7 +45,17 @@ class PlaybackFailure {
     this.position,
     this.nothingOpen = false,
     this.gaveUp = false,
+    this.streamBroke = false,
   });
+
+  /// The connection to the server broke with the film going: what was read
+  /// ahead has been played, and nothing more is coming.
+  const PlaybackFailure.brokeOff({this.position, this.detail = ''})
+      : kind = PlaybackFailureKind.network,
+        httpStatus = null,
+        nothingOpen = false,
+        gaveUp = false,
+        streamBroke = true;
 
   final PlaybackFailureKind kind;
   final int? httpStatus;
@@ -64,6 +74,10 @@ class PlaybackFailure {
   /// The player has stopped trying to open it (see LibMPV's reopening).
   final bool gaveUp;
 
+  /// See [PlaybackFailure.brokeOff]: the film is asked for again where it
+  /// stands, as it was, once the server answers (see StreamReturn).
+  final bool streamBroke;
+
   /// Whether playback is over unless something else is tried: the player
   /// gave up, or has nothing open for a reason another reopen will not mend.
   /// A network failure is waited out by the player's own reopening, until it
@@ -77,6 +91,7 @@ class PlaybackFailure {
         position: position,
         nothingOpen: nothingOpen ?? this.nothingOpen,
         gaveUp: gaveUp ?? this.gaveUp,
+        streamBroke: streamBroke,
       );
 
   /// This failure, as the player giving up on the open.
@@ -85,10 +100,22 @@ class PlaybackFailure {
   @override
   String toString() =>
       'PlaybackFailure(${kind.name}${httpStatus != null ? ' $httpStatus' : ''}: $detail'
-      '${gaveUp ? ', gave up' : nothingOpen ? ', nothing open' : ''})';
+      '${streamBroke ? ', broke off' : gaveUp ? ', gave up' : nothingOpen ? ', nothing open' : ''})';
 }
 
 final _httpStatus = RegExp(r'HTTP error (\d{3})');
+
+/// libcurl's own words for a server that could not be reached or stopped
+/// answering.
+const _curlNetwork = [
+  'Could not connect to server',
+  'Could not resolve',
+  'Timeout was reached',
+  'SSL connect error',
+  'Server returned nothing',
+  'Failure when receiving data from the peer',
+  'Failed sending data to the peer',
+];
 
 /// What a single error line from mpv says about a failed playback, or null
 /// for one that says nothing (a warning, a line from a part that does not
@@ -99,6 +126,10 @@ PlaybackFailureKind? classifyMpvLine(String prefix, String level, String text) {
   // the status: taken at either level.
   final status = int.tryParse(_httpStatus.firstMatch(text)?.group(1) ?? '');
   if (status != null && status >= 400 && (level == 'warn' || level == 'error' || level == 'fatal')) {
+    // Not there just now, rather than unable to send this file: a server
+    // that is starting, or the proxy in front of one that is down. Taken for
+    // the file's fault it cost the rest of the film its quality.
+    if (status >= 502 && status <= 504) return PlaybackFailureKind.network;
     return status >= 500 ? PlaybackFailureKind.serverError : PlaybackFailureKind.rejected;
   }
   if (level != 'error' && level != 'fatal') return null;
@@ -124,7 +155,9 @@ PlaybackFailureKind? classifyMpvLine(String prefix, String level, String text) {
       text.contains('Connection timed out') ||
       text.contains('Network is unreachable') ||
       text.contains('TLS handshake') ||
-      text.contains('Connection reset')) {
+      text.contains('Connection reset') ||
+      // The same from curl, which reads the network on Windows.
+      _curlNetwork.any(text.contains)) {
     return PlaybackFailureKind.network;
   }
   if (text.startsWith('Failed to recognize file format') ||

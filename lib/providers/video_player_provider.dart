@@ -22,6 +22,7 @@ import 'package:chudder/models/syncplay/syncplay_models.dart';
 import 'package:chudder/providers/settings/client_settings_provider.dart';
 import 'package:chudder/providers/settings/video_player_settings_provider.dart';
 import 'package:chudder/providers/sleep_timer_provider.dart';
+import 'package:chudder/providers/stream_return.dart';
 import 'package:chudder/providers/syncplay/syncplay_provider.dart';
 import 'package:chudder/providers/router_provider.dart';
 import 'package:chudder/providers/user_provider.dart';
@@ -179,6 +180,57 @@ class VideoPlayerNotifier extends StateNotifier<MediaControlsWrapper> {
     onStep: (_) => _showRecoveryNotice(),
     onSettled: _onRecoverySettled,
   );
+
+  /// Gets a film back whose connection broke; see [_onBrokeOff].
+  late final StreamReturn _streamReturn = StreamReturn(
+    attempt: _bringBack,
+    onGivenUp: () {
+      final failure = _brokeOff;
+      if (failure != null) _showPlaybackError(failure.asGivenUp());
+    },
+  );
+
+  /// The break being seen to, and the item it was in.
+  PlaybackFailure? _brokeOff;
+  String? _brokeOffItem;
+
+  /// The connection of a film that was playing broke: it is asked of the
+  /// server again, as it was, from where it stands. Not a step down of
+  /// [recovery]: nothing is wrong with the file.
+  void _onBrokeOff(PlaybackModel model, PlaybackFailure failure) {
+    final position = failure.position ?? playbackState.position;
+    if (state.brokenOff && !_streamReturn.isBreak(model.item.id, position)) {
+      _playbackLog.info('the file ends at $position, short of its length');
+      state.endAtBreak();
+      return;
+    }
+    _loadStart = position;
+    _brokeOff = failure;
+    _brokeOffItem = model.item.id;
+    unawaited(_streamReturn.start());
+  }
+
+  Future<ReturnTry> _bringBack() async {
+    bool stillBroken() {
+      if (!mounted || state.isCasting || ref.read(playBackModel)?.item.id != _brokeOffItem) return false;
+      // Dead without an end: mpv waits on it yet, and may play on after all.
+      return state.brokenOff || (playbackState.buffering && !playbackState.awaitingFirstFrame);
+    }
+
+    if (!stillBroken()) return ReturnTry.over;
+    // Loading it again plays it. In a group the load waits for the group.
+    if (!playbackState.playing && !_isSyncPlayActive) return ReturnTry.held;
+    final position = state.lastState?.position ?? _loadStart;
+    _loadStart = position;
+    final went = await ref
+        .read(playbackModelHelper)
+        .playOn(position, isCurrent: () => stillBroken() && (_isSyncPlayActive || playbackState.playing));
+    return switch (went) {
+      RecoveryOutcome.reloaded => ReturnTry.back,
+      RecoveryOutcome.cancelled => stillBroken() ? ReturnTry.held : ReturnTry.over,
+      _ => ReturnTry.notYet,
+    };
+  }
 
   /// Where the item loading now was opened: where a failure that never got
   /// as far as playing stood.
@@ -408,6 +460,10 @@ class VideoPlayerNotifier extends StateNotifier<MediaControlsWrapper> {
   void _onPlaybackFailure(PlaybackFailure failure) {
     final model = ref.read(playBackModel);
     if (model == null || state.isCasting || model.isAudioPlayback) return;
+    if (failure.streamBroke) {
+      _onBrokeOff(model, failure);
+      return;
+    }
     if (failure.kind == PlaybackFailureKind.videoOutput) {
       unawaited(_openAnotherWay(model, failure));
       return;
@@ -1012,7 +1068,9 @@ class VideoPlayerNotifier extends StateNotifier<MediaControlsWrapper> {
         );
       }
       _playbackLog.info('load: previous item stopped after ${loadTimer.elapsedMilliseconds}ms');
-      ref.read(playbackRateProvider.notifier).state = 1.0;
+      // The same film loaded again - another track, back after a break - keeps
+      // the speed it was at, as the player does.
+      if (oldPlaybackModel?.item.id != model.item.id) ref.read(playbackRateProvider.notifier).state = 1.0;
 
       // Audio / no-video items play in the minimized player. While casting, a
       // load the app makes by itself (the next episode) leaves the phone as it

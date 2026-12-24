@@ -1195,7 +1195,7 @@ class SyncPlayController {
     final reason = decideGroupGone(frame, wasInGroup: wasInGroup, rejoining: _rejoining);
     if (reason == null) return;
     lastGroupGone = reason;
-    if (reason == SyncPlayGroupGone.connectionLost) _rejoinOutcomeLogged = true;
+    if (reason == SyncPlayGroupGone.connectionLost) _rejoinRefused = true;
     log('SyncPlay: out of group $_lastGroupId: ${reason.name} (${frame.name})');
     notifyGroupGone(reason);
   }
@@ -1547,6 +1547,9 @@ class SyncPlayController {
   /// way to another group, or the app letting go of SyncPlay.
   Future<void> leaveGroup({bool forget = true}) async {
     if (forget) forgetSession();
+    // Whatever the server says to it: a leave that failed was undone by the
+    // next reconnect.
+    _lastGroupId = null;
     if (!_state.isInGroup) {
       return;
     }
@@ -1554,7 +1557,6 @@ class SyncPlayController {
     _detachedFromGroup = true;
     try {
       await _api.syncPlayLeavePost();
-      _lastGroupId = null;
       _resetGroupLifecycleState();
       _commandHandler.cancelPendingCommands();
       resetCorrectionState(
@@ -2112,6 +2114,11 @@ class SyncPlayController {
   /// may have already evicted us. The server is the source of truth:
   /// if it accepts the join, GroupJoined fires normally; if not, the
   /// existing NotInGroup / GroupDoesNotExist handlers run.
+  ///
+  /// Only the server saying the group is gone ends it. A request that got
+  /// lost - a network that is up and not quite there yet, a server still
+  /// starting - is made again for some two minutes: given up after one, the
+  /// member was out of a group that was watching on without them.
   Future<void> _attemptSilentRejoin() async {
     final groupId = _lastGroupId;
     if (groupId == null || !_state.isConnected) {
@@ -2119,17 +2126,28 @@ class SyncPlayController {
       _rejoining = false;
       return;
     }
-    _rejoinOutcomeLogged = false;
+    _rejoinRefused = false;
+    final attempt = ++_rejoinAttempts;
+    // Another connection since, a group joined or left by hand: not this
+    // one's to go on with.
+    bool stands() => attempt == _rejoinAttempts && _lastGroupId == groupId && _state.isConnected;
     try {
-      final confirmed = await _sendJoinRequest(groupId);
-      if (confirmed) {
-        log('SyncPlay: Silent rejoin confirmed');
-      } else {
-        if (!_rejoinOutcomeLogged) log('SyncPlay: Silent rejoin not confirmed; clearing _lastGroupId');
-        _lastGroupId = null;
+      for (final wait in const [1, 2, 4, 8, 15, 30, 30, 30, 0]) {
+        if (await _sendJoinRequest(groupId)) {
+          log('SyncPlay: Silent rejoin confirmed');
+          return;
+        }
+        if (!stands()) return;
+        if (_rejoinRefused || wait == 0) break;
+        log('SyncPlay: Silent rejoin not confirmed; again in ${wait}s');
+        await Future<void>.delayed(Duration(seconds: wait));
+        // A join by hand is under way, or got there first.
+        if (!stands() || _joinGroupCompleter != null) return;
       }
+      if (!_rejoinRefused) log('SyncPlay: Silent rejoin given up; clearing _lastGroupId');
+      _lastGroupId = null;
     } finally {
-      _rejoining = false;
+      if (attempt == _rejoinAttempts) _rejoining = false;
     }
   }
 
@@ -2138,8 +2156,12 @@ class SyncPlayController {
   /// until the rejoin is answered.
   bool _rejoining = false;
 
-  /// The rejoin's end has been logged already, by the frame that ended it.
-  bool _rejoinOutcomeLogged = false;
+  /// Counts the rejoins, so an older one still waiting to try again stops.
+  int _rejoinAttempts = 0;
+
+  /// The server answered the rejoin that the group is gone (and that has been
+  /// logged, by the frame that said so).
+  bool _rejoinRefused = false;
 
   /// Set when we leave or are removed, cleared the moment we join anything.
   ///

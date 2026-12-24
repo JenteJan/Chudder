@@ -41,7 +41,7 @@ void main() {
   group('classifyMpvLine', () {
     test('tells the server, the network, the file and the decoders apart', () {
       expect(
-        classifyMpvLine('ffmpeg', 'error', 'https: HTTP error 503 Service Unavailable'),
+        classifyMpvLine('ffmpeg', 'error', 'https: HTTP error 500 Internal Server Error'),
         PlaybackFailureKind.serverError,
       );
       expect(classifyMpvLine('ffmpeg', 'error', 'https: HTTP error 404 Not Found'), PlaybackFailureKind.rejected);

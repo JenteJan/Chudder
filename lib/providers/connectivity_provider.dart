@@ -486,6 +486,12 @@ class ConnectivityStatus extends _$ConnectivityStatus {
     _connectivityLog.info(line);
   }
 
+  /// Whether the server answers right now, whatever [state] says of it.
+  Future<bool> serverAnswers() async {
+    final serverUrl = ref.read(serverUrlProvider);
+    return serverUrl != null && serverUrl.isNotEmpty && await probeServer(serverUrl);
+  }
+
   Future<void> checkConnectivity() => _inFlight ??= _probe().whenComplete(() => _inFlight = null);
 
   Future<void> _probe() async {
