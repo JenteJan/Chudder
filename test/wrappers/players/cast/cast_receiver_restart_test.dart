@@ -22,8 +22,15 @@ class _Channel implements CastV2Channel {
   final sent = <String>[];
   bool stopped = false;
   bool closed = false;
+  bool? runs = true;
   final _messages = StreamController<String>.broadcast();
   final _end = Completer<CastChannelEnd>();
+
+  @override
+  Future<bool?> stillRuns({Duration timeout = const Duration(seconds: 5)}) async {
+    if (runs == false && !_end.isCompleted) _end.complete(CastChannelEnd.sessionEnded);
+    return runs;
+  }
 
   void lose() => _end.complete(CastChannelEnd.connectionLost);
 
@@ -101,6 +108,7 @@ void main() {
     late List<String?> insteadOf;
     late List<CastLinkEvent> events;
     var failures = 0;
+    var taken = false;
 
     DesktopCastTransport transport(_Channel first) {
       opened = [];
@@ -120,6 +128,7 @@ void main() {
             }) async {
               await Future<void>.delayed(const Duration(seconds: 2));
               if (failures-- > 0) throw TimeoutException('no answer');
+              if (taken) throw const CastSessionGoneException('old');
               opened.add(_Channel('new ${opened.length + 1}'));
               _insteadOf(insteadOf);
               return opened.last;
@@ -131,6 +140,7 @@ void main() {
 
     setUp(() {
       failures = 0;
+      taken = false;
       _insteadOf = (session) => insteadOf.add(session);
     });
 
@@ -169,6 +179,73 @@ void main() {
         expect(back, isFalse);
         expect(events, [CastLinkEvent.ended]);
       });
+    });
+
+    for (final (what, runs) in [('and the device says so', false), ('and the connection is dead', null)]) {
+      test('someone else took the device $what: nothing of theirs is touched', () {
+        fakeAsync((async) {
+          taken = true;
+          final old = _Channel('old')..runs = runs;
+          final link = transport(old);
+          bool? back;
+          link.restartReceiver().then((value) => back = value);
+          async.elapse(const Duration(minutes: 1));
+          expect(back, isFalse);
+          expect(old.stopped, isFalse);
+          expect(insteadOf, isEmpty);
+          expect(opened, isEmpty);
+          expect(events, [CastLinkEvent.ended]);
+        });
+      });
+    }
+
+    test('someone takes it just as ours is stopped: theirs is left alone', () {
+      fakeAsync((async) {
+        taken = true;
+        final link = transport(_Channel('old'));
+        bool? back;
+        link.restartReceiver().then((value) => back = value);
+        async.elapse(const Duration(minutes: 1));
+        expect(back, isFalse);
+        expect(opened, isEmpty);
+        expect(events, [CastLinkEvent.ended]);
+      });
+    });
+
+    test('over a dead connection, ours is found again and started anew', () {
+      fakeAsync((async) {
+        final link = transport(_Channel('old')..runs = null);
+        bool? back;
+        link.restartReceiver().then((value) => back = value);
+        async.elapse(const Duration(minutes: 1));
+        expect(back, isTrue);
+        expect(opened.first.stopped, isTrue);
+        expect(events, isEmpty);
+      });
+    });
+
+    test('an idle screen is nobody\'s app', () {
+      Map<String, dynamic> status(Object? applications) => {
+        'type': 'RECEIVER_STATUS',
+        'status': {'applications': ?applications},
+      };
+      expect(receiverStatusShowsAnApp(status(null)), isFalse);
+      expect(
+        receiverStatusShowsAnApp(
+          status([
+            {'appId': 'E8C28D3C', 'isIdleScreen': true},
+          ]),
+        ),
+        isFalse,
+      );
+      expect(
+        receiverStatusShowsAnApp(
+          status([
+            {'appId': 'app', 'sessionId': 'theirs'},
+          ]),
+        ),
+        isTrue,
+      );
     });
 
     test('let go of meanwhile, what comes up is stopped again', () {
@@ -224,6 +301,24 @@ void main() {
       final sessions = _Sessions();
       await restart(sessions);
       expect(sessions.log, ['stop', 'stopped', 'settled', 'start']);
+    });
+
+    test('it is ours only while its receiver answers and the session holds', () async {
+      Future<bool> ours(List<bool?> answers, {bool connected = true, bool ends = false}) => castStillOurs(
+        ended: ends ? Stream.value(null) : const Stream.empty(),
+        answers: () async {
+          await Future<void>.delayed(Duration.zero);
+          return answers.removeAt(0);
+        },
+        connected: () => connected,
+        settle: Duration.zero,
+      );
+      expect(await ours([true]), isTrue);
+      expect(await ours([false, true]), isTrue);
+      expect(await ours([false, false]), isFalse);
+      expect(await ours([true], ends: true), isFalse);
+      expect(await ours([null]), isTrue);
+      expect(await ours([null], connected: false), isFalse);
     });
 
     test('a start without an answer is tried once more', () async {

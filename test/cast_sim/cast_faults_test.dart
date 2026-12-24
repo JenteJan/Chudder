@@ -15,10 +15,26 @@ import 'sim_devices.dart';
 import 'sim_receiver.dart';
 import 'sim_server.dart';
 
-void _story(EveningDevice kind, String what, void Function(CastEvening e) script, {bool originals = false}) {
+void _story(
+  EveningDevice kind,
+  String what,
+  void Function(CastEvening e) script, {
+  bool originals = false,
+  bool direct = false,
+  TvWay way = TvWay.open,
+}) {
   test('${kind.name}: $what', () {
     for (var seed = 0; seed < 4; seed++) {
-      final problems = runEvening(kind, seed, script, originals: originals, lengths: [7200, 5400], queued: seed.isEven);
+      final problems = runEvening(
+        kind,
+        seed,
+        script,
+        originals: originals,
+        lengths: [7200, 5400],
+        queued: seed.isEven,
+        direct: direct,
+        way: way,
+      );
       expect(problems, isEmpty, reason: problems.join('\n'));
     }
   });
@@ -31,6 +47,194 @@ void main() {
   const minute = Duration(minutes: 1);
   Duration seconds(int n) => Duration(seconds: n);
   Duration ms(int n) => Duration(milliseconds: n);
+
+  group('straight from the server:', () {
+    for (final originals in [true, false]) {
+      void story(String what, void Function(CastEvening e) script, {TvWay way = TvWay.open}) => _story(
+        chromecast,
+        '${originals ? 'a file' : 'a conversion'}, $what',
+        script,
+        originals: originals,
+        direct: true,
+        way: way,
+      );
+
+      story('the film plays on while the phone sleeps, and the place is right when it wakes', (e) {
+        e.pass(minute * 20);
+        e.sleep(minute * 20);
+        final loads = e.loads;
+        e.settle();
+        expect(e.loads, loads);
+        expect(e.ends, 0);
+        expect(e.server.directs, greaterThan(0));
+        expect(e.shown, greaterThan(2400));
+        e.pickAudio(otherAudio);
+        e.settle();
+        expect(e.tv.direct, isTrue);
+      });
+      story('it ends while the phone sleeps, and the next one comes when it wakes', (e) {
+        e.pass(minute * 100);
+        e.seekTo(6600);
+        e.pass(minute);
+        e.sleep(minute * 11);
+        e.settle();
+        expect(e.film, 1);
+        expect(e.ends, 0);
+      });
+      story('it ends long before the phone wakes, and is not handed back in the middle', (e) {
+        e.pass(minute * 100);
+        e.sleep(minute * 60);
+        e.pass(seconds(20));
+        expect(e.film == 1 || e.shown > 7100, isTrue);
+      });
+      story('paused, then resumed with its remote while the phone sleeps, it ends there and is over', (e) {
+        e.pass(minute * 100);
+        e.pressPause();
+        e.pass(seconds(5));
+        e.phone.frozen = true;
+        e.mayEnd(minute * 30);
+        e.pass(minute * 2);
+        e.device.linkDown = true;
+        e.remote(e.device.remotePlay, 'play');
+        e.pass(minute * 20);
+        e.device.linkDown = false;
+        e.phone.zone.parent!.run(e.phone.thaw);
+        e.playing = true;
+        e.disturb(loads: 1);
+        e.pass(seconds(20));
+        expect(e.ends, 0);
+        expect(e.film, 1);
+      });
+      story('over while the link was down, it is over once that is back', (e) {
+        e.pass(minute * 115);
+        e.mayEnd(minute * 30);
+        e.device
+          ..linkDown = true
+          ..link(CastLinkEvent.suspended);
+        e.pass(minute * 7);
+        e.device
+          ..linkDown = false
+          ..link(CastLinkEvent.resumed);
+        // What it was, was told while nobody listened.
+        (e.device as SimChromecast).forgetsMedia();
+        e.disturb(loads: 1);
+        e.pass(seconds(30));
+        expect(e.ends, 0);
+        expect(e.film, 1);
+      });
+      story('stopped while the link was down, nothing goes on by itself', (e) {
+        e.pass(minute * 20);
+        e.mayEnd(minute * 30);
+        e.device
+          ..linkDown = true
+          ..link(CastLinkEvent.suspended);
+        e.pass(minute);
+        e.device.remoteStop();
+        e.pass(minute);
+        e.device
+          ..linkDown = false
+          ..link(CastLinkEvent.resumed);
+        (e.device as SimChromecast).forgetsMedia();
+        e.pass(minute);
+        expect(e.ends, 1);
+        expect(e.loads, 1);
+      });
+      story('stopped with its remote while the phone sleeps, it goes on in the app from there', (e) {
+        e.pass(minute * 20);
+        e.mayEnd(minute * 30);
+        e.phone.frozen = true;
+        e.pass(minute * 10);
+        e.remote(e.device.remoteStop, 'stop');
+        e.pass(minute);
+        e.phone.zone.parent!.run(e.phone.thaw);
+        e.pass(seconds(5));
+        expect(e.ends, 1);
+        expect(e.shown, closeTo(1795, 15));
+      });
+      story('the server restarts while the phone sleeps, and it goes on from there', (e) {
+        e.pass(minute * 20);
+        e.phone.frozen = true;
+        e.pass(minute * 3);
+        e.serverAway(seconds(40));
+        e.pass(minute * 3);
+        e.phone.frozen = false;
+        e.sleep(seconds(1));
+        if (e.connected) {
+          e.settle();
+          expect(e.shown, greaterThan(1370));
+        }
+      });
+      story('a long pause with the phone asleep, and then the picture is back', (e) {
+        e.pass(minute * 20);
+        e.pressPause();
+        e.pass(seconds(5));
+        e.sleep(minute * 30);
+        e.settle();
+        e.pressPlay();
+        e.settle();
+        expect((e.device as SimChromecast).restarts, 1);
+        expect(e.tv.direct, isTrue);
+      });
+      for (final way in [TvWay.refused, TvWay.silent]) {
+        story('a television that is ${way.name} has it through this app', (e) {
+          e.settle();
+          expect(e.tv.direct, isFalse);
+          expect(e.shown, greaterThan(100));
+          final directs = e.server.directs;
+          e.seekTo(3000);
+          e.pickAudio(otherAudio);
+          e.settle();
+          expect(e.server.directs, directs);
+          expect((e.device as SimChromecast).restarts, 0);
+        }, way: way);
+        story('one that is ${way.name} in mid-film goes on through this app', (e) {
+          e.pass(minute * 20);
+          e.tvLosesWay(way);
+          e.settle();
+          expect(e.tv.direct, isFalse);
+          expect(e.shown, greaterThan(1200));
+          expect((e.device as SimChromecast).restarts, 0);
+        });
+      }
+    }
+  });
+
+  for (final kind in [chromecast, receiver]) {
+    for (final asleep in [true, false]) {
+      _story(kind, 'taken by someone else during a pause${asleep ? ', the phone asleep' : ''}, it is left alone', (e) {
+        e.pass(minute * 20);
+        e.pressPause();
+        e.pass(seconds(5));
+        e.phone.frozen = asleep;
+        e.pass(minute * 10);
+        e.mayEnd(minute * 30);
+        e.device.linkDown = !asleep;
+        e.device.takeOver();
+        e.pass(minute * 10);
+        e.device.linkDown = false;
+        e.phone.zone.parent!.run(e.phone.thaw);
+        e.pressPlay();
+        e.pass(minute);
+        final trampled = switch (e.device) {
+          final SimChromecast chromecast => chromecast.trampled,
+          final SimReceiver receiver => receiver.trampled,
+          _ => 0,
+        };
+        expect(trampled, 0);
+        expect(e.ends, 1);
+      });
+    }
+  }
+
+  _story(dlna, 'one that does not pause plays on, and the app knows it', (e) {
+    e.pass(minute * 20);
+    e.dlna.refusesPause = true;
+    e.pressPause();
+    e.pass(seconds(20));
+    e.playing = true;
+    e.settle();
+    expect(e.dlna.pausesAsked, lessThan(5));
+  });
 
   group('both that this app feeds:', () {
     for (final kind in [chromecast, dlna]) {
@@ -413,6 +617,20 @@ void main() {
   });
 
   group('the Jellyfin receiver:', () {
+    _story(receiver, 'over while the phone sleeps and heard nothing, it is over and not stopped', (e) {
+      e.pass(minute * 100);
+      e.phone.frozen = true;
+      e.mayEnd(minute * 25);
+      e.device.linkDown = true;
+      e.pass(minute * 19);
+      e.device.linkDown = false;
+      e.pass(minute * 3);
+      e.phone.zone.parent!.run(e.phone.thaw);
+      e.disturb(loads: 1);
+      e.pass(seconds(30));
+      expect(e.ends, 0);
+      expect(e.film, 1);
+    });
     void longPause(CastEvening e) {
       e.pass(minute * 20);
       e.pressPause();

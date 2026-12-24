@@ -37,8 +37,42 @@ const imageSubtitle = 5;
 const defaultAudio = 1;
 const otherAudio = 2;
 
+/// How a television gets on with the server's own address.
+enum TvWay {
+  /// It gets the film there.
+  open,
+
+  /// Turned away at once: another network, or a certificate it does not know.
+  refused,
+
+  /// No answer at all.
+  silent,
+}
+
+/// A television's request to the server itself: nothing of it goes through
+/// the phone.
+class _Direct implements TvFetch {
+  StreamSubscription<List<int>>? pipe;
+  bool over = false;
+
+  @override
+  void hold(bool held) {
+    // ignore: cancel_subscriptions
+    final pipe = this.pipe;
+    if (pipe == null || over || pipe.isPaused == held) return;
+    held ? pipe.pause() : pipe.resume();
+  }
+
+  @override
+  void cancel() {
+    over = true;
+    unawaited(pipe?.cancel());
+  }
+}
+
 class _Live {
-  _Live(this.conversion, this.body);
+  _Live(this.conversion, this.body, {required this.direct});
+  final bool direct;
   final int? conversion;
   final StreamController<List<int>> body;
   bool stalled = false;
@@ -56,6 +90,55 @@ class SimServer {
   final String kind;
   late List<SimFilm> films;
   bool down = false;
+  TvWay tvWay = TvWay.open;
+
+  /// How many streams the television asked the server itself for.
+  int directs = 0;
+  int turnedAway = 0;
+
+  /// The television loses its own way to the server, for good.
+  void tvLosesWay(TvWay way) {
+    tvWay = way;
+    if (way == TvWay.silent) return stallStreams(onlyDirect: true);
+    breakStreams(onlyDirect: true);
+  }
+
+  TvFetch fetchDirect(
+    Uri uri, {
+    String? range,
+    required void Function(int status) onStatus,
+    required void Function(List<int> data) onData,
+    required void Function({required bool clean}) onEnd,
+  }) {
+    directs++;
+    if (tvWay != TvWay.open) turnedAway++;
+    final fetch = _Direct();
+    Timer(net.latency, () async {
+      if (fetch.over || tvWay == TvWay.silent) return;
+      void end({required bool clean}) {
+        if (fetch.over) return;
+        fetch.over = true;
+        onEnd(clean: clean);
+      }
+
+      try {
+        if (tvWay == TvWay.refused) throw const SocketException('No route to host');
+        final answer = await _answer('GET', uri, {'range': ?range}, '', direct: true);
+        if (fetch.over) return;
+        onStatus(answer.status);
+        if (answer.status >= 400) return end(clean: false);
+        fetch.pipe = answer.body!.listen(
+          onData,
+          onError: (Object _) => end(clean: false),
+          onDone: () => end(clean: true),
+          cancelOnError: true,
+        );
+      } on SocketException {
+        end(clean: false);
+      }
+    });
+    return fetch;
+  }
 
   /// How many streams were asked for, and how many conversions begun.
   int plans = 0;
@@ -63,7 +146,7 @@ class SimServer {
   final _plans = <int, Map<String, Object>>{};
   final _live = <_Live>{};
 
-  void _phone(void Function() f) => net.phone.deliver(f);
+  void _send(_Live live, void Function() f) => live.direct ? net.phone.zone.parent!.run(f) : net.phone.deliver(f);
 
   /// As the cast provider answers for the current film.
   Future<RemoteStream?> plan(
@@ -111,7 +194,13 @@ class SimServer {
     );
   }
 
-  Future<SimAnswer> _answer(String method, Uri uri, Map<String, String> headers, String body) async {
+  Future<SimAnswer> _answer(
+    String method,
+    Uri uri,
+    Map<String, String> headers,
+    String body, {
+    bool direct = false,
+  }) async {
     if (down) throw const SocketException('Connection refused');
     final path = uri.pathSegments;
     if (path.last.endsWith('.srt')) {
@@ -123,7 +212,11 @@ class SimServer {
       final id = int.parse(path.last.split('.').first);
       final plan = _plans[id];
       if (plan == null) return SimAnswer(404);
-      return SimAnswer(200, headers: type, body: _stream(plan, id));
+      return SimAnswer(
+        200,
+        headers: type,
+        body: _stream(plan, id, direct: direct),
+      );
     }
     final film = films[int.parse(path[1])];
     final range = RegExp(r'bytes=(\d+)-').firstMatch(headers['range'] ?? '');
@@ -131,28 +224,32 @@ class SimServer {
     return SimAnswer(
       range == null ? 200 : 206,
       headers: {...type, 'accept-ranges': 'bytes', 'content-length': '${film.length - from}'},
-      body: _stream({
-        'film': film.id,
-        'begin': from.toDouble(),
-        'first': from.toDouble(),
-        'audio': defaultAudio,
-        'cap': 0,
-        'burnt': -1,
-        'file': true,
-      }, null),
+      body: _stream(
+        {
+          'film': film.id,
+          'begin': from.toDouble(),
+          'first': from.toDouble(),
+          'audio': defaultAudio,
+          'cap': 0,
+          'burnt': -1,
+          'file': true,
+        },
+        null,
+        direct: direct,
+      ),
     );
   }
 
   static const _chunk = 20;
 
-  Stream<List<int>> _stream(Map<String, Object> plan, int? conversion) {
+  Stream<List<int>> _stream(Map<String, Object> plan, int? conversion, {required bool direct}) {
     final film = films[plan['film']! as int];
     var at = (plan['begin']! as double).floor();
     late final _Live live;
     Timer? timer;
     void next() {
       timer = null;
-      _phone(() {
+      _send(live, () {
         if (live.body.isClosed || live.stalled || live.body.isPaused || !live.body.hasListener) return;
         final n = min(_chunk, film.length - at);
         if (n <= 0) {
@@ -169,7 +266,7 @@ class SimServer {
 
     void go(int ms) => net.phone.zone.parent!.run(() => timer ??= Timer(Duration(milliseconds: ms), next));
     final body = StreamController<List<int>>();
-    live = _Live(conversion, body);
+    live = _Live(conversion, body, direct: direct);
     body
       ..onListen = () {
         body.add(utf8.encode(jsonEncode(plan)));
@@ -186,10 +283,11 @@ class SimServer {
 
   /// Every stream that runs breaks off, as when the server restarts or the
   /// network drops.
-  void breakStreams() {
+  void breakStreams({bool onlyDirect = false, bool onlyPhone = false}) {
     for (final live in _live.toList()) {
+      if (onlyDirect && !live.direct || onlyPhone && live.direct) continue;
       _live.remove(live);
-      _phone(() {
+      _send(live, () {
         if (!live.body.isClosed) live.body.addError(const HttpException('Connection closed while receiving data'));
       });
     }
@@ -202,15 +300,15 @@ class SimServer {
     final running = _live.where((live) => live.conversion != null).toList();
     for (final live in running) {
       _live.remove(live);
-      _phone(() => live.body.close());
+      _send(live, () => live.body.close());
     }
     return running.isNotEmpty;
   }
 
   /// The streams that run stay open and bring nothing more.
-  void stallStreams() {
+  void stallStreams({bool onlyDirect = false}) {
     for (final live in _live) {
-      live.stalled = true;
+      if (!onlyDirect || live.direct) live.stalled = true;
     }
   }
 }
@@ -260,7 +358,10 @@ class TvEngine {
   bool? _clean;
   int _retries = 0;
   int _fetches = 0;
-  SimDownload? _download;
+  TvFetch? _download;
+
+  /// Whether what it plays comes from the server itself.
+  bool get direct => uri?.host == 'server';
   Timer? _tick;
 
   /// The subtitle beside the stream: its number, and how far its lines are
@@ -335,7 +436,8 @@ class TvEngine {
     _clean = null;
     var first = true;
     final fetch = ++_fetches;
-    _download = proxy().fetch(
+    final get = direct ? server.fetchDirect : proxy().fetch;
+    _download = get(
       uri!,
       range: 'bytes=${from.floor()}-',
       onStatus: (status) {

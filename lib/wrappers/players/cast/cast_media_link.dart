@@ -16,7 +16,18 @@ const castMediaNamespace = 'urn:x-cast:com.google.cast.media';
 /// Google's Default Media Receiver, which plays a file on every Chromecast.
 const googleReceiverAppId = 'CC1AD845';
 
-enum CastMediaState { loading, buffering, playing, paused, finished, failed, stopped }
+enum CastMediaState {
+  loading,
+  buffering,
+  playing,
+  paused,
+  finished,
+  failed,
+  stopped,
+
+  /// There is nothing on it any more, and how that came to be was not heard.
+  gone,
+}
 
 /// What the receiver says of the media it was handed last.
 @immutable
@@ -127,6 +138,12 @@ class MessageCastMediaLink implements CastMediaLink {
   int? _loadRequest;
   String? _url;
   int? _mediaSession;
+
+  /// The session last heard of, and the one there was when the last load went
+  /// out: the same film from the server has the same address each time, so that
+  /// does not tell a last word about the one before from the first of the next.
+  int? _lastSession;
+  int? _sessionBefore;
   bool _closed = false;
 
   @override
@@ -151,6 +168,7 @@ class MessageCastMediaLink implements CastMediaLink {
   Future<void> load(CastMediaLoad media) async {
     _url = media.url;
     _mediaSession = null;
+    _sessionBefore = _lastSession;
     _loadRequest = _send({
       'type': 'LOAD',
       'autoplay': media.play,
@@ -204,6 +222,11 @@ class MessageCastMediaLink implements CastMediaLink {
       case 'MEDIA_STATUS':
         final list = message['status'];
         if (list is! List) return;
+        if (list.isEmpty && _mediaSession != null) {
+          _mediaSession = null;
+          _loadRequest = null;
+          return _add(const CastMediaStatus(CastMediaState.gone));
+        }
         for (final status in list.whereType<Map<String, dynamic>>()) {
           _onStatus(status);
         }
@@ -220,6 +243,7 @@ class MessageCastMediaLink implements CastMediaLink {
 
   void _onStatus(Map<String, dynamic> status) {
     final session = (status['mediaSessionId'] as num?)?.toInt();
+    if (session != null && session == _sessionBefore) return;
     final media = status['media'];
     // A status can still be about the item before this one, and only some of
     // them name what they are about.
@@ -229,6 +253,7 @@ class MessageCastMediaLink implements CastMediaLink {
       _mediaSession = session;
     }
     if (_mediaSession == null || session != _mediaSession) return;
+    _lastSession = session;
 
     Duration? seconds(Object? value) => value is num ? Duration(milliseconds: (value * 1000).round()) : null;
     final state = switch ((status['playerState'], status['idleReason'])) {
@@ -302,6 +327,7 @@ class MessageCastMediaLink implements CastMediaLink {
   Future<bool> restart() async {
     _url = null;
     _mediaSession = null;
+    _lastSession = null;
     _loadRequest = null;
     return switch (_transport) {
       final RestartsReceiver receiver => receiver.restartReceiver(),

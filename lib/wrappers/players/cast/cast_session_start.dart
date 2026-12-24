@@ -103,6 +103,29 @@ Future<void> startCastSession(
   }
 }
 
+/// Whether the session the SDK holds is still that of our own app: not when
+/// [ended] tells otherwise meanwhile, or the receiver does not [answers].
+/// Where it cannot be asked, the SDK gets a moment to catch up with what it
+/// slept through.
+Future<bool> castStillOurs({
+  required Stream<Object?> ended,
+  required Future<bool?> Function() answers,
+  required bool Function() connected,
+  Duration settle = const Duration(seconds: 2),
+}) async {
+  var over = false;
+  final sub = ended.listen((_) => over = true);
+  try {
+    var answer = await answers();
+    // One answer can get lost.
+    if (answer == false && !over) answer = await answers();
+    if (answer == null) await Future<void>.delayed(settle);
+    return !over && answer != false && connected();
+  } finally {
+    unawaited(sub.cancel());
+  }
+}
+
 /// Ends the session with [device] and the app on it, and begins another there.
 ///
 /// [ended] tells of the end of a session, which the SDK reports some time after

@@ -233,7 +233,9 @@ class CastMediaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPl
     _subs.add(_link.status.listen(_onStatus));
     _subs.add(
       _link.linkEvents.listen((event) {
-        if (event == CastLinkEvent.ended) _signalEnded('the session is over');
+        // Asleep until now, what the device said before that is read first: that
+        // the film is over, say.
+        if (event == CastLinkEvent.ended) Timer.run(() => _signalEnded('the session is over'));
         if (event == CastLinkEvent.resumed && _restartOwed) {
           _restartOwed = false;
           if (_loaded && _wantsPlay && _link.canRestart) unawaited(_loadAnew(_seekTarget ?? lastState.position));
@@ -381,18 +383,24 @@ class CastMediaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPl
     }
     if (status.state == CastMediaState.playing) _still.moves();
     if (status.state == CastMediaState.paused) _still.pauses();
-    if (_catchesUp(status.state)) return;
-    _noteTheirs(status.state);
-    switch (status.state) {
+    final length = knownDuration?.call();
+    final state = _takePlace(status.state, position, length);
+    if (_catchesUp(state)) return;
+    _noteTheirs(state);
+    switch (state) {
       case CastMediaState.failed:
         _failed('error ${status.error ?? 'unknown'}');
       case CastMediaState.finished:
         // A conversion the server broke off ends like a film that is over:
         // that marked it watched and put on the next episode.
-        final whole = knownDuration?.call();
-        final left = whole == null ? Duration.zero : whole - (_seekTarget ?? lastState.position);
+        final left = length == null ? Duration.zero : length - (_seekTarget ?? lastState.position);
         if (left > endedEarly) return _failed('it ended ${left.inSeconds}s before the end');
         _finish();
+      case CastMediaState.gone:
+        // Fed by this app it broke off with the link; from the server itself it
+        // was stopped, or it would have gone on.
+        if (_direct == null) return _failed('it has nothing on any more');
+        _signalEnded('the device has nothing on any more');
       case CastMediaState.stopped:
         // Ours are off the books before the receiver confirms them, so this
         // is the television's remote or another phone.
@@ -429,6 +437,34 @@ class CastMediaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPl
         if (!_began) _watchOpen(status);
         _report(status, position, buffering: true);
     }
+  }
+
+  /// The film went on without this phone while that slept, when the device gets
+  /// it from the server itself. What it says then of having stopped, of
+  /// whatever cause, is about a place further on than the last one heard of.
+  /// Returns what it comes down to: nothing on any more, and time enough for
+  /// the rest of the film, is a film that is over.
+  CastMediaState _takePlace(CastMediaState state, Duration? position, Duration? length) {
+    const over = {CastMediaState.finished, CastMediaState.stopped, CastMediaState.failed, CastMediaState.gone};
+    if (!_began || _seekTarget != null || !over.contains(state)) return state;
+    final unheard = _still.unheard;
+    if (unheard == Duration.zero) return state;
+    final last = lastState.position;
+    final furthest = last + unheard + const Duration(seconds: 10);
+    // The file itself has no other end than that of the film.
+    final wholeFile = state == CastMediaState.finished && _direct != null && !(_ladder.current?.transcoding ?? true);
+    if (wholeFile && length != null) {
+      _update(position: length);
+    } else if (position != null && position > last && position <= furthest) {
+      _update(position: position);
+    } else if ((state == CastMediaState.finished || (state == CastMediaState.gone && _wantsPlay)) &&
+        length != null &&
+        furthest >= length) {
+      // Without a place, there was time enough for the rest of it.
+      _update(position: length);
+      return CastMediaState.finished;
+    }
+    return state;
   }
 
   /// A receiver can get stuck: it opens every stream, says it is loading and

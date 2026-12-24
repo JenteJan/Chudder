@@ -153,6 +153,10 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPlayer,
   /// A pause the renderer refused, as it does while it still starts: owed to
   /// it once it plays.
   bool _pauseOwed = false;
+
+  /// How often it said no to this pause: some never pause what the server
+  /// converts.
+  int _pausesRefused = 0;
   DateTime? _commandedAt;
   int _seeks = 0;
   bool _endedSignaled = false;
@@ -693,7 +697,12 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPlayer,
   }
 
   @override
-  Future<void> pause() async {
+  Future<void> pause() {
+    _pausesRefused = 0;
+    return _pause();
+  }
+
+  Future<void> _pause() async {
     _wantsPlay = false;
     _commandedAt = time.clock.now();
     lastState = lastState.update(playing: false);
@@ -702,7 +711,10 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPlayer,
     if (_handingOver) return;
     final load = _loadGeneration;
     final paused = await _soap(renderer.avTransportControlUrl, _avTransport, 'Pause', '<InstanceID>0</InstanceID>');
-    if (paused == null && load == _loadGeneration && !_wantsPlay) _pauseOwed = true;
+    if (paused == null && load == _loadGeneration && !_wantsPlay) {
+      _pausesRefused++;
+      _pauseOwed = true;
+    }
   }
 
   @override
@@ -1338,9 +1350,15 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPlayer,
 
     if (transportState == 'PLAYING' && _pauseOwed) {
       _pauseOwed = false;
-      _log.info('"${renderer.name}" would not pause before - now');
-      await pause();
-      return;
+      if (_pausesRefused < 3) {
+        _log.info('"${renderer.name}" would not pause before - now');
+        unawaited(_pause());
+      } else {
+        // It plays on, and the app has to say so and see the end of it.
+        _log.info('"${renderer.name}" does not pause this');
+        _wantsPlay = true;
+        _commandGuardUntil = null;
+      }
     }
     if (transportState != 'TRANSITIONING' || !_wasActive) {
       _stalledSince = null;
