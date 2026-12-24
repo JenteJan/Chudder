@@ -248,21 +248,57 @@ class LocalResume {
   }
 }
 
-/// A video file on this device that was added to the local library.
-class LocalMediaEntry {
-  const LocalMediaEntry({
-    required this.path,
-    required this.addedAt,
-    this.folder,
-    this.size,
-    this.subtitles = const [],
-    this.matches = const {},
-    this.resume = const LocalResume(),
-    this.bookmark,
-    this.displayName,
-  });
+/// What a file's path says about it, worked out once: reading a name runs
+/// dozens of patterns over it, and sorting a few hundred films by title asked
+/// for it thousands of times. Shared by every copy of an entry, whose path
+/// never changes.
+class _PathFacts {
+  _PathFacts(this.path, this.displayName);
 
   final String path;
+  final String? displayName;
+
+  late final String id = localMediaIdFor(path);
+  late final ParsedMediaName parsed = parseMediaPath(displayName ?? path);
+}
+
+/// A video file on this device that was added to the local library.
+class LocalMediaEntry {
+  LocalMediaEntry({
+    required String path,
+    required DateTime addedAt,
+    String? folder,
+    int? size,
+    List<LocalSubtitle> subtitles = const [],
+    Map<String, LocalMediaMatch> matches = const {},
+    LocalResume resume = const LocalResume(),
+    String? bookmark,
+    String? displayName,
+  }) : this._(
+          _PathFacts(path, displayName),
+          addedAt: addedAt,
+          folder: folder,
+          size: size,
+          subtitles: subtitles,
+          matches: matches,
+          resume: resume,
+          bookmark: bookmark,
+        );
+
+  LocalMediaEntry._(
+    this._facts, {
+    required this.addedAt,
+    required this.folder,
+    required this.size,
+    required this.subtitles,
+    required this.matches,
+    required this.resume,
+    required this.bookmark,
+  });
+
+  final _PathFacts _facts;
+
+  String get path => _facts.path;
   final DateTime addedAt;
 
   /// The added folder this file was found in, or null for a file added on
@@ -284,12 +320,12 @@ class LocalMediaEntry {
   /// The file's name where [path] does not carry one: an Android content
   /// address another app lent for one launch, played without being added
   /// to the library (see ExternalOpenHost). Never stored.
-  final String? displayName;
+  String? get displayName => _facts.displayName;
 
-  String get id => localMediaIdFor(path);
+  String get id => _facts.id;
   String get fileName => displayName ?? p.basename(path);
 
-  ParsedMediaName get parsed => parseMediaPath(displayName ?? path);
+  ParsedMediaName get parsed => _facts.parsed;
 
   LocalMediaMatch? matchFor(String? userId) => userId == null ? null : matches[userId];
 
@@ -301,8 +337,8 @@ class LocalMediaEntry {
     String? Function()? folder,
     String? Function()? bookmark,
   }) =>
-      LocalMediaEntry(
-        path: path,
+      LocalMediaEntry._(
+        _facts,
         addedAt: addedAt,
         folder: folder != null ? folder() : this.folder,
         size: size ?? this.size,
@@ -310,7 +346,6 @@ class LocalMediaEntry {
         matches: matches ?? this.matches,
         resume: resume ?? this.resume,
         bookmark: bookmark != null ? bookmark() : this.bookmark,
-        displayName: displayName,
       );
 
   LocalMediaEntry withMatch(String userId, LocalMediaMatch? match) {

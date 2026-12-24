@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:collection/collection.dart';
 import 'package:path/path.dart' as p;
 
 import 'package:chudder/models/local_media/local_media_entry.dart';
@@ -141,6 +142,7 @@ Future<void> _scanDirectory(
   Map<String, LocalReadFailure> unread,
   DirectoryLister list, {
   required int depth,
+  List<FileSystemEntity>? listed,
 }) async {
   if (depth > 12) {
     unread[directory.path] = LocalReadFailure.failed;
@@ -148,7 +150,7 @@ Future<void> _scanDirectory(
   }
   final List<FileSystemEntity> children;
   try {
-    children = await list(directory);
+    children = listed ?? await list(directory);
   } on FileSystemException catch (error) {
     unread[directory.path] = readFailureOf(error);
     return;
@@ -160,61 +162,122 @@ Future<void> _scanDirectory(
     if (_sharedExtensions.contains(_extension(file.path)) && !await looksLikeTransportStream(file)) continue;
     videoFiles.add(file);
   }
-  for (final file in videoFiles) {
-    into.add(await describeLocalVideo(file.path, siblings: files, siblingVideos: videoFiles.length));
+  // The subtitle folders are read here and gone into below: one listing does
+  // for both.
+  final subtitleFolders = <String, List<FileSystemEntity>>{};
+  if (videoFiles.isNotEmpty) {
+    final folder = await _folderOf(children, list, videos: videoFiles.length, listings: subtitleFolders);
+    for (final file in videoFiles) {
+      into.add(await describeLocalVideo(file.path, folder: folder));
+    }
   }
   for (final child in children.whereType<Directory>()) {
     if (_skippedFolders.hasMatch(p.basename(child.path))) continue;
-    await _scanDirectory(child, into, unread, list, depth: depth + 1);
+    await _scanDirectory(child, into, unread, list, depth: depth + 1, listed: subtitleFolders[child.path]);
   }
+}
+
+/// What the videos in one folder share: how many there are, and the subtitle
+/// files beside them and in a "Subs" folder. Read once for all of them -
+/// listed again for each, a season on a network share waited out a listing
+/// per episode, and hundreds of files in one folder were compared with each
+/// other one by one.
+class LocalVideoFolder {
+  LocalVideoFolder({required this.videos, Iterable<String> subtitleFiles = const [], this.listed = true}) {
+    for (final (index, path) in subtitleFiles.where(isLocalSubtitleFile).indexed) {
+      _subtitles.add((name: p.basenameWithoutExtension(path).toLowerCase(), index: index, path: path));
+    }
+    _byName = _subtitles.sorted((a, b) => a.name.compareTo(b.name));
+  }
+
+  final int videos;
+
+  /// Whether the folder could be listed (see [ScannedVideo.listed]).
+  final bool listed;
+
+  final _subtitles = <({String name, int index, String path})>[];
+
+  /// [_subtitles] by lower-case name, so the ones starting with a video's
+  /// name are next to each other.
+  late final List<({String name, int index, String path})> _byName;
+
+  /// The subtitle files that can belong to [videoPath], in the order they
+  /// were listed: every one for the only video here, else the ones whose
+  /// names start with its own.
+  Iterable<String> subtitlesFor(String videoPath) {
+    if (videos <= 1) return _subtitles.map((file) => file.path);
+    final base = p.basenameWithoutExtension(videoPath).toLowerCase();
+    final first = lowerBound<({String name, int index, String path})>(
+      _byName,
+      (name: base, index: 0, path: ''),
+      compare: (a, b) => a.name.compareTo(b.name),
+    );
+    return _byName
+        .skip(first)
+        .takeWhile((file) => file.name.startsWith(base))
+        .sorted((a, b) => a.index.compareTo(b.index))
+        .map((file) => file.path);
+  }
+}
+
+/// Lists [directory] for [describeLocalVideo], for a caller with more than
+/// one video from it.
+Future<LocalVideoFolder> readLocalVideoFolder(Directory directory, {DirectoryLister list = listDirectory}) async {
+  final List<FileSystemEntity> children;
+  try {
+    children = await list(directory);
+  } on FileSystemException {
+    // A file picked on its own may be readable where its folder is not.
+    return LocalVideoFolder(videos: 0, listed: false);
+  }
+  return _folderOf(
+    children,
+    list,
+    videos: children.whereType<File>().where((file) => isLocalVideoFile(file.path)).length,
+  );
+}
+
+/// The folder that holds [children]. What its subtitle folders hold is left
+/// in [listings], by path.
+Future<LocalVideoFolder> _folderOf(
+  List<FileSystemEntity> children,
+  DirectoryLister list, {
+  required int videos,
+  Map<String, List<FileSystemEntity>>? listings,
+}) async {
+  final inSubtitleFolders = <File>[];
+  for (final child in children.whereType<Directory>()) {
+    if (!_subtitleFolders.hasMatch(p.basename(child.path))) continue;
+    try {
+      final held = await list(child);
+      listings?[child.path] = held;
+      inSubtitleFolders.addAll(held.whereType<File>());
+    } on FileSystemException {
+      // No subtitles folder to read.
+    }
+  }
+  return LocalVideoFolder(
+    videos: videos,
+    subtitleFiles: [...children.whereType<File>(), ...inSubtitleFolders].map((file) => file.path),
+  );
 }
 
 bool _isSkippedFile(String path) => _skippedFiles.hasMatch(p.basenameWithoutExtension(path));
 
-/// A single video with its size and its subtitle files. [siblings] are the
-/// files in its folder when the caller already listed them.
-Future<ScannedVideo> describeLocalVideo(String path, {List<File>? siblings, int? siblingVideos}) async {
+/// A single video with its size and its subtitle files. [folder] is the
+/// folder it is in when the caller already read it. A "Subs" folder beside
+/// the video gives it the ones named after it, or all of them when this is
+/// the only video in its folder ("Subs/2_English.srt").
+Future<ScannedVideo> describeLocalVideo(String path, {LocalVideoFolder? folder}) async {
   int? size;
   try {
     size = await File(path).length();
   } on FileSystemException {
     size = null;
   }
-  final directory = Directory(p.dirname(path));
-  List<File> files;
-  var listed = true;
-  if (siblings != null) {
-    files = siblings;
-  } else {
-    try {
-      files = (await directory.list(followLinks: false).toList()).whereType<File>().toList();
-    } on FileSystemException {
-      // A file picked on its own may be readable where its folder is not.
-      files = const [];
-      listed = false;
-    }
-  }
-  final videosHere = siblingVideos ?? files.where((file) => isLocalVideoFile(file.path)).length;
-
-  // A "Subs" folder beside the video: the ones named after it, or all of them
-  // when this is the only video in its folder ("Subs/2_English.srt").
-  final subFolderFiles = <File>[];
-  try {
-    for (final entity in await directory.list(followLinks: false).toList()) {
-      if (entity is Directory && _subtitleFolders.hasMatch(p.basename(entity.path))) {
-        subFolderFiles.addAll((await entity.list(followLinks: false).toList()).whereType<File>());
-      }
-    }
-  } on FileSystemException {
-    // No subtitles folder to read.
-  }
-
-  final subtitles = findSidecarSubtitles(
-    path,
-    [...files.map((file) => file.path), ...subFolderFiles.map((file) => file.path)],
-    onlyVideoInFolder: videosHere <= 1,
-  );
-  return ScannedVideo(path: path, size: size, subtitles: subtitles, listed: listed);
+  final holder = folder ?? await readLocalVideoFolder(Directory(p.dirname(path)));
+  final subtitles = findSidecarSubtitles(path, holder.subtitlesFor(path), onlyVideoInFolder: holder.videos <= 1);
+  return ScannedVideo(path: path, size: size, subtitles: subtitles, listed: holder.listed);
 }
 
 /// The subtitle files among [candidates] that belong to [videoPath]: the ones

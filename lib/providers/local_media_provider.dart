@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:collection/collection.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -24,6 +25,11 @@ final _log = Logger('LocalMedia');
 /// key settings transfer and settings sync do not carry (see
 /// `SettingsSection`) - the paths mean nothing on another device.
 const localMediaLibraryKey = 'localMediaLibrary';
+
+/// Where files were left since the library was last written, by entry id: the
+/// few played, not the hundreds listed. Read over the library at the start,
+/// and gone once the library is written again.
+const localMediaResumeKey = 'localMediaResume';
 
 class LocalMediaState {
   const LocalMediaState({
@@ -122,6 +128,9 @@ class LocalMediaNotifier extends Notifier<LocalMediaState> {
     return stored;
   }
 
+  /// What [localMediaResumeKey] holds.
+  Map<String, LocalResume> _resumes = {};
+
   LocalMediaState? _lastSet;
 
   @override
@@ -141,8 +150,11 @@ class LocalMediaNotifier extends Notifier<LocalMediaState> {
       final entries = json['entries'];
       final folders = json['folders'];
       final folderBookmarks = json['folderBookmarks'];
+      _resumes = _readResumes();
       return LocalMediaState(
-        entries: entries is List ? entries.map(LocalMediaEntry.fromJson).nonNulls.toList() : const [],
+        entries: entries is List
+            ? entries.map(LocalMediaEntry.fromJson).nonNulls.map(_withLaterResume).toList()
+            : const [],
         folders: folders is List ? folders.whereType<String>().toList() : const [],
         folderBookmarks: folderBookmarks is Map
             ? {
@@ -157,10 +169,35 @@ class LocalMediaNotifier extends Notifier<LocalMediaState> {
     }
   }
 
+  Map<String, LocalResume> _readResumes() {
+    try {
+      final stored = ref.read(sharedPreferencesProvider).getString(localMediaResumeKey);
+      final json = stored == null ? null : jsonDecode(stored);
+      if (json is! Map) return {};
+      return {for (final entry in json.entries) entry.key.toString(): LocalResume.fromJson(entry.value)};
+    } catch (error) {
+      _log.warning('Where local files were left could not be read: $error');
+      return {};
+    }
+  }
+
+  /// [entry] where it was left since the library was written. An older
+  /// version of the app keeps its places in the library only: one played
+  /// later there stands.
+  LocalMediaEntry _withLaterResume(LocalMediaEntry entry) {
+    final resume = _resumes[entry.id];
+    if (resume == null) return entry;
+    final inLibrary = entry.resume.lastPlayed;
+    final since = resume.lastPlayed;
+    if (inLibrary != null && since != null && inLibrary.isAfter(since)) return entry;
+    return entry.copyWith(resume: resume);
+  }
+
   /// Writes the library now; a save matching held back is written with it.
   void _save() {
     _pendingSave?.cancel();
     _pendingSave = null;
+    _resumes = {};
     _write(ref.read(sharedPreferencesProvider), state);
   }
 
@@ -174,6 +211,8 @@ class LocalMediaNotifier extends Notifier<LocalMediaState> {
           'entries': library.entries.map((entry) => entry.toJson()).toList(),
         }),
       );
+      // The entries carry where they were left themselves.
+      if (prefs.containsKey(localMediaResumeKey)) prefs.remove(localMediaResumeKey);
     } catch (error) {
       _log.warning('The local library could not be saved: $error');
     }
@@ -197,6 +236,7 @@ class LocalMediaNotifier extends Notifier<LocalMediaState> {
   Future<int> addFiles(Iterable<String> paths) async {
     final known = {for (final entry in state.entries) entry.id};
     final added = <LocalMediaEntry>[];
+    final folderOf = _folderReader();
     for (final path in paths) {
       if (!isLocalVideoFile(path)) continue;
       final bookmark = await _access.bookmark(path);
@@ -208,7 +248,7 @@ class LocalMediaNotifier extends Notifier<LocalMediaState> {
         if (state.noAccess.contains(id)) state = state.copyWith(noAccess: {...state.noAccess}..remove(id));
         continue;
       }
-      final video = await describeLocalVideo(path);
+      final video = await describeLocalVideo(path, folder: await folderOf(path));
       added.add(LocalMediaEntry(
         path: path,
         addedAt: DateTime.now(),
@@ -222,6 +262,22 @@ class LocalMediaNotifier extends Notifier<LocalMediaState> {
     _setEntries([...state.entries, ...added]);
     unawaited(matchAll(ids: added.map((entry) => entry.id).toSet()));
     return added.length;
+  }
+
+  /// Reads the folder a video is in, each folder once for as long as the
+  /// reader is kept: files picked together mostly come from one. A folder
+  /// that could not be listed is asked again, since the grant that opens the
+  /// next file may open its folder too.
+  Future<LocalVideoFolder> Function(String path) _folderReader() {
+    final read = <String, LocalVideoFolder>{};
+    return (path) async {
+      final directory = p.dirname(path);
+      final known = read[directory];
+      if (known != null) return known;
+      final folder = await readLocalVideoFolder(Directory(directory));
+      if (folder.listed) read[directory] = folder;
+      return folder;
+    };
   }
 
   /// The entry for a file handed to the app from outside it ("Open with
@@ -274,6 +330,7 @@ class LocalMediaNotifier extends Notifier<LocalMediaState> {
           await grant.release();
         }
       }
+      final folderOf = _folderReader();
       final singles = <LocalMediaEntry>[];
       final noAccess = <String>{};
       for (final entry in state.entries) {
@@ -292,7 +349,7 @@ class LocalMediaNotifier extends Notifier<LocalMediaState> {
             singles.add(kept);
             continue;
           }
-          final video = await describeLocalVideo(grant.path);
+          final video = await describeLocalVideo(grant.path, folder: await folderOf(grant.path));
           singles.add(kept.copyWith(
             size: video.size,
             // A file readable where its folder is not: its subtitles as before.
@@ -472,14 +529,36 @@ class LocalMediaNotifier extends Notifier<LocalMediaState> {
     _update(id, (entry) => entry.withMatch(userId, match.copyWith(pinned: true)));
   }
 
-  void updateResume(String id, LocalResume resume) => _update(id, (entry) => entry.copyWith(resume: resume));
+  /// Where [id] was left, written at once but apart from the library: a
+  /// playing film calls this every ten seconds, and writing hundreds of
+  /// entries each time held up the picture.
+  void updateResume(String id, LocalResume resume) {
+    final entries = _changed(id, (entry) => entry.copyWith(resume: resume));
+    if (entries == null) return;
+    state = state.copyWith(entries: entries);
+    _resumes[id] = resume;
+    try {
+      ref.read(sharedPreferencesProvider).setString(
+            localMediaResumeKey,
+            jsonEncode({for (final entry in _resumes.entries) entry.key: entry.value.toJson()}),
+          );
+    } catch (error) {
+      _log.warning('Where a local file was left could not be saved: $error');
+    }
+  }
 
   void _update(String id, LocalMediaEntry Function(LocalMediaEntry entry) change, {bool soon = false}) {
+    final entries = _changed(id, change);
+    if (entries != null) _setEntries(entries, soon: soon);
+  }
+
+  /// The entries with [change] made to the one called [id]; null without it.
+  List<LocalMediaEntry>? _changed(String id, LocalMediaEntry Function(LocalMediaEntry entry) change) {
     final index = state.entries.indexWhere((entry) => entry.id == id);
-    if (index < 0) return;
+    if (index < 0) return null;
     final entries = [...state.entries];
     entries[index] = change(entries[index]);
-    _setEntries(entries, soon: soon);
+    return entries;
   }
 
   /// Matches the files that have no match for the signed-in account yet -

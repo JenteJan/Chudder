@@ -110,36 +110,16 @@ class LocalMediaScreen extends ConsumerWidget {
 class LocalMediaView extends ConsumerWidget {
   const LocalMediaView({super.key});
 
-  Future<void> _addFiles(BuildContext context, WidgetRef ref) async {
-    final paths = await ref.read(localMediaPickerProvider).pickFiles(context);
-    if (paths.isEmpty || !context.mounted) return;
-    final added = await ref.read(localMediaProvider.notifier).addFiles(paths);
-    if (context.mounted) _reportAdded(context, added);
-  }
-
-  Future<void> _addFolder(BuildContext context, WidgetRef ref) async {
-    final folder = await ref.read(localMediaPickerProvider).pickFolder(context);
-    if (folder == null || folder.isEmpty || !context.mounted) return;
-    final added = await ref.read(localMediaProvider.notifier).addFolder(folder);
-    if (context.mounted) _reportAdded(context, added);
-  }
-
-  void _reportAdded(BuildContext context, int added) => FladderSnack.show(
-        added > 0 ? context.localized.localFilesAdded(added) : context.localized.localFilesNothingNew,
-        context: context,
-      );
-
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final state = ref.watch(localMediaProvider);
-    final userId = ref.watch(userProvider.select((user) => user?.id));
-    final picker = ref.watch(localMediaPickerProvider);
+    // Not the whole state: a file matched, or a scan starting, leaves the
+    // groups as they are.
+    final groups = ref.watch(localMediaGroupsProvider);
+    final folders = ref.watch(localMediaProvider.select((state) => state.folders));
+    final empty = ref.watch(localMediaProvider.select((state) => state.entries.isEmpty));
     final padding = AdaptiveLayout.adaptivePadding(context);
     final theme = Theme.of(context);
     final dPad = AdaptiveLayout.inputDeviceOf(context) == InputDevice.dPad;
-    final empty = state.entries.isEmpty;
-
-    final groups = groupLocalEntries(state.entries, userId);
 
     return CustomScrollView(
       slivers: [
@@ -171,61 +151,7 @@ class LocalMediaView extends ConsumerWidget {
         ),
         SliverPadding(
           padding: padding.copyWith(top: 12, bottom: 4),
-          sliver: SliverToBoxAdapter(
-            child: Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                // With nothing here yet, adding is what the page is for: a
-                // remote starts on it.
-                LookButton(
-                  role: empty ? LookRole.primary : LookRole.secondary,
-                  autofocus: empty && dPad,
-                  icon: const Icon(IconsaxPlusLinear.folder_add),
-                  onTap: state.scanning ? null : () => _addFolder(context, ref),
-                  child: Text(context.localized.localFilesAddFolder),
-                ),
-                if (picker.canPickFiles)
-                  LookButton(
-                    role: LookRole.secondary,
-                    icon: const Icon(IconsaxPlusLinear.video_add),
-                    onTap: state.scanning ? null : () => _addFiles(context, ref),
-                    child: Text(context.localized.localFilesAddFiles),
-                  ),
-                if (!empty) ...[
-                  LookButton(
-                    role: LookRole.secondary,
-                    icon: const Icon(IconsaxPlusLinear.refresh),
-                    onTap: state.scanning ? null : () => ref.read(localMediaProvider.notifier).rescan(),
-                    child: Text(context.localized.localFilesRescan),
-                  ),
-                  LookButton(
-                    role: LookRole.secondary,
-                    icon: const Icon(IconsaxPlusLinear.search_normal_1),
-                    onTap: state.matching.isNotEmpty
-                        ? null
-                        : () => ref.read(localMediaProvider.notifier).matchAll(again: true),
-                    child: Text(context.localized.localFilesMatchAgain),
-                  ),
-                ],
-                if (state.scanning || state.matching.isNotEmpty)
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    spacing: 8,
-                    children: [
-                      const SizedBox.square(dimension: 18, child: LookSpinner()),
-                      Text(
-                        state.scanning
-                            ? context.localized.localFilesScanning
-                            : context.localized.localFilesMatching(state.matching.length),
-                        style: theme.textTheme.bodySmall,
-                      ),
-                    ],
-                  ),
-              ],
-            ),
-          ),
+          sliver: const SliverToBoxAdapter(child: _LocalMediaToolbar()),
         ),
         if (empty)
           const SliverFillRemaining(hasScrollBody: false, child: _LocalMediaEmpty())
@@ -258,7 +184,7 @@ class LocalMediaView extends ConsumerWidget {
               ),
             ),
           ],
-          if (state.folders.isNotEmpty) ...[
+          if (folders.isNotEmpty) ...[
             SliverPadding(
               padding: padding.copyWith(top: 24, bottom: 4),
               sliver: SliverToBoxAdapter(
@@ -268,12 +194,96 @@ class LocalMediaView extends ConsumerWidget {
             SliverPadding(
               padding: padding.copyWith(bottom: 32),
               sliver: SliverList.builder(
-                itemCount: state.folders.length,
-                itemBuilder: (context, index) => _FolderRow(folder: state.folders[index]),
+                itemCount: folders.length,
+                itemBuilder: (context, index) => _FolderRow(folder: folders[index]),
               ),
             ),
           ],
         ],
+      ],
+    );
+  }
+}
+
+/// The page's buttons, and what is going on: apart from the list, which
+/// counting down the files being matched would draw again for each one.
+class _LocalMediaToolbar extends ConsumerWidget {
+  const _LocalMediaToolbar();
+
+  Future<void> _addFiles(BuildContext context, WidgetRef ref) async {
+    final paths = await ref.read(localMediaPickerProvider).pickFiles(context);
+    if (paths.isEmpty || !context.mounted) return;
+    final added = await ref.read(localMediaProvider.notifier).addFiles(paths);
+    if (context.mounted) _reportAdded(context, added);
+  }
+
+  Future<void> _addFolder(BuildContext context, WidgetRef ref) async {
+    final folder = await ref.read(localMediaPickerProvider).pickFolder(context);
+    if (folder == null || folder.isEmpty || !context.mounted) return;
+    final added = await ref.read(localMediaProvider.notifier).addFolder(folder);
+    if (context.mounted) _reportAdded(context, added);
+  }
+
+  void _reportAdded(BuildContext context, int added) => FladderSnack.show(
+        added > 0 ? context.localized.localFilesAdded(added) : context.localized.localFilesNothingNew,
+        context: context,
+      );
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final empty = ref.watch(localMediaProvider.select((state) => state.entries.isEmpty));
+    final scanning = ref.watch(localMediaProvider.select((state) => state.scanning));
+    final matching = ref.watch(localMediaProvider.select((state) => state.matching.length));
+    final picker = ref.watch(localMediaPickerProvider);
+    final theme = Theme.of(context);
+    final dPad = AdaptiveLayout.inputDeviceOf(context) == InputDevice.dPad;
+    return Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        // With nothing here yet, adding is what the page is for: a
+        // remote starts on it.
+        LookButton(
+          role: empty ? LookRole.primary : LookRole.secondary,
+          autofocus: empty && dPad,
+          icon: const Icon(IconsaxPlusLinear.folder_add),
+          onTap: scanning ? null : () => _addFolder(context, ref),
+          child: Text(context.localized.localFilesAddFolder),
+        ),
+        if (picker.canPickFiles)
+          LookButton(
+            role: LookRole.secondary,
+            icon: const Icon(IconsaxPlusLinear.video_add),
+            onTap: scanning ? null : () => _addFiles(context, ref),
+            child: Text(context.localized.localFilesAddFiles),
+          ),
+        if (!empty) ...[
+          LookButton(
+            role: LookRole.secondary,
+            icon: const Icon(IconsaxPlusLinear.refresh),
+            onTap: scanning ? null : () => ref.read(localMediaProvider.notifier).rescan(),
+            child: Text(context.localized.localFilesRescan),
+          ),
+          LookButton(
+            role: LookRole.secondary,
+            icon: const Icon(IconsaxPlusLinear.search_normal_1),
+            onTap: matching > 0 ? null : () => ref.read(localMediaProvider.notifier).matchAll(again: true),
+            child: Text(context.localized.localFilesMatchAgain),
+          ),
+        ],
+        if (scanning || matching > 0)
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            spacing: 8,
+            children: [
+              const SizedBox.square(dimension: 18, child: LookSpinner()),
+              Text(
+                scanning ? context.localized.localFilesScanning : context.localized.localFilesMatching(matching),
+                style: theme.textTheme.bodySmall,
+              ),
+            ],
+          ),
       ],
     );
   }
@@ -317,6 +327,25 @@ class LocalMediaGroup {
   final List<LocalMediaEntry> entries;
 }
 
+/// The files as the page lists them, worked out again only when the files or
+/// the account change.
+final localMediaGroupsProvider = Provider.autoDispose<List<LocalMediaGroup>>((ref) {
+  final entries = ref.watch(localMediaProvider.select((state) => state.entries));
+  return groupLocalEntries(entries, ref.watch(userProvider.select((user) => user?.id)));
+});
+
+/// Whether the file at a path is there. Asked without holding up the page: a
+/// disk that is asleep or a share that is gone takes seconds to answer.
+/// Asked again on each visit, and after each scan.
+final localFileExistsProvider = FutureProvider.autoDispose.family<bool, String>((ref, path) async {
+  ref.watch(localMediaProvider.select((state) => state.scanning));
+  try {
+    return await File(path).exists();
+  } on FileSystemException {
+    return false;
+  }
+});
+
 /// The films first, by title, then each show with its episodes in order.
 List<LocalMediaGroup> groupLocalEntries(List<LocalMediaEntry> entries, String? userId) {
   final films = <LocalMediaEntry>[];
@@ -334,10 +363,11 @@ List<LocalMediaGroup> groupLocalEntries(List<LocalMediaEntry> entries, String? u
     shows.putIfAbsent(key, () => []).add(entry);
     showNames.putIfAbsent(key, () => name);
   }
-  films.sort((a, b) =>
-      localTitle(a, a.matchFor(userId)).toLowerCase().compareTo(localTitle(b, b.matchFor(userId)).toLowerCase()));
+  // Each title once, not on both sides of every comparison.
+  final byTitle = [for (final film in films) (title: localTitle(film, film.matchFor(userId)).toLowerCase(), film: film)]
+    ..sort((a, b) => a.title.compareTo(b.title));
   final groups = <LocalMediaGroup>[
-    if (films.isNotEmpty) LocalMediaGroup(films: true, entries: films),
+    if (films.isNotEmpty) LocalMediaGroup(films: true, entries: [for (final entry in byTitle) entry.film]),
   ];
   final keys = shows.keys.sorted((a, b) => showNames[a]!.toLowerCase().compareTo(showNames[b]!.toLowerCase()));
   for (final key in keys) {
@@ -422,7 +452,8 @@ class LocalMediaRow extends ConsumerWidget {
     final matching = ref.watch(localMediaProvider.select((state) => state.matching.contains(entry.id)));
     // Out of reach rather than gone: picking it again lets the app back in.
     final needsAccess = ref.watch(localMediaProvider.select((state) => state.needsAccess(entry)));
-    final exists = needsAccess || File(entry.path).existsSync();
+    // Taken to be there until the disk has answered.
+    final exists = needsAccess || (ref.watch(localFileExistsProvider(entry.path)).value ?? true);
     final image = match?.imageUrl;
 
     final source = needsAccess
