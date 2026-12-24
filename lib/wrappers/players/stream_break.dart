@@ -10,8 +10,8 @@ const _leastMissing = Duration(seconds: 10);
 /// was read ahead is played out and the file is "at its end": an hour early,
 /// for a server that restarted. An HLS stream does the same, every segment
 /// left skipped at once.
-bool endedEarly({required Duration position, required Duration duration}) =>
-    duration > Duration.zero && duration - position > _leastMissing;
+bool endedEarly({required Duration position, required Duration duration, Duration leastMissing = _leastMissing}) =>
+    duration > Duration.zero && duration - position > leastMissing;
 
 /// Where the player was sent, until it gets there.
 ///

@@ -462,10 +462,6 @@ class LibMPV extends BasePlayer {
   @override
   Stream<PlaybackFailure> get failures => _failures.stream;
 
-  /// The next [loadVideo] is a film from the server, which can be asked for
-  /// again should its connection break. Used up by it.
-  bool fromServer = false;
-
   /// How long the connection may be silent before it is taken for dead, for
   /// a conversion longer; null when what is loaded cannot be asked for again.
   Duration? _silencePatience;

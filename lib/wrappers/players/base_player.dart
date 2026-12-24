@@ -33,6 +33,11 @@ abstract class BasePlayer {
   /// trying to open it again by itself.
   void giveUpLoading() {}
 
+  /// The next [loadVideo] is a film from the server, which can be asked for
+  /// again should its connection break. Used up by it. Never live TV, a
+  /// download or a file here.
+  bool fromServer = false;
+
   /// Whether what was loaded broke off (see PlaybackFailure.brokeOff) and has
   /// not come back: nothing plays until it is loaded again. [lastState]
   /// then has where it stands and whether it is to play on.

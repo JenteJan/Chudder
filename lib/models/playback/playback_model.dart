@@ -1513,10 +1513,6 @@ class PlaybackModelHelper {
     }
   }
 
-  /// Asks the server again for [playbackModel]'s item - its version, tracks
-  /// and quality - and loads the answer when it is another stream, or always
-  /// for a [recovery] step ([recoveryPosition] set) unless the plan is the
-  /// one that failed.
   /// The film playing asked for again as it was - its tracks, its quality,
   /// the step down it may have taken - and loaded at [position], after its
   /// connection broke. The server is asked anew rather than the same address
@@ -1534,6 +1530,10 @@ class PlaybackModelHelper {
     );
   }
 
+  /// Asks the server again for [playbackModel]'s item - its version, tracks
+  /// and quality - and loads the answer when it is another stream, or always
+  /// for a [recovery] step ([recoveryPosition] set) unless the plan is the
+  /// one that failed.
   Future<RecoveryOutcome> _reload(
     PlaybackModel playbackModel, {
     bool isLocalTrackSwitch = false,

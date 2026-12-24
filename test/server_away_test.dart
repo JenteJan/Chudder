@@ -6,6 +6,7 @@ import 'dart:math';
 import 'package:chopper/chopper.dart' as chopper;
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:fake_async/fake_async.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
@@ -16,6 +17,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:chudder/jellyfin/jellyfin_open_api.swagger.dart';
 import 'package:chudder/models/media_playback_model.dart';
 import 'package:chudder/models/playback/playback_model.dart';
+import 'package:chudder/models/playback/playback_queue_state.dart';
 import 'package:chudder/models/syncing/sync_item.dart';
 import 'package:chudder/models/syncing/sync_settings_model.dart';
 import 'package:chudder/providers/api_provider.dart';
@@ -28,6 +30,7 @@ import 'package:chudder/providers/user_provider.dart';
 import 'package:chudder/providers/video_player_provider.dart';
 import 'package:chudder/wrappers/media_control_wrapper.dart';
 import 'package:chudder/wrappers/players/player_states.dart';
+import 'package:chudder/wrappers/players/remote_device.dart';
 
 import 'helpers/fake_subtitle_player.dart';
 import 'helpers/fake_subtitle_servers.dart';
@@ -121,6 +124,31 @@ class _Player extends SimPlayer {
   Future<void> stop() async {}
 }
 
+/// A television that says where it is, and when it has ended.
+class _Tv extends _Player implements RemotePlayer {
+  final _volume = ValueNotifier(RemoteVolumeControl.unknown);
+
+  @override
+  String get deviceName => 'TV';
+  @override
+  bool get reportsOwnProgress => false;
+  @override
+  int? get remoteVolumeLevel => null;
+  @override
+  ValueListenable<RemoteVolumeControl> get volumeControl => _volume;
+  @override
+  bool get canLeavePlaying => false;
+  @override
+  bool? get transcoding => null;
+  @override
+  Future<void> leave() async {}
+
+  void ends(Duration position) {
+    lastState = lastState.update(position: position, playing: false, buffering: false, completed: true);
+    _said.add(lastState);
+  }
+}
+
 class _NoKeys implements SystemMediaKeys {
   @override
   Future<void> take({required bool audioFocus}) async {}
@@ -186,11 +214,11 @@ void main() {
   MediaPlaybackModel now() => container.read(mediaPlaybackProvider);
 
   /// Runs [body] with the player set up and nothing playing.
-  void ready(void Function(FakeAsync async, VideoPlayerNotifier notifier) body) => fakeAsync((async) {
+  void ready(void Function(FakeAsync async, VideoPlayerNotifier notifier) body, {_Player? on}) => fakeAsync((async) {
     final film = FakeVideo.movie(itemId: 'film', title: 'Film', folder: '/films/Film', baseName: 'Film');
     final next = FakeVideo.movie(itemId: 'next', title: 'Next', folder: '/films/Next', baseName: 'Next');
     final servers = FakeSubtitleServers([film, next]);
-    player = _Player();
+    player = on ?? _Player();
     jellyfin = _Jellyfin(servers);
     ConnectivityStatus.probeServer = (_) async => !jellyfin.away;
     ConnectivityStatus.readOsConnectivity = () async => [ConnectivityResult.wifi];
@@ -213,6 +241,10 @@ void main() {
     first = playingFrom(container.read(_ref), servers, film, null);
     second = playingFrom(container.read(_ref), servers, next, null);
     body(async, notifier);
+    // Nothing left running for the television.
+    unawaited(container.read(videoPlayerProvider).stop());
+    container.read(videoPlayerProvider).debugPlayer = _Player();
+    async.elapse(const Duration(minutes: 2));
     container.dispose();
     async.elapse(const Duration(minutes: 20));
   });
@@ -313,6 +345,36 @@ void main() {
       unawaited(container.read(playbackModelHelper).loadNewVideo(gone));
       async.elapse(const Duration(seconds: 40));
       expect((now().buffering, now().preparing), (false, false));
+    });
+  });
+
+  group('a television that says it has ended', () {
+    void ended(Duration at, void Function() check) {
+      final tv = _Tv();
+      ready(on: tv, (async, notifier) {
+        final queued = first.updatePlaybackQueue(
+          PlaybackQueueState.fromQueue([first.item, second.item], initialItemId: first.item.id),
+        );
+        unawaited(notifier.loadPlaybackItem(queued, place));
+        async.elapse(const Duration(seconds: 2));
+        tv.says(position: place + const Duration(seconds: 1), playing: true, buffering: false);
+        async.elapse(const Duration(seconds: 2));
+        tv.loads.clear();
+        tv.ends(at);
+        async.elapse(const Duration(seconds: 30));
+        check();
+      });
+    }
+
+    test('goes on to the next at the end', () {
+      ended(const Duration(minutes: 119, seconds: 30), () => expect(player.loads, hasLength(1)));
+    });
+
+    test('and an hour short of it, stops there and keeps the place', () {
+      ended(place + const Duration(minutes: 3), () {
+        expect(player.loads, isEmpty);
+        expect(jellyfin.stops, [place + const Duration(minutes: 3)]);
+      });
     });
   });
 }

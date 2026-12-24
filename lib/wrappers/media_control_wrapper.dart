@@ -61,6 +61,7 @@ import 'package:chudder/wrappers/players/mpv_sound.dart';
 import 'package:chudder/wrappers/players/mpv_start_tracks.dart';
 import 'package:chudder/wrappers/players/native_player.dart';
 import 'package:chudder/wrappers/players/player_states.dart';
+import 'package:chudder/wrappers/players/stream_break.dart';
 import 'package:chudder/wrappers/players/remote_device.dart';
 import 'package:chudder/providers/track_selection.dart';
 import 'package:chudder/screens/video_player/components/subtitle_layer.dart';
@@ -788,15 +789,15 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
         _upscalingGenresAsked = false;
         await applyUpscaling();
         await activePlayer.setLoudnessGain(null);
-        // Asked for again should its connection break (see PlaybackFailure.brokeOff).
-        activePlayer.fromServer =
-            !model.isAudioPlayback && (model is DirectPlaybackModel || model is TranscodePlaybackModel);
         activePlayer.conversion = model is TranscodePlaybackModel;
         _loudnessFor = model.item.id;
         if (ref.read(videoPlayerSettingsProvider).matchFilmLoudness) {
           unawaited(_applyLoudness(activePlayer, model.item.id));
         }
       }
+      // Asked for again should its connection break (see PlaybackFailure.brokeOff).
+      activePlayer?.fromServer =
+          !model.isAudioPlayback && (model is DirectPlaybackModel || model is TranscodePlaybackModel);
       try {
         await _player?.loadVideo(model.media?.url ?? "", play, startPosition: startPosition);
       } finally {
@@ -2131,6 +2132,18 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
 
     final model = ref.read(playBackModel);
     if (model == null) return;
+
+    // Not the end: its stream broke off, whatever the device calls it. Going
+    // on from here left the rest of the film unseen, a show an episode
+    // ahead. A minute, as a device can be a while behind in saying where it
+    // is.
+    final last = _player?.lastState;
+    if (last != null &&
+        endedEarly(position: last.position, duration: last.duration, leastMissing: const Duration(minutes: 1))) {
+      castLog.warning('the device says the item has ended at ${last.position} of ${last.duration}; stopping there');
+      await stop();
+      return;
+    }
 
     final autoNext = ref.read(videoPlayerSettingsProvider).nextVideoType;
     final nextVideo = model.nextVideo;
