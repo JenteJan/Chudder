@@ -16,6 +16,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:chudder/jellyfin/jellyfin_open_api.swagger.dart';
 import 'package:chudder/models/media_playback_model.dart';
+import 'package:chudder/models/playback/direct_playback_model.dart';
 import 'package:chudder/models/playback/playback_model.dart';
 import 'package:chudder/models/playback/playback_queue_state.dart';
 import 'package:chudder/models/syncing/sync_item.dart';
@@ -28,6 +29,7 @@ import 'package:chudder/providers/sync_provider.dart';
 import 'package:chudder/providers/syncplay/syncplay_provider.dart';
 import 'package:chudder/providers/user_provider.dart';
 import 'package:chudder/providers/video_player_provider.dart';
+import 'package:chudder/util/bitrate_helper.dart';
 import 'package:chudder/wrappers/media_control_wrapper.dart';
 import 'package:chudder/wrappers/players/player_states.dart';
 import 'package:chudder/wrappers/players/remote_device.dart';
@@ -40,6 +42,7 @@ import 'syncplay_sim/sim_world.dart' show SimPlayer;
 class _Jellyfin extends FakeJellyfin {
   _Jellyfin(super.servers);
   bool away = false;
+  final List<int?> bitrates = [];
   int asked = 0;
   final List<Duration> stops = [];
 
@@ -70,7 +73,17 @@ class _Jellyfin extends FakeJellyfin {
     required PlaybackInfoDto? body,
   }) async {
     if (away) throw http.ClientException('Connection refused');
-    final source = servers.sourceOf(servers.video(itemId!)).copyWith(supportsDirectPlay: true);
+    final bitrate = maxStreamingBitrate ?? body?.maxStreamingBitrate;
+    bitrates.add(bitrate);
+    final lowered = bitrate != null && bitrate == Bitrate.b4Mbps.bitRate;
+    final source = servers
+        .sourceOf(servers.video(itemId!))
+        .copyWith(
+          supportsDirectPlay: !lowered,
+          supportsDirectStream: !lowered,
+          supportsTranscoding: true,
+          transcodingUrl: '/transcode.m3u8',
+        );
     return chopper.Response(http.Response('', 200), PlaybackInfoResponse(mediaSources: [source]));
   }
 
@@ -345,6 +358,48 @@ void main() {
       unawaited(container.read(playbackModelHelper).loadNewVideo(gone));
       async.elapse(const Duration(seconds: 40));
       expect((now().buffering, now().preparing), (false, false));
+    });
+  });
+
+  group('a quality picked while the server is away', () {
+    void picked(void Function(FakeAsync async, Bitrate quality) body) => ready((async, notifier) {
+      const quality = Bitrate.b4Mbps;
+      final model = (first as DirectPlaybackModel).copyWith(
+        bitRateOptions: const {Bitrate.original: true, Bitrate.b4Mbps: false},
+      );
+      unawaited(notifier.loadPlaybackItem(model, place));
+      async.elapse(const Duration(seconds: 2));
+      player.says(position: place + const Duration(seconds: 1), playing: true, buffering: false);
+      async.elapse(const Duration(seconds: 2));
+      player.loads.clear();
+      jellyfin.away = true;
+      Object? threw;
+      unawaited(
+        container.read(playbackModelHelper).switchQuality(quality).then((_) {}, onError: (Object e) => threw = e),
+      );
+      async.elapse(const Duration(seconds: 40));
+      expect(threw, isNull, reason: 'the picker closes as it does otherwise');
+      expect(player.loads, isEmpty);
+      body(async, quality);
+    });
+
+    test('is what plays once the server is back, though the film never stopped', () {
+      picked((async, quality) {
+        jellyfin.away = false;
+        async.elapse(const Duration(seconds: 20));
+        expect(player.loads.single.url, contains('transcode'));
+        expect(jellyfin.bitrates.last, quality.bitRate);
+      });
+    });
+
+    test('is let go of when the film is left', () {
+      picked((async, quality) {
+        unawaited(container.read(videoPlayerProvider).stop());
+        async.elapse(const Duration(seconds: 5));
+        jellyfin.away = false;
+        async.elapse(const Duration(minutes: 1));
+        expect(player.loads, isEmpty);
+      });
     });
   });
 

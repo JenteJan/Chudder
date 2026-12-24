@@ -596,8 +596,8 @@ class PlaybackModelHelper {
   /// there and has nothing to play, when it is no longer [stillWanted], and
   /// after some ten minutes - counted in tries, so that a computer asleep
   /// does not use them up.
-  Future<PlaybackModel?> _onceServerIsBack(
-    Future<PlaybackModel?> Function() setUp, {
+  Future<T?> _onceServerIsBack<T extends Object>(
+    Future<T?> Function() setUp, {
     required bool Function() stillWanted,
   }) async {
     final connectivity = ref.read(connectivityStatusProvider.notifier);
@@ -1473,9 +1473,32 @@ class PlaybackModelHelper {
       // instead of rebuilding a local stream.
       await player.applyCastQuality(newModel);
     } else {
-      await shouldReload(newModel);
+      try {
+        await shouldReload(newModel);
+      } catch (error) {
+        log('Playback: the new quality could not be asked for: $error');
+        unawaited(_reloadOnceServerIsBack(newModel));
+      }
     }
     return newModel;
+  }
+
+  /// [shouldReload] for a choice made while the server was away: the film
+  /// plays on from what was read ahead, and what was chosen comes after.
+  /// Let go of once something else plays or was chosen, or once the film
+  /// broke off and came back, with the choice, by itself.
+  Future<void> _reloadOnceServerIsBack(PlaybackModel chosen) async {
+    try {
+      await _onceServerIsBack<bool>(
+        () async {
+          await shouldReload(chosen);
+          return true;
+        },
+        stillWanted: () => identical(ref.read(playBackModel), chosen) && !ref.read(videoPlayerProvider).brokenOff,
+      );
+    } catch (error) {
+      log('Playback: the new quality was not to be had: $error');
+    }
   }
 
   Future<void> shouldReload(
