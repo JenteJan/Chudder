@@ -935,6 +935,15 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
   /// its stop reaches the server only after it told the app.
   Future<bool> _serverStillPlaying(String deviceName) async => await _receiverSession(deviceName) != null;
 
+  Future<bool> _serverAnswers() async {
+    try {
+      final answer = await ref.read(jellyApiProvider).systemInfoPublicGet().timeout(const Duration(seconds: 4));
+      return answer.isSuccessful;
+    } catch (_) {
+      return false;
+    }
+  }
+
   /// The server's session for the receiver named [deviceName] while it plays
   /// something - not this device's own.
   Future<SessionInfoDto?> _receiverSession(String deviceName) async {
@@ -957,6 +966,7 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
     if (player is ServerItemPlayer) (player as ServerItemPlayer).onReceiverChangedItem = _followReceiver;
     if (player is JellyfinReceiverPlayer) {
       player.serverStillPlaying = _serverStillPlaying;
+      player.serverAnswers = _serverAnswers;
       player.knownDuration = () => ref.read(playBackModel)?.item.overview.runTime;
       player.onItemSent = () => _checkReceiverStreamSoon(name);
       final device = _pickedDevice;

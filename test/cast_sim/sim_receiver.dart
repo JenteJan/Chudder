@@ -44,6 +44,13 @@ class SimReceiver extends SimDevice implements CastMessageTransport, AsksMediaSt
   Timer? _tick;
   int _serverGone = 0;
   int _secondsLeft = 0;
+
+  /// How much of the film it has with the server away.
+  late final _ahead = 5 + random.nextInt(40);
+
+  /// How long the server takes to say how the film is to be played: until then
+  /// the receiver is silent.
+  Duration infoTime = Duration.zero;
   bool _paused = false;
 
   /// How many of the streams it is given next the device refuses. Its receiver
@@ -179,6 +186,20 @@ class SimReceiver extends SimDevice implements CastMessageTransport, AsksMediaSt
   void ended(TvEnd end) {}
 
   void _start(int film, double at, {required int audio, required int subtitle, required int cap}) {
+    // As measured: it asks the server how to play it, gets no answer, and says
+    // nothing ever again.
+    if (server.down) return _idle();
+    if (infoTime > Duration.zero) {
+      _idle();
+      _phone.zone.parent!.run(
+        () => Timer(infoTime, () => _begin(film, at, audio: audio, subtitle: subtitle, cap: cap)),
+      );
+      return;
+    }
+    _begin(film, at, audio: audio, subtitle: subtitle, cap: cap);
+  }
+
+  void _begin(int film, double at, {required int audio, required int subtitle, required int cap}) {
     tv.plan = {'film': film, 'begin': 0.0, 'first': 0.0, 'audio': audio, 'cap': cap, 'burnt': -1};
     tv
       ..state = TvState.loading
@@ -199,13 +220,15 @@ class SimReceiver extends SimDevice implements CastMessageTransport, AsksMediaSt
   void _second() {
     if (server.down) {
       // What it has ahead lasts a while; then it says it cannot go on.
-      if (++_serverGone > 40 && tv.state != TvState.idle) {
+      if (++_serverGone > _ahead && tv.state != TvState.idle && tv.state != TvState.paused) {
+        if (_serverGone.isEven) return breakOff();
         _say('playbackerror');
-        _idle();
+        return _idle();
       }
-      return;
+      if (tv.state == TvState.loading) return;
+    } else {
+      _serverGone = 0;
     }
-    _serverGone = 0;
     _stood = tv.state == TvState.paused ? _stood + 1 : 0;
     if (_stood >= 600) tv.covered = true;
     if (tv.state == TvState.loading) {
