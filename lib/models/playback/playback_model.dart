@@ -1469,12 +1469,30 @@ class PlaybackModelHelper {
   /// and quality - and loads the answer when it is another stream, or always
   /// for a [recovery] step ([recoveryPosition] set) unless the plan is the
   /// one that failed.
+  /// The film playing asked for again as it was - its tracks, its quality,
+  /// the step down it may have taken - and loaded at [position], after its
+  /// connection broke. The server is asked anew rather than the same address
+  /// opened again: it may have restarted and forgotten a conversion, or be
+  /// reached another way by now. Throws while the server does not answer.
+  Future<RecoveryOutcome> playOn(Duration position, {required bool Function() isCurrent}) async {
+    final model = ref.read(playBackModel);
+    if (model is! DirectPlaybackModel && model is! TranscodePlaybackModel) return RecoveryOutcome.cancelled;
+    return _reload(
+      model!,
+      recovery: ref.read(videoPlayerProvider.notifier).recovery.floorFor(model.item.id),
+      recoveryPosition: position,
+      isCurrent: isCurrent,
+      samePlanIsFine: true,
+    );
+  }
+
   Future<RecoveryOutcome> _reload(
     PlaybackModel playbackModel, {
     bool isLocalTrackSwitch = false,
     RecoveryRequest? recovery,
     Duration? recoveryPosition,
     bool Function()? isCurrent,
+    bool samePlanIsFine = false,
   }) async {
     if (playbackModel is OfflinePlaybackModel) {
       return RecoveryOutcome.unavailable;
@@ -1669,7 +1687,9 @@ class PlaybackModelHelper {
       return RecoveryOutcome.unavailable;
     }
     // The stream that just failed, offered again: nothing to load.
-    if (recovering && planSignature(newModel.media?.url ?? '') == planSignature(playbackModel.media?.url ?? '')) {
+    if (recovering &&
+        !samePlanIsFine &&
+        planSignature(newModel.media?.url ?? '') == planSignature(playbackModel.media?.url ?? '')) {
       giveUpReload();
       return RecoveryOutcome.samePlan;
     }

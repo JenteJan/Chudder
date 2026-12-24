@@ -788,6 +788,10 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
         _upscalingGenresAsked = false;
         await applyUpscaling();
         await activePlayer.setLoudnessGain(null);
+        // Asked for again should its connection break (see PlaybackFailure.brokeOff).
+        activePlayer.fromServer =
+            !model.isAudioPlayback && (model is DirectPlaybackModel || model is TranscodePlaybackModel);
+        activePlayer.conversion = model is TranscodePlaybackModel;
         _loudnessFor = model.item.id;
         if (ref.read(videoPlayerSettingsProvider).matchFilmLoudness) {
           unawaited(_applyLoudness(activePlayer, model.item.id));
@@ -1497,6 +1501,12 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
   /// The app shows the item could not be played: the player stops trying
   /// to open it again by itself.
   void giveUpLoading() => _player?.giveUpLoading();
+
+  /// See [BasePlayer.brokenOff].
+  bool get brokenOff => _player?.brokenOff ?? false;
+
+  /// See [BasePlayer.endAtBreak].
+  void endAtBreak() => _player?.endAtBreak();
 
   /// How long after playback starts a pause from outside the app is ignored.
   ///

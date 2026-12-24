@@ -33,6 +33,15 @@ abstract class BasePlayer {
   /// trying to open it again by itself.
   void giveUpLoading() {}
 
+  /// Whether what was loaded broke off (see PlaybackFailure.brokeOff) and has
+  /// not come back: nothing plays until it is loaded again. [lastState]
+  /// then has where it stands and whether it is to play on.
+  bool get brokenOff => false;
+
+  /// What broke off was the end after all: the file stops short of the length
+  /// it gives.
+  void endAtBreak() {}
+
   /// Whether [setSpeed] actually changes the playback rate. Remote players
   /// whose protocol has no rate command override this to false so consumers
   /// (SyncPlay drift correction) don't rely on a silent no-op.
