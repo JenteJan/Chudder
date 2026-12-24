@@ -37,13 +37,17 @@ import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.extractor.ts.TsExtractor
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.CaptionStyleCompat
 import androidx.media3.ui.PlayerView
-import io.github.peerless2012.ass.media.kt.buildWithAssSupport
+import io.github.peerless2012.ass.media.AssHandler
+import io.github.peerless2012.ass.media.kt.withAssMkvSupport
+import io.github.peerless2012.ass.media.kt.withAssSupport
+import io.github.peerless2012.ass.media.parser.AssSubtitleParserFactory
 import io.github.peerless2012.ass.media.type.AssRenderType
 import kotlinx.coroutines.delay
 
@@ -110,23 +114,28 @@ internal fun ExoPlayer(
     }
 
     val exoPlayer = remember {
-        ExoPlayer.Builder(context, renderersFactory)
+        // What ass-media's buildWithAssSupport does, which takes no policy for
+        // failed loads. ASS reaches the screen as bitmap cues in the
+        // PlayerView's own subtitle view.
+        val ass = AssHandler(AssRenderType.CUES)
+        val assParsers = AssSubtitleParserFactory(ass)
+        val mediaSources = DefaultMediaSourceFactory(
+            dataSourceFactory,
+            extractorsFactory.withAssMkvSupport(assParsers, ass),
+        )
+            .setSubtitleParserFactory(assParsers)
+            .setLoadErrorHandlingPolicy(LostPlacePolicy())
+
+        ExoPlayer.Builder(context, renderersFactory.withAssSupport(ass))
+            .setMediaSourceFactory(mediaSources)
             .setTrackSelector(trackSelector)
             .setLoadControl(lowMemoryLoadControl(context))
             .setAudioAttributes(audioAttributes, true)
             .setHandleAudioBecomingNoisy(true)
             .setPauseAtEndOfMediaItems(true)
             .setVideoScalingMode(C.VIDEO_SCALING_MODE_SCALE_TO_FIT)
-            // ass-media builds the media source itself, from these factories:
-            // one set on the builder first would be replaced. ASS reaches the
-            // screen as bitmap cues in the PlayerView's own subtitle view.
-            .buildWithAssSupport(
-                context,
-                renderType = AssRenderType.CUES,
-                dataSourceFactory = dataSourceFactory,
-                extractorsFactory = extractorsFactory,
-                renderersFactory = renderersFactory,
-            )
+            .build()
+            .also(ass::init)
     }
 
     fun updatePlaybackState() {
