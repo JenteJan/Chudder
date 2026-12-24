@@ -105,7 +105,8 @@ class _Player extends SimPlayer {
   }
 
   /// The next loads do not open: the player gives up on each.
-  bool unexplained = false;
+  PlaybackFailure wontOpenFor = _away;
+  static const _away = PlaybackFailure(PlaybackFailureKind.network, detail: 'HTTP error 503', gaveUp: true);
   bool wontOpen = false;
   double speed = 1.0;
 
@@ -137,11 +138,7 @@ class _Player extends SimPlayer {
       says(position: Duration.zero, playing: play, buffering: true);
       Timer(
         const Duration(seconds: 2),
-        () => _failures.add(
-          unexplained
-              ? const PlaybackFailure(PlaybackFailureKind.unknown, detail: 'Source error', gaveUp: true)
-              : const PlaybackFailure(PlaybackFailureKind.network, detail: 'HTTP error 503', gaveUp: true),
-        ),
+        () => _failures.add(wontOpenFor),
       );
       return;
     }
@@ -404,12 +401,33 @@ void main() {
 
     test('one that fails for no reason given, time after time, shows the error', () {
       playing((async) {
-        player.unexplained = true;
+        player.wontOpenFor = const PlaybackFailure(PlaybackFailureKind.unknown, detail: 'Source error', gaveUp: true);
         player.wontOpen = true;
         player.breakOff(place);
         async.elapse(const Duration(minutes: 1));
         expect(now().errorPlaying, isTrue);
         expect(player.loads.length, inInclusiveRange(3, 8));
+      });
+    });
+
+    test('one the server keeps failing to send is stepped down for, not asked for on and on', () {
+      playing((async) {
+        player.wontOpenFor = const PlaybackFailure(
+          PlaybackFailureKind.serverError,
+          httpStatus: 500,
+          detail: 'HTTP error 500',
+          gaveUp: true,
+        );
+        player.wontOpen = true;
+        player.breakOff(place);
+        async.elapse(const Duration(seconds: 30));
+        final recovery = container.read(videoPlayerProvider.notifier).recovery;
+        expect(recovery.floorFor('film'), isNull, reason: 'a server just back may say so for a while');
+        expect(player.loads.length, greaterThan(2));
+        async.elapse(const Duration(minutes: 4));
+        expect(recovery.floorFor('film'), isNotNull);
+        expect(now().errorPlaying, isTrue);
+        expect(player.loads.length, inInclusiveRange(8, 14));
       });
     });
 

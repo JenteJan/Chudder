@@ -198,9 +198,8 @@ class VideoPlayerNotifier extends StateNotifier<MediaControlsWrapper> {
   /// The server did not answer since it broke off.
   bool _awayInBreak = false;
 
-  /// How often a return ended in a failure that says nothing of the server:
-  /// one that keeps coming is the film's, and is no longer waited out.
-  int _unexplained = 0;
+  /// How often a return ended in each kind of failure (see [_mayPass]).
+  final Map<PlaybackFailureKind, int> _failedReturns = {};
 
   /// The load that is to get it back has not played yet.
   bool _returning = false;
@@ -222,12 +221,20 @@ class VideoPlayerNotifier extends StateNotifier<MediaControlsWrapper> {
     unawaited(_streamReturn.start());
   }
 
-  /// What a server that is only just back says of a film that played before.
+  /// What a server that is only just back says of a film that played before,
+  /// and how often that is waited out: what keeps coming is the film's, and
+  /// each try can start a conversion. The network has the tries of
+  /// [_streamReturn].
   static const _mayPass = {
-    PlaybackFailureKind.network,
-    PlaybackFailureKind.serverError,
-    PlaybackFailureKind.unknown,
+    PlaybackFailureKind.network: StreamReturn.maxTries,
+    PlaybackFailureKind.serverError: 10,
+    PlaybackFailureKind.unknown: 4,
   };
+
+  bool _waitedOut(PlaybackFailureKind kind) {
+    final times = _failedReturns.update(kind, (times) => times + 1, ifAbsent: () => 1);
+    return times <= (_mayPass[kind] ?? 0);
+  }
 
   Future<ReturnTry> _bringBack() async {
     // As it stood before this try, which itself is no reason for it.
@@ -498,7 +505,7 @@ class VideoPlayerNotifier extends StateNotifier<MediaControlsWrapper> {
     if (!openingHasPlayed(value, from)) return;
     _watchFirstFrame = false;
     _returning = false;
-    _unexplained = 0;
+    _failedReturns.clear();
     mediaState.update((state) => state.copyWith(awaitingFirstFrame: false));
   }
 
@@ -520,8 +527,7 @@ class VideoPlayerNotifier extends StateNotifier<MediaControlsWrapper> {
     if (_returning &&
         model.item.id == _brokeOffItem &&
         failure.endsPlayback &&
-        _mayPass.contains(failure.kind) &&
-        (failure.kind != PlaybackFailureKind.unknown || ++_unexplained < 5)) {
+        _waitedOut(failure.kind)) {
       _onBrokeOff(model, PlaybackFailure.brokeOff(position: _loadStart, detail: failure.detail));
       return;
     }
@@ -1086,7 +1092,7 @@ class VideoPlayerNotifier extends StateNotifier<MediaControlsWrapper> {
     recovery.beginLoad(model.item.id, recovering: recovering);
     if (!recovering) {
       _returning = false;
-      _unexplained = 0;
+      _failedReturns.clear();
     }
     // Opening from here, before the stop of what played: what set this load
     // up (see [whilePreparing]) hands over without a gap, and the button
