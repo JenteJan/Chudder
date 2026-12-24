@@ -45,7 +45,7 @@ class _Cast extends CastNotifier {
   Future<void> discover({Duration timeout = const Duration(seconds: 5)}) async {}
 
   @override
-  Future<void> connect(RemoteDevice device) async {
+  Future<void> connect(RemoteDevice device, {bool originals = false}) async {
     connects.add(device.id);
     if (!answers) state = CastState(devices: state.devices, error: 'It did not answer');
   }
