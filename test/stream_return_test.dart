@@ -105,6 +105,7 @@ class _Player extends SimPlayer {
   }
 
   /// The next loads do not open: the player gives up on each.
+  bool unexplained = false;
   bool wontOpen = false;
   double speed = 1.0;
 
@@ -136,7 +137,11 @@ class _Player extends SimPlayer {
       says(position: Duration.zero, playing: play, buffering: true);
       Timer(
         const Duration(seconds: 2),
-        () => _failures.add(const PlaybackFailure(PlaybackFailureKind.network, detail: 'HTTP error 503', gaveUp: true)),
+        () => _failures.add(
+          unexplained
+              ? const PlaybackFailure(PlaybackFailureKind.unknown, detail: 'Source error', gaveUp: true)
+              : const PlaybackFailure(PlaybackFailureKind.network, detail: 'HTTP error 503', gaveUp: true),
+        ),
       );
       return;
     }
@@ -394,6 +399,17 @@ void main() {
         final loads = player.loads.length;
         async.elapse(const Duration(minutes: 1));
         expect(player.loads, hasLength(loads));
+      });
+    });
+
+    test('one that fails for no reason given, time after time, shows the error', () {
+      playing((async) {
+        player.unexplained = true;
+        player.wontOpen = true;
+        player.breakOff(place);
+        async.elapse(const Duration(minutes: 1));
+        expect(now().errorPlaying, isTrue);
+        expect(player.loads.length, inInclusiveRange(3, 8));
       });
     });
 

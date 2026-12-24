@@ -198,6 +198,10 @@ class VideoPlayerNotifier extends StateNotifier<MediaControlsWrapper> {
   /// The server did not answer since it broke off.
   bool _awayInBreak = false;
 
+  /// How often a return ended in a failure that says nothing of the server:
+  /// one that keeps coming is the film's, and is no longer waited out.
+  int _unexplained = 0;
+
   /// The load that is to get it back has not played yet.
   bool _returning = false;
 
@@ -494,6 +498,7 @@ class VideoPlayerNotifier extends StateNotifier<MediaControlsWrapper> {
     if (!openingHasPlayed(value, from)) return;
     _watchFirstFrame = false;
     _returning = false;
+    _unexplained = 0;
     mediaState.update((state) => state.copyWith(awaitingFirstFrame: false));
   }
 
@@ -512,7 +517,11 @@ class VideoPlayerNotifier extends StateNotifier<MediaControlsWrapper> {
     }
     // The server answers again, but its stream does not open yet: still the
     // same break, and no end of it.
-    if (_returning && model.item.id == _brokeOffItem && failure.endsPlayback && _mayPass.contains(failure.kind)) {
+    if (_returning &&
+        model.item.id == _brokeOffItem &&
+        failure.endsPlayback &&
+        _mayPass.contains(failure.kind) &&
+        (failure.kind != PlaybackFailureKind.unknown || ++_unexplained < 5)) {
       _onBrokeOff(model, PlaybackFailure.brokeOff(position: _loadStart, detail: failure.detail));
       return;
     }
@@ -1075,7 +1084,10 @@ class VideoPlayerNotifier extends StateNotifier<MediaControlsWrapper> {
       }
     }
     recovery.beginLoad(model.item.id, recovering: recovering);
-    if (!recovering) _returning = false;
+    if (!recovering) {
+      _returning = false;
+      _unexplained = 0;
+    }
     // Opening from here, before the stop of what played: what set this load
     // up (see [whilePreparing]) hands over without a gap, and the button
     // shows loading rather than the pause of what is going.

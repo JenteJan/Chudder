@@ -262,6 +262,8 @@ class NativePlayer extends BasePlayer implements VideoPlayerListenerCallback {
     _stateController.add(lastState);
   }
 
+  static const _asGoodAsOver = Duration(seconds: 1);
+
   /// Media3 stopped on [error]; the player stays stopped until it is given a
   /// stream again. Told on as a [PlaybackFailure], once per load.
   @override
@@ -276,14 +278,26 @@ class NativePlayer extends BasePlayer implements VideoPlayerListenerCallback {
       return;
     }
     _failureReported = true;
+    final length = lastState.duration;
+    if (_started && length > Duration.zero && length - lastState.position < _asGoodAsOver) {
+      // A conversion's last segment can be an empty shell, past the end of
+      // the picture: Media3 fails on it with the whole film shown.
+      _log.info('failed at the very end, taken for the end: $failure');
+      lastState = lastState.update(playing: false, buffering: false, completed: true);
+      _stateController.add(lastState);
+      return;
+    }
     _log.warning('playback failed: $failure');
     if (_failures.isClosed) return;
-    // Media3 has tried it again itself, and stands still now.
-    _failures.add(
-      _comesBack && failure.kind == PlaybackFailureKind.network
-          ? PlaybackFailure(failure.kind, detail: failure.detail, position: failure.position, gaveUp: true)
-          : failure,
-    );
+    // Media3 has tried it again itself, and stands still now, whatever it
+    // was: with nothing said of that, the screen stayed black for good.
+    _failures.add(PlaybackFailure(
+      failure.kind,
+      httpStatus: failure.httpStatus,
+      detail: failure.detail,
+      position: failure.position,
+      gaveUp: _comesBack || failure.kind != PlaybackFailureKind.network,
+    ));
   }
 
   final StreamController<PlayerState> _stateController = StreamController.broadcast();

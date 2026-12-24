@@ -126,6 +126,46 @@ void main() {
     expect(player.lastState.duration, _length);
   });
 
+  test('failing on the last bit of a film that has all been shown is its end', () async {
+    void fails(Duration at) => player.onPlayerError(
+      PlayerError(
+        errorCode: 2000,
+        codeName: 'ERROR_CODE_IO_UNSPECIFIED',
+        message: 'Source error',
+        track: PlayerErrorTrack.unknown,
+        position: at.inMilliseconds,
+      ),
+    );
+    await load();
+    says(_length - const Duration(milliseconds: 100), playing: true);
+    fails(_length);
+    await pumpEventQueue();
+    expect(told, isEmpty);
+    expect(player.lastState.completed, isTrue);
+
+    await load();
+    says(_place, playing: true);
+    fails(_place);
+    await pumpEventQueue();
+    expect(told, hasLength(1));
+    expect(player.lastState.completed, isFalse);
+  });
+
+  test('a stream it cannot read ends it there, and is not left black', () async {
+    await load();
+    player.onPlayerError(
+      PlayerError(
+        errorCode: 2000,
+        codeName: 'ERROR_CODE_IO_UNSPECIFIED',
+        message: 'Source error',
+        track: PlayerErrorTrack.unknown,
+        position: 0,
+      ),
+    );
+    await pumpEventQueue();
+    expect(failureShowsError(told.single, serverCanHelp: true), isTrue);
+  });
+
   test('a film that was paused stays paused', () async {
     await load();
     says(_place, playing: true);
