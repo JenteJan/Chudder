@@ -58,6 +58,7 @@ import 'package:chudder/util/pick_folder.dart';
 import 'package:chudder/util/recyclable_http_client.dart';
 import 'package:chudder/util/string_extensions.dart';
 import 'package:chudder/util/synced_artwork.dart';
+import 'package:chudder/util/write_whole.dart';
 
 final syncProvider = StateNotifierProvider<SyncNotifier, SyncSettingsModel>((ref) => throw UnimplementedError());
 
@@ -1860,7 +1861,7 @@ extension SyncNotifierHelpers on SyncNotifier {
     await directory.create(recursive: true);
 
     File dataFile = File(path.joinAll([directory.path, 'data.json']));
-    await dataFile.writeAsString(jsonEncode(response.toJson()));
+    await dataFile.writeWhole(jsonEncode(response.toJson()));
     final imageData = item is AudioModel
         ? _audioImageDataFromParent(parent: parent, directory: directory)
         : picturesNow

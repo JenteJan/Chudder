@@ -8,6 +8,7 @@ import 'package:chudder/models/syncing/sync_item.dart';
 import 'package:chudder/models/syncing/transcode_download_model.dart';
 import 'package:chudder/models/syncing/transcode_music_download_model.dart';
 import 'package:chudder/providers/sync_provider.dart';
+import 'package:chudder/util/write_whole.dart';
 
 extension SyncOverlayHelpers on SyncNotifier {
   Future<void> writeOverlayFile(
@@ -50,7 +51,7 @@ extension SyncOverlayHelpers on SyncNotifier {
             'mediaSources': [overlaySource.toJson()],
           };
 
-          await syncItem.overlayFile.writeAsString(jsonEncode(overlay));
+          await syncItem.overlayFile.writeWhole(jsonEncode(overlay));
         }
       } else {
         if (syncItem.overlayFile.existsSync()) {
@@ -123,7 +124,7 @@ extension SyncOverlayHelpers on SyncNotifier {
       'mediaSources': [overlaySource.toJson()],
     };
 
-    await syncItem.overlayFile.writeAsString(jsonEncode(overlay));
+    await syncItem.overlayFile.writeWhole(jsonEncode(overlay));
   }
 
   Future<void> writeMusicOverlayFile(
@@ -170,7 +171,7 @@ extension SyncOverlayHelpers on SyncNotifier {
       'mediaSources': [overlaySource.toJson()],
     };
 
-    await syncItem.overlayFile.writeAsString(jsonEncode(overlay));
+    await syncItem.overlayFile.writeWhole(jsonEncode(overlay));
   }
 
   Future<void> writePlaylistChildrenOverlay(
@@ -186,7 +187,7 @@ extension SyncOverlayHelpers on SyncNotifier {
       'playlistChildIds': childIds,
     };
 
-    await syncItem.overlayFile.writeAsString(jsonEncode(overlay));
+    await syncItem.overlayFile.writeWhole(jsonEncode(overlay));
   }
 
   static int? _calculateWidth(int? originalWidth, int? originalHeight, int targetHeight) {
