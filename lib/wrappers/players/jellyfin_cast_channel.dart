@@ -19,7 +19,10 @@ enum CastSessionEvent {
   ended,
   suspended,
   resumed,
-  resumeFailed;
+  resumeFailed,
+
+  /// Ended for this app, and nothing says that the device stopped.
+  lost;
 
   static CastSessionEvent? fromName(String? name) =>
       CastSessionEvent.values.where((e) => e.name == name).firstOrNull;
@@ -89,7 +92,11 @@ class JellyfinCastChannel {
         case 'onMediaStatus':
           if (args != null && !_mediaStatus.isClosed) _mediaStatus.add(args);
         case 'onSessionEvent':
-          final event = CastSessionEvent.fromName(args?['event'] as String?);
+          var event = CastSessionEvent.fromName(args?['event'] as String?);
+          // 2 is a session stopped on purpose, 3 one whose app is gone.
+          if (event == CastSessionEvent.ended && args?['reason'] != 2 && args?['reason'] != 3) {
+            event = CastSessionEvent.lost;
+          }
           _log.info('SDK session event: ${args?['event']} (detail: ${args?['detail']}'
               '${args?['reason'] == null ? '' : ', reason: ${_reasonName(args?['reason'])}'})');
           // 2 is a session stopped on purpose, 11 one called off.
@@ -131,6 +138,10 @@ class JellyfinCastChannel {
     _ensureHandler();
     return await _channel.invokeMethod<bool>('setReceiverAppId', {'appId': appId}) ?? false;
   }
+
+  /// Asks the watched receiver where it really is (Android); the answer comes
+  /// over [mediaStatus].
+  Future<void> askMediaStatus() => _channel.invokeMethod('askMediaStatus');
 
   /// Asks the receiver app of the session for a sign of life (Android): false
   /// when it does not answer, so that it is gone or someone else's by now; null

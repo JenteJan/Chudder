@@ -457,5 +457,6 @@ class AirPlayVideoPlayer extends BasePlayer implements RemotePlayer {
     await _output.dispose();
     await picker;
     if (!_stateController.isClosed) await _stateController.close();
+    await _ladder.conversions?.over(close: true);
   }
 }

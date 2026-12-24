@@ -1,7 +1,9 @@
 import 'dart:async';
 import 'dart:io' show Platform;
 
+import 'package:clock/clock.dart' as time;
 import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart' show AppLifecycleState, WidgetsBinding;
 
 import 'package:flutter_chrome_cast/flutter_chrome_cast.dart';
 import 'package:logging/logging.dart';
@@ -53,7 +55,8 @@ CastMediaStatus? androidMediaStatus(Map<Object?, Object?> event, {required Strin
 
 /// [CastMediaLink] over the Google Cast SDK, on phones and tablets.
 class SdkCastMediaLink implements CastMediaLink {
-  SdkCastMediaLink._(GoogleCastDevice device, {required bool androidStatus})
+  @visibleForTesting
+  SdkCastMediaLink(GoogleCastDevice device, {required bool androidStatus})
     : _session = NativeCastTransport(device: device, reopen: _watchMedia) {
     if (androidStatus) {
       _subs.add(JellyfinCastChannel.instance.mediaStatus.listen(_onAndroidStatus));
@@ -77,7 +80,7 @@ class SdkCastMediaLink implements CastMediaLink {
         _log.warning('Could not start native session monitoring: $error');
       }
     }
-    final link = SdkCastMediaLink._(device, androidStatus: Platform.isAndroid);
+    final link = SdkCastMediaLink(device, androidStatus: Platform.isAndroid);
     if (Platform.isAndroid) await JellyfinCastChannel.instance.watchMedia(true);
     return link;
   }
@@ -99,6 +102,12 @@ class SdkCastMediaLink implements CastMediaLink {
   bool _seen = false;
   CastMediaState? _state;
 
+  /// How often the receiver is asked where it is while it plays. In between the
+  /// SDK only counts on, so a picture that stands still would go unseen.
+  static const askEvery = Duration(seconds: 5);
+  DateTime? _askedAt;
+  bool _throughApp = true;
+
   /// Still to be given to the receiver, which only takes it for media it has.
   Map<String, Object>? _styleOwed;
 
@@ -115,6 +124,8 @@ class SdkCastMediaLink implements CastMediaLink {
     final id = _contentId = '${++_loads} ${media.url}';
     _seen = false;
     _state = null;
+    _askedAt = null;
+    _throughApp = media.throughApp;
     _styleOwed = media.textStyle;
     await _client.loadMedia(
       GoogleCastMediaInformation(
@@ -179,7 +190,31 @@ class SdkCastMediaLink implements CastMediaLink {
       _styleOwed = null;
       unawaited(styleSubtitles(style));
     }
+    _askNowAndThen();
     _add(status);
+  }
+
+  /// Goes by what comes in and has no timer of its own, and leaves a phone the
+  /// television does without alone in the background: it may sleep.
+  void _askNowAndThen() {
+    if (_state != CastMediaState.playing) {
+      _askedAt = null;
+      return;
+    }
+    final now = time.clock.now();
+    final asked = _askedAt ??= now;
+    if (now.difference(asked) < askEvery) return;
+    final away = switch (WidgetsBinding.instance.lifecycleState) {
+      AppLifecycleState.paused || AppLifecycleState.hidden || AppLifecycleState.detached => true,
+      _ => false,
+    };
+    if (away && !_throughApp) return;
+    _askedAt = now;
+    unawaited(
+      JellyfinCastChannel.instance.askMediaStatus().catchError((Object error) {
+        _log.fine('Asking the receiver where it is: $error');
+      }),
+    );
   }
 
   void _add(CastMediaStatus status) {

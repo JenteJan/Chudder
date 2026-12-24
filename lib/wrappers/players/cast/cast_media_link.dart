@@ -60,6 +60,7 @@ class CastMediaLoad {
     this.start = Duration.zero,
     this.play = true,
     this.audio = false,
+    this.throughApp = true,
   });
 
   final String url;
@@ -77,6 +78,9 @@ class CastMediaLoad {
   final Duration start;
   final bool play;
   final bool audio;
+
+  /// Whether the device gets it through this app, which then stays awake for it.
+  final bool throughApp;
 }
 
 /// The media commands of Google's receiver. The phone goes through the Cast

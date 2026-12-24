@@ -1,6 +1,8 @@
 // What the random evenings found, one small story each. [CastEvening.settle]
 // holds each to the same promises: the place, the play state, the tracks, no
 // needless streams.
+import 'dart:async';
+
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -47,6 +49,62 @@ void main() {
   const minute = Duration(minutes: 1);
   Duration seconds(int n) => Duration(seconds: n);
   Duration ms(int n) => Duration(milliseconds: n);
+
+  group('what the server made:', () {
+    // Long enough on each for the server to be done with it.
+    for (final kind in [chromecast, dlna]) {
+      _story(kind, 'every change throws the one before away, and the end the last', (e) {
+        e.pass(minute * 10);
+        e.pickAudio(otherAudio);
+        e.settle();
+        e.pass(minute * 10);
+        e.seekTo(4000);
+        e.settle();
+        expect(e.server.thrownAway, greaterThanOrEqualTo(2));
+      });
+
+      _story(kind, 'without the server just as it is replaced, it goes with the next change', (e) {
+        e.pass(minute * 10);
+        e.seekTo(3000);
+        while (e.tv.filmAt == null || e.tv.filmAt! < 2900) {
+          e.pass(seconds(1));
+        }
+        e.server.down = true;
+        e.pass(seconds(12));
+        e.server.down = false;
+        e.settle();
+        expect(e.server.unheard, 1);
+        expect(e.server.leftBehind, hasLength(1));
+        e.seekTo(5000);
+        e.settle();
+        expect(e.server.leftBehind, isEmpty);
+      });
+
+      _story(kind, 'someone else takes the television: it is thrown away', (e) {
+        e.pass(minute * 10);
+        e.mayEnd();
+        e.device.takeOver();
+        e.pass(seconds(30));
+        expect(e.ends, 1);
+      });
+    }
+
+    _story(chromecast, 'a television out of reach plays on, and what it plays stays', direct: true, (e) {
+      e.pass(minute * 10);
+      e.pickAudio(otherAudio);
+      e.settle();
+      e.linkSuspended(minute, comesBack: false);
+      e.pass(seconds(5));
+      final going = e.tv;
+      e.phone.deliver(() => unawaited(e.player.dispose()));
+      e.pass(minute * 5);
+      expect(going.state, TvState.playing);
+      expect(e.server.leftBehind, isEmpty);
+      e.reconnect();
+      e.settle();
+      expect(e.server.leftBehind, isEmpty);
+    });
+  });
 
   group('straight from the server:', () {
     for (final originals in [true, false]) {

@@ -9,6 +9,7 @@ import 'package:chudder/profiles/cast_stream_plan.dart';
 import 'package:chudder/util/bitrate_helper.dart';
 import 'package:chudder/wrappers/players/airplay_output.dart';
 import 'package:chudder/wrappers/players/airplay_video_player.dart';
+import 'package:chudder/wrappers/players/cast/handed_out_conversions.dart';
 import 'package:chudder/wrappers/players/cast/remote_stream.dart';
 
 Future<RemoteStream?> _streams({
@@ -148,6 +149,50 @@ void main() {
       player.dispose();
       async.flushMicrotasks();
     });
+  });
+
+  test('The conversion before is thrown away once the next one plays, the last one at the end', () async {
+    final asked = <String>[];
+    late AirPlayVideoPlayer player;
+    fakeAsync((async) {
+      var made = 0;
+      final output = _Output(onTelevision: true);
+      AirPlayVideoPlayer.connect(
+        streamBuilder: (
+                {audioStreamIndex,
+                subtitleStreamIndex,
+                maxBitrate,
+                startPosition,
+                step = CastStreamStep.original,
+                subtitlePicked = false}) async =>
+            RemoteStream('http://server/master.m3u8?DeviceId=me&PlaySessionId=${++made}', transcoding: true),
+        ladder: RemoteStreamLadder(
+          conversions: HandedOutConversions(
+            SpentConversions((conversion) async {
+              asked.add(conversion.session);
+              return true;
+            }),
+            device: 'airplay',
+          ),
+        ),
+        onSessionEnded: () {},
+        output: output,
+      ).then((value) => player = value);
+      async.flushMicrotasks();
+      player.loadVideo('', true, startPosition: const Duration(seconds: 60));
+      async.flushMicrotasks();
+      output.tell(onTelevision: true, playing: true, at: 75);
+      player.setMaxBitrate(420000);
+      async.flushMicrotasks();
+      output.tell(onTelevision: true, playing: true, at: 76);
+      async.flushMicrotasks();
+      expect(asked, isEmpty);
+      output.tell(onTelevision: true, playing: true, at: 80);
+      async.flushMicrotasks();
+      expect(asked, ['1']);
+    });
+    await player.dispose();
+    expect(asked, ['1', '2']);
   });
 
   test('A paused film stays paused on the television', () {

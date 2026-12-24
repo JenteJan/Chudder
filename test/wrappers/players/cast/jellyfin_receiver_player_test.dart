@@ -119,6 +119,7 @@ void main() {
     transport = _FakeTransport();
     sessionEnds = 0;
     player = _Player(transport, _context, onSessionEnded: () => sessionEnds++);
+    player.stopReasonWait = const Duration(milliseconds: 5);
   });
 
   // Cancels the PlayNow retry timers of tests that loaded something.
@@ -188,6 +189,24 @@ void main() {
       transport.receive(media('IDLE', reason: 'ERROR'));
       transport.receive(_report('playbackstop', position: 0));
       await _settle();
+      expect(places, hasLength(1));
+      expect(sessionEnds, 0);
+    });
+
+    test('the receiver says it stopped before the device says why: no one stopped it', () async {
+      final places = <Duration>[];
+      player.onCannotPlay = places.add;
+      player.stopReasonWait = const Duration(milliseconds: 100);
+      await player.init(VideoPlayerSettingsModel());
+      await player.loadVideo('', true, startPosition: const Duration(minutes: 10));
+      transport.receive(_report('playbackstart', position: 600));
+      await _settle();
+      player.debugExpireIdentifyWindow();
+      transport.receive(_report('playbackstop', position: 600));
+      await _settle();
+      expect(sessionEnds, 0);
+      transport.receive(media('IDLE', reason: 'ERROR'));
+      await Future<void>.delayed(const Duration(milliseconds: 200));
       expect(places, hasLength(1));
       expect(sessionEnds, 0);
     });
