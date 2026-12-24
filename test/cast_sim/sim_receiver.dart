@@ -28,7 +28,7 @@ class ReceiverEngine extends TvEngine {
   int get subtitleShown => subtitle;
 }
 
-class SimReceiver extends SimDevice implements CastMessageTransport {
+class SimReceiver extends SimDevice implements CastMessageTransport, AsksMediaStatus {
   SimReceiver(super.server, super.proxy, super.random);
 
   @override
@@ -45,6 +45,53 @@ class SimReceiver extends SimDevice implements CastMessageTransport {
   int _serverGone = 0;
   int _secondsLeft = 0;
   bool _paused = false;
+
+  /// How many of the streams it is given next the device refuses. Its receiver
+  /// says nothing of that and goes on telling that it plays; only the media
+  /// status has it, as measured.
+  int refuses = 0;
+  int _media = 0;
+  bool _refused = false;
+
+  void breakOff() {
+    _refused = true;
+    _tick?.cancel();
+    tv.state = TvState.loading;
+    // The one time it is told can get lost.
+    if (random.nextBool()) _tellMedia();
+  }
+
+  void _tellMedia() {
+    if (_lost) return;
+    final raw = jsonEncode({
+      'type': 'MEDIA_STATUS',
+      'status': [
+        if (tv.plan != null)
+          {
+            'mediaSessionId': _media,
+            'playerState': _refused
+                ? 'IDLE'
+                : switch (tv.state) {
+                    TvState.playing => 'PLAYING',
+                    TvState.paused => 'PAUSED',
+                    _ => 'BUFFERING',
+                  },
+            if (_refused) 'idleReason': 'ERROR',
+          },
+      ],
+    });
+    later(
+      toPhone: true,
+      () => _phone.deliver(() {
+        if (!closed) _messages.add(raw);
+      }),
+    );
+  }
+
+  @override
+  Future<void> askMediaStatus() async {
+    if (!_lost) later(toPhone: false, _tellMedia);
+  }
 
   bool get _lost => linkDown || server.net.cut || closed;
 
@@ -100,6 +147,8 @@ class SimReceiver extends SimDevice implements CastMessageTransport {
     // The television switches one on that has its language.
     if (subtitle < 0 && random.nextInt(4) == 0) tv.subtitle = 3;
     _paused = false;
+    _media++;
+    _refused = false;
     _secondsLeft = 2 + random.nextInt(9);
     _tick?.cancel();
     _tick = _phone.zone.parent!.run(() => Timer.periodic(const Duration(seconds: 1), (_) => _second()));
@@ -119,6 +168,10 @@ class SimReceiver extends SimDevice implements CastMessageTransport {
     _serverGone = 0;
     if (tv.state == TvState.loading) {
       if (--_secondsLeft > 0) return;
+      if (refuses > 0) {
+        refuses--;
+        return breakOff();
+      }
       tv.state = TvState.playing;
       return tell();
     }

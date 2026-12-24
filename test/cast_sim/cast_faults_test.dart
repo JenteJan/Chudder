@@ -7,10 +7,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:chudder/profiles/cast_stream_plan.dart';
 import 'package:chudder/wrappers/players/cast/awake_timer.dart';
 import 'package:chudder/wrappers/players/cast/cast_message_transport.dart';
+import 'package:chudder/wrappers/players/cast/jellyfin_receiver_player.dart';
 import 'package:chudder/wrappers/players/cast/remote_stream.dart';
 
 import 'cast_evening.dart';
 import 'sim_devices.dart';
+import 'sim_receiver.dart';
 import 'sim_server.dart';
 
 void _story(EveningDevice kind, String what, void Function(CastEvening e) script, {bool originals = false}) {
@@ -411,6 +413,59 @@ void main() {
   });
 
   group('the Jellyfin receiver:', () {
+    List<Duration> given(CastEvening e) {
+      final places = <Duration>[];
+      (e.player as JellyfinReceiverPlayer).onCannotPlay = places.add;
+      return places;
+    }
+
+    _story(receiver, 'a stream the television refuses is handed to someone who knows better, at once', (e) {
+      e.refuses(5);
+      e.pass(ms(100));
+      final places = given(e);
+      e.pass(seconds(20));
+      expect(places, [Duration.zero]);
+      e.pass(minute);
+      expect(e.loads, 1);
+      expect(places, hasLength(1));
+    });
+    _story(receiver, 'refused with nobody to hand it to, that is an error and no spinner', (e) {
+      e.refuses(1);
+      e.pass(minute);
+      expect(e.errors, 1);
+      expect(e.state.buffering, isFalse);
+      // Settling presses play.
+      e.settle();
+      expect(e.errors, 1);
+    });
+    _story(receiver, 'refused after a change it gets one more try, and then goes to someone else', (e) {
+      e.pass(minute * 20);
+      final places = given(e);
+      e.refuses(1);
+      e.pickAudio(otherAudio);
+      e.settle();
+      expect(places, isEmpty);
+      e.refuses(5);
+      final before = e.loads;
+      e.pickQuality(4000000);
+      e.pass(minute * 2);
+      expect(e.loads, before + 2);
+      expect(places.single.inSeconds, greaterThan(1200));
+    });
+    _story(receiver, 'broken off in mid-film it goes on from there, once', (e) {
+      e.pass(minute * 20);
+      final places = given(e);
+      e.disturb(loads: 1);
+      (e.device as SimReceiver).breakOff();
+      e.settle();
+      expect(places, isEmpty);
+      expect(e.shown, greaterThan(1190));
+      e.pass(minute * 5);
+      e.refuses(5);
+      (e.device as SimReceiver).breakOff();
+      e.pass(minute * 2);
+      expect(places.single.inSeconds, greaterThan(1500));
+    });
     _story(receiver, 'a change of subtitle never shows 0:00', (e) {
       e.pass(minute * 20);
       for (final index in [3, 4, -1]) {

@@ -20,6 +20,12 @@ enum CastLinkEvent {
   ended,
 }
 
+/// A transport that can ask the device what the media it plays is doing. The
+/// answer comes among the messages, as a `MEDIA_STATUS`.
+abstract interface class AsksMediaStatus {
+  Future<void> askMediaStatus();
+}
+
 /// A transport that can start the receiver app on the device anew without the
 /// cast being over for it.
 abstract interface class RestartsReceiver {

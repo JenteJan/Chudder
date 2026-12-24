@@ -163,14 +163,15 @@ class CastEvening {
   }
 
   Never fail(String what) {
-    problems.add(
+    problems.add(_told(what));
+    throw _Stop();
+  }
+
+  String _told(String what) =>
       '$what\n  tv: ${tv.state.name} film ${tv.plan?['film']} at ${tv.filmAt == null ? '-' : _t(tv.filmAt!)} clock ${tv.clock.toStringAsFixed(1)} plan ${tv.plan} '
       'subtitle ${tv.subtitleShown} off ${tv.sidecarOff}\n  app: at ${_t(shown)} playing ${state.playing} buffering ${state.buffering} '
       'error ${state.error} completed ${state.completed}\n  wanted: film $film of ${server.films[film].length}s playing $playing audio $audio subtitle $subtitle cap $cap at ${_t(target)}\n'
-      '    ${log.reversed.take(logLines).toList().reversed.join('\n    ')}',
-    );
-    throw _Stop();
-  }
+      '    ${log.reversed.take(logLines).toList().reversed.join('\n    ')}';
 
   void start() {
     Logger.root.level = Level.ALL;
@@ -355,7 +356,7 @@ class CastEvening {
         (at - target).abs() > 12 &&
         (truth == null || (at - truth).abs() > 12) &&
         (at - _lastTruth).abs() > 12) {
-      problems.add('the place jumped from ${_t(_lastShown)} to ${_t(at)}');
+      problems.add(_told('the place jumped from ${_t(_lastShown)} to ${_t(at)}'));
     }
     _lastShown = at;
   }
@@ -452,6 +453,8 @@ class CastEvening {
       // An error is an answer, but pressing play has to work after it.
       note('play pressed at the error');
       disturb(loads: 3);
+      // By then the television takes what it is given.
+      if (device case final SimReceiver receiver) receiver.refuses = 0;
       target = shown;
       playing = true;
       app((p) => p.play());
@@ -622,6 +625,14 @@ class CastEvening {
     // It plays what it has first, and then is given a while.
     pass(const Duration(seconds: 110));
     disturb();
+  }
+
+  /// The television refuses the next [streams] that Jellyfin's receiver has
+  /// the server make.
+  void refuses(int streams) {
+    note('! the television refuses $streams streams');
+    disturb(loads: streams);
+    (device as SimReceiver).refuses = streams;
   }
 
   /// The receiver takes whatever it is handed next and never begins.

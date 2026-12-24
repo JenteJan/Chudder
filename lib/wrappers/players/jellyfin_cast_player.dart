@@ -188,6 +188,10 @@ class JellyfinCastPlayer extends JellyfinReceiverPlayer {
         markAcknowledged('media status ${state!.name}');
       }
       if (state == CastMediaPlayerState.idle) confirmReceiverStopped();
+      if (state != null) {
+        final broke = state == CastMediaPlayerState.idle && status?.idleReason == GoogleCastMediaIdleReason.error;
+        noteMedia(state.name.toUpperCase(), broke: broke);
+      }
     }));
   }
 

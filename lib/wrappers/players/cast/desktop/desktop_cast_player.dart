@@ -1,9 +1,11 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 
 import 'package:logging/logging.dart';
 
+import 'package:chudder/wrappers/players/cast/cast_media_link.dart' show castMediaNamespace;
 import 'package:chudder/wrappers/players/cast/cast_message_transport.dart';
 import 'package:chudder/wrappers/players/cast/desktop/cast_mdns_discovery.dart';
 import 'package:chudder/wrappers/players/cast/desktop/castv2_channel.dart';
@@ -36,7 +38,7 @@ const _restartDelays = [Duration.zero, Duration(seconds: 2), Duration(seconds: 5
 /// suspension and the same receiver session is rejoined, and only a session
 /// the device itself ended — or one that cannot be reached for a minute —
 /// ends the cast.
-class DesktopCastTransport implements CastMessageTransport, RestartsReceiver {
+class DesktopCastTransport implements CastMessageTransport, RestartsReceiver, AsksMediaStatus {
   DesktopCastTransport(
     this._channel,
     this._appId, {
@@ -195,6 +197,12 @@ class DesktopCastTransport implements CastMessageTransport, RestartsReceiver {
 
   @override
   Future<void> sendMessage(String json) async => _channel.sendCustom(namespace, json);
+
+  int _asked = 0;
+
+  @override
+  Future<void> askMediaStatus() async =>
+      _channel.sendCustom(castMediaNamespace, jsonEncode({'type': 'GET_STATUS', 'requestId': ++_asked}));
 
   @override
   Future<void> setVolume(double level) async {

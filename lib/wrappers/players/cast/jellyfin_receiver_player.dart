@@ -319,8 +319,16 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements ServerItemPl
       _log.info('Cast session idle — waiting for an item to play');
       return;
     }
-    // The receiver fetches the item itself; `url` is ignored.
+    _itemPlayed = false;
+    _sentAgain = false;
+    _restartSent = false;
+    await _sendItem(play, startPosition);
+  }
+
+  Future<void> _sendItem(bool play, Duration startPosition) async {
+    // The receiver fetches the item itself; its address is not needed.
     acknowledged = false;
+    _gaveUp = false;
     // New item: re-arm end-of-item detection and drop the previous item's
     // completion, so a stale flag can't re-trigger the auto-advance.
     _completedSignaled = false;
@@ -426,6 +434,96 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements ServerItemPl
     _lateStopTimer = Timer(lateStopWait, () {
       if (!_closed) signalSessionEnded('nothing started after the receiver stopped');
     });
+  }
+
+  /// The device cannot play what the receiver has the server make of the item,
+  /// which begins or goes on at the given place. Unset, that is an error here.
+  void Function(Duration at)? onCannotPlay;
+
+  /// The item last sent has played for some seconds, so the device can.
+  bool _itemPlayed = false;
+
+  /// It broke off and was sent once more; not again until it has played for a
+  /// while.
+  bool _sentAgain = false;
+
+  /// It will not play here: what the receiver goes on saying of it, that it
+  /// plays among other things, is not so.
+  bool _gaveUp = false;
+
+  /// The load last told of, the one there was when the item was sent, and the
+  /// one that broke. An error stays the answer until the next load.
+  int? _mediaSession;
+  int? _mediaBefore;
+  int? _mediaBroken;
+
+  /// The device has been at the item since it was sent, where loads carry no
+  /// number.
+  bool _mediaSeen = false;
+  Timer? _mediaPoll;
+
+  /// The stream last sent has played for some seconds.
+  bool _streamPlayed = false;
+
+  /// Asks after the media, often until the stream plays and now and then after
+  /// that: its error is told once, and that can get lost.
+  void _pollMedia() {
+    _mediaPoll?.cancel();
+    final link = transport;
+    if (link is! AsksMediaStatus) return;
+    _mediaPoll = Timer.periodic(const Duration(seconds: 3), (timer) {
+      if (_closed || _gaveUp || _playNowOptions == null) return timer.cancel();
+      if (_linkSuspended || (_streamPlayed && timer.tick % 5 != 0)) return;
+      unawaited((link as AsksMediaStatus).askMediaStatus());
+    });
+  }
+
+  /// Takes in what the Cast media session says: its [state], the number of the
+  /// load where that is told, and whether it [broke] off with an error.
+  @protected
+  void noteMedia(String state, {int? session, bool broke = false}) {
+    if (_gaveUp && state == 'PLAYING') _gaveUp = false;
+    _mediaSession = session ?? _mediaSession;
+    if (!broke) {
+      if (state != 'IDLE') _mediaSeen = true;
+      return;
+    }
+    final ours = session == null ? _mediaSeen : session != _mediaBefore && session != _mediaBroken;
+    _mediaBroken = session ?? _mediaBroken;
+    if (!ours) return;
+    _mediaSeen = false;
+    _mediaBroke();
+  }
+
+  void _mediaBroke() {
+    // The stream being replaced, or nothing that is still wanted.
+    if (_closed || _sessionEnded || _completedSignaled || _gaveUp || _playNowOptions == null) return;
+    if (_restarting && !_restartSent) return confirmReceiverStopped();
+    if (_itemPlayed && _reachedEnd(within: const Duration(seconds: 5))) return _signalCompleted();
+    final at = _startingAt ?? (_itemPlayed ? lastState.position : _sentTo);
+    if ((_itemPlayed || _restartSent) && !_sentAgain) {
+      _log.warning('"$deviceName" broke off with an error - once more from ${at.inSeconds}s');
+      _sentAgain = true;
+      unawaited(_sendItem(_wantsPlay, at));
+      return;
+    }
+    _log.warning('"$deviceName" cannot play what the server makes of this for Jellyfin\'s receiver');
+    _gaveUp = true;
+    _awaitingStart = false;
+    _restarting = false;
+    _startWatchdog?.cancel();
+    _playNowTimer?.cancel();
+    _lateStopTimer?.cancel();
+    _seekStopTimer?.cancel();
+    _endTimer?.cancel();
+    _position.set(at);
+    _syncPositionTicker(false);
+    final handled = onCannotPlay;
+    lastState = handled == null
+        ? lastState.update(buffering: false, playing: false, error: true, position: at)
+        : lastState.update(buffering: true, position: at);
+    _stateController.add(lastState);
+    handled?.call(at);
   }
 
   /// The item was given up on without a word from the receiver.
@@ -877,6 +975,7 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements ServerItemPl
   @protected
   Future<void> close({required bool stopReceiver}) async {
     _resumeWatchdog?.cancel();
+    _mediaPoll?.cancel();
     if (_closed) return;
     _closed = true;
     _playNowTimer?.cancel();
@@ -923,6 +1022,10 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements ServerItemPl
     try {
       await transport.sendMessage(message);
       if (command != 'PlayNow') return;
+      _mediaBefore = _mediaSession;
+      _mediaSeen = false;
+      _streamPlayed = false;
+      _pollMedia();
       _playNowAt = _itemSentAt = time.clock.now();
       onItemSent?.call();
     } catch (error) {
@@ -941,8 +1044,10 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements ServerItemPl
     final report = parseReceiverMessage(raw);
     // A receiver with nothing on answers Identify too, naming no item.
     final emptyReply = report?.type == 'playbackstop' && report?.itemId == null && _awaitingIdentifyReply;
+    // Nor does the answer to a question of ours that there is no media.
+    final noMedia = report?.type == 'MEDIA_STATUS' && (report?.mediaPlayerState ?? 'IDLE') == 'IDLE';
     // It has nothing on: the PlayNow did not get there.
-    if (!emptyReply) {
+    if (!emptyReply && !noMedia) {
       markAcknowledged('receiver message');
       _lastMessageAt = time.clock.now();
     }
@@ -962,6 +1067,12 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements ServerItemPl
     }
     onReport(report);
     _noteMediaState(report.mediaPlayerState);
+    if (report.mediaPlayerState case final state?) {
+      noteMedia(state, session: report.mediaSession, broke: state == 'IDLE' && report.mediaIdleReason == 'ERROR');
+    }
+    // That there is no media says nothing of the item, least of all that an
+    // error with it is over.
+    if (_gaveUp || (noMedia && (lastState.error || report.mediaPlayerState == null))) return;
 
     if (report.isError) {
       _log.warning('Receiver reports ${report.type}${report.message != null ? ': ${report.message}' : ''}');
@@ -1071,6 +1182,11 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements ServerItemPl
     // The stop of the stream being replaced says nothing about the new one.
     if (position != null && _startingAt != null && (stopped || _stillStarting(position, reportedItem))) position = null;
     if (position != null) _position.set(position);
+    if (position != null && !stopped && reportedItem == _itemStub['Id']) {
+      final played = position - _sentTo;
+      if (played > const Duration(seconds: 5)) _itemPlayed = _streamPlayed = true;
+      if (played > const Duration(minutes: 1)) _sentAgain = false;
+    }
     // `playbackstop` carries no live state, so without this the ticker keeps
     // dead-reckoning a stream that no longer exists — the phone "finishes"
     // the episode on its own clock and auto-advance then queues the next one
@@ -1339,8 +1455,11 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements ServerItemPl
     _startingAt = position > const Duration(seconds: 10) ? position : null;
     _startedFrom = _startingAt;
     _sentTo = position;
-    _startHeldAt = time.clock.now();
-    _wentBackAt = position < lastState.position - const Duration(seconds: 30) ? _startHeldAt : null;
+    final now = _startHeldAt = time.clock.now();
+    // A second seek right after one back, on ahead a little, is still back from
+    // where the receiver last said it was.
+    final justBack = _wentBackAt != null && now.difference(_wentBackAt!) < const Duration(seconds: 6);
+    _wentBackAt = justBack || position < lastState.position - const Duration(seconds: 30) ? now : null;
     _startHeldSince = null;
     _startHeldFrom = null;
     _putBack = false;
