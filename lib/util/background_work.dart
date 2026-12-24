@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:isolate';
+import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
 
@@ -32,6 +33,32 @@ Future<T> runSteppedWork<T>(SteppedWork<T> Function() create, {String debugName 
     }
   }
   return work.result;
+}
+
+/// Bytes on their way to work in the background, copied once - out of
+/// [pieces], as a download brings them - rather than joined, and then copied
+/// again with the message to the isolate: a film's picture subtitles are tens
+/// of megabytes, held three times over that way while they were read.
+///
+/// [pieces] can be let go of once this is made. In a browser, which has no
+/// isolate to send them to, the bytes are only joined.
+class BackgroundBytes {
+  BackgroundBytes(List<Uint8List> pieces)
+    : _sent = kIsWeb ? null : TransferableTypedData.fromList(pieces),
+      _joined = kIsWeb ? _join(pieces) : null;
+
+  final TransferableTypedData? _sent;
+  final Uint8List? _joined;
+
+  static Uint8List _join(List<Uint8List> pieces) {
+    if (pieces.length == 1) return pieces.single;
+    final joined = BytesBuilder(copy: false);
+    pieces.forEach(joined.add);
+    return joined.takeBytes();
+  }
+
+  /// The bytes, where the work is done. Only once: they are handed over.
+  Uint8List take() => _joined ?? _sent!.materialize().asUint8List();
 }
 
 /// [callback] on [message] off the UI thread: `compute`, which is an

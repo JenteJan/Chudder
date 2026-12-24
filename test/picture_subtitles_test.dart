@@ -19,6 +19,7 @@ import 'package:chudder/screens/video_player/components/player_notice_pill.dart'
 import 'package:chudder/screens/video_player/components/subtitle_layer.dart';
 import 'package:chudder/screens/video_player/components/video_picture_area.dart';
 import 'package:chudder/util/subtitle_position_calculator.dart';
+import 'package:chudder/widgets/shared/look_spinner.dart';
 
 /// A disc's line: 600x60 at (660, 960) on a 1920x1080 canvas - in what is
 /// the bottom black bar of a 2.39:1 film.
@@ -241,9 +242,9 @@ void _readingNotice() {
 
   testWidgets('nothing draws the track meanwhile: a notice after a moment, gone once lines are in', (tester) async {
     final reading = await pump(tester, unseenMeanwhile: true);
-    expect(find.text('Reading subtitles…'), findsOneWidget);
     expect(opacity(tester), 0, reason: 'a quick read shows its lines instead');
     await tester.pump(PictureSubtitlesReading.delay);
+    expect(find.text('Reading subtitles…'), findsOneWidget);
     expect(opacity(tester), 1);
     // A remote's keys go on to the controls.
     expect(
@@ -281,8 +282,35 @@ void _readingNotice() {
       await tester.pump(PictureSubtitlesReading.delay);
       expect(find.byType(PictureSubtitles), findsOneWidget);
       expect(opacity(tester), shown ? 1 : 0);
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.byType(LookSpinner), shown ? findsOneWidget : findsNothing);
+      // Unseen, the spinner went on asking for a frame at every refresh for
+      // as long as the rest of the track took to come.
+      expect(tester.binding.hasScheduledFrame, shown);
+      expect(tester.getSize(find.byType(PictureSubtitles)), tester.getSize(find.byType(SubtitleLayer)));
     });
   }
+
+  testWidgets('the notice takes the same room shown or not, and fades out before it goes', (tester) async {
+    Future<void> show(bool visible) => tester.pumpWidget(
+      MaterialApp(
+        home: Center(
+          child: PlayerNoticePill(visible: visible, icon: const LookSpinner(size: 16), text: 'Reading'),
+        ),
+      ),
+    );
+    await show(true);
+    final size = tester.getSize(find.byType(PlayerNoticePill));
+    expect(size, tester.getSize(find.byType(MaterialApp)));
+    await show(false);
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.text('Reading'), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 200));
+    await tester.pump();
+    expect(find.text('Reading'), findsNothing);
+    expect(tester.getSize(find.byType(PlayerNoticePill)), size);
+    expect(tester.binding.hasScheduledFrame, isFalse);
+  });
 
   testWidgets('the player draws the track meanwhile: no notice', (tester) async {
     await pump(tester, unseenMeanwhile: false);

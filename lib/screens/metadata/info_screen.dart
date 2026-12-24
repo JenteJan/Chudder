@@ -12,6 +12,7 @@ import 'package:chudder/screens/shared/default_alert_dialog.dart';
 import 'package:chudder/util/clipboard_helper.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/widgets/shared/clickable_text.dart';
+import 'package:chudder/widgets/shared/fade_and_drop.dart';
 import 'package:chudder/widgets/shared/look_icon_button.dart';
 import 'package:chudder/widgets/shared/look_panel.dart';
 
@@ -130,10 +131,18 @@ class ItemInfoScreenState extends ConsumerState<ItemInfoScreen> {
                           ],
                         ),
                       },
-                      AnimatedOpacity(
-                        opacity: info.loading ? 1 : 0,
-                        duration: const Duration(milliseconds: 250),
-                        child: const Center(child: LookSpinner()),
+                      // Its room stays when it is gone, so the dialog keeps
+                      // its size; the spinner itself does not go on turning
+                      // unseen.
+                      Center(
+                        child: SizedBox.square(
+                          dimension: 32,
+                          child: FadeAndDrop(
+                            visible: info.loading,
+                            duration: const Duration(milliseconds: 250),
+                            child: const LookSpinner(),
+                          ),
+                        ),
                       )
                     ],
                   ),
