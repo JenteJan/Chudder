@@ -16,6 +16,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:chudder/jellyfin/jellyfin_open_api.swagger.dart';
 import 'package:chudder/models/media_playback_model.dart';
+import 'package:chudder/models/items/media_streams_model.dart';
 import 'package:chudder/models/playback/direct_playback_model.dart';
 import 'package:chudder/models/playback/playback_model.dart';
 import 'package:chudder/models/playback/playback_queue_state.dart';
@@ -126,6 +127,24 @@ class _Player extends SimPlayer {
   final _said = StreamController<PlayerState>.broadcast(sync: true);
   final List<({String url, Duration at})> loads = [];
 
+  /// The tracks picked since the last load: the model's own when none is named.
+  final List<int?> audioPicks = [];
+  final List<int?> subtitlePicks = [];
+
+  @override
+  Future<int> setAudioTrack(AudioStreamModel? model, PlaybackModel playbackModel) async {
+    final index = (model ?? playbackModel.defaultAudioStream)?.index;
+    audioPicks.add(index);
+    return index ?? -1;
+  }
+
+  @override
+  Future<int> setSubtitleTrack(SubStreamModel? model, PlaybackModel playbackModel) async {
+    final index = (model ?? playbackModel.defaultSubStream)?.index;
+    subtitlePicks.add(index);
+    return index ?? -1;
+  }
+
   @override
   Stream<PlayerState> get stateStream => Stream.multi((listener) {
     final sub = _said.stream.listen(listener.addSync);
@@ -149,6 +168,8 @@ class _Player extends SimPlayer {
   @override
   Future<void> loadVideo(String url, bool play, {Duration startPosition = Duration.zero}) async {
     loads.add((url: url, at: startPosition));
+    audioPicks.clear();
+    subtitlePicks.clear();
     lastState = PlayerState(playing: play);
     _said.add(lastState);
   }
@@ -561,6 +582,39 @@ void main() {
         unawaited(container.read(videoPlayerProvider).stop());
         async.elapse(const Duration(seconds: 3));
         expect(jellyfin.thrownAway, unorderedEquals(['one', 'two']));
+      });
+    });
+  });
+
+  group('back from a television', () {
+    void back(void Function(FakeAsync async, MediaControlsWrapper wrapper) end) => ready((async, notifier) {
+      unawaited(notifier.loadPlaybackItem(first, place));
+      async.elapse(const Duration(seconds: 25));
+      final wrapper = container.read(videoPlayerProvider);
+      unawaited(wrapper.startCasting(_Tv()));
+      async.elapse(const Duration(seconds: 5));
+      expect(wrapper.isCasting, isTrue);
+      final loads = player.loads.length;
+      end(async, wrapper);
+      expect(wrapper.isCasting, isFalse);
+      expect(player.loads.length, loads + 1);
+      // A subtitle file, and a picture track the app draws, are not in the
+      // stream as it opens: nothing shows them until they are picked.
+      expect(player.subtitlePicks, isNotEmpty);
+      expect(player.audioPicks, isNotEmpty);
+    });
+
+    test('the film has its tracks picked again', () {
+      back((async, wrapper) {
+        unawaited(wrapper.stopCasting());
+        async.elapse(const Duration(seconds: 25));
+      });
+    });
+
+    test('and after moving to another one failed', () {
+      back((async, wrapper) {
+        unawaited(wrapper.stopCasting(resumeLocal: false).then((_) => wrapper.abortCastSwitch()));
+        async.elapse(const Duration(seconds: 25));
       });
     });
   });
