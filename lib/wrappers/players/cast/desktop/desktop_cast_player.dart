@@ -69,6 +69,8 @@ class DesktopCastTransport implements CastMessageTransport, RestartsReceiver, As
   bool _closed = false;
   bool _stopOnceBack = false;
 
+  bool _restarting = false;
+
   /// The link is being got back, or the receiver started anew.
   bool _away = false;
 
@@ -109,7 +111,8 @@ class DesktopCastTransport implements CastMessageTransport, RestartsReceiver, As
       if (!_messages.isClosed) _messages.add(message);
     });
     unawaited(channel.onEnded.then((reason) {
-      if (_closed || !identical(channel, _channel)) return;
+      // While the receiver is started anew, that sees to it.
+      if (_closed || _restarting || !identical(channel, _channel)) return;
       switch (reason) {
         case CastChannelEnd.sessionEnded:
           _emit(CastLinkEvent.ended);
@@ -165,7 +168,55 @@ class DesktopCastTransport implements CastMessageTransport, RestartsReceiver, As
   @override
   Future<bool> restartReceiver() async {
     if (!canRestart) return false;
-    _away = true;
+    _away = _restarting = true;
+    try {
+      return await _restart();
+    } finally {
+      _restarting = false;
+    }
+  }
+
+  /// Whether our own app still runs on the device, by the device itself.
+  Future<bool> _stillOurs() async {
+    final runs = await _channel.stillRuns();
+    if (runs != null || _closed) return runs ?? false;
+    // No answer: the connection is dead, so over another one.
+    for (final delay in _restartDelays) {
+      await Future<void>.delayed(delay);
+      if (_closed) return false;
+      try {
+        final channel = await connect(
+          _channel.host,
+          _channel.port,
+          _appId,
+          joinSessionId: _channel.sessionId,
+          timeout: const Duration(seconds: 8),
+        );
+        if (_closed) {
+          await (_stopOnceBack ? channel.stop() : channel.close());
+          return false;
+        }
+        unawaited(_channel.close());
+        _channel = channel;
+        _watch(channel);
+        return true;
+      } on CastSessionGoneException {
+        return false;
+      } catch (error) {
+        _log.info('Asking ${_channel.host} what it runs failed: $error');
+      }
+    }
+    return false;
+  }
+
+  Future<bool> _restart() async {
+    if (!await _stillOurs()) {
+      if (_closed) return false;
+      _log.info('$_appId on ${_channel.host} is not ours any more - leaving it alone');
+      _emit(CastLinkEvent.ended);
+      return false;
+    }
+    if (_closed) return false;
     final old = _channel;
     // Its end is ours, so nobody hears of it.
     await old.stop();
@@ -183,6 +234,9 @@ class DesktopCastTransport implements CastMessageTransport, RestartsReceiver, As
         _away = false;
         _log.info('$_appId started anew on ${old.host} (session ${channel.sessionId})');
         return true;
+      } on CastSessionGoneException {
+        _log.info('Someone else took ${old.host} meanwhile');
+        break;
       } catch (error) {
         _log.info('Starting $_appId anew on ${old.host} failed: $error');
       }

@@ -79,6 +79,11 @@ class NativeCastTransport implements CastMessageTransport, RestartsReceiver {
     if (!canRestart || device == null) return false;
     _restarting = true;
     try {
+      if (!await _stillOurs()) {
+        _log.info('The device is not ours any more - leaving it alone');
+        if (!_links.isClosed) _links.add(CastLinkEvent.ended);
+        return false;
+      }
       await restartCastSession(
         device,
         ended: JellyfinCastChannel.instance.sessionEvents.where((event) => event == CastSessionEvent.ended),
@@ -99,6 +104,15 @@ class NativeCastTransport implements CastMessageTransport, RestartsReceiver {
       _restarting = false;
     }
   }
+
+  /// Whether our own receiver still runs there. Asleep until now, this phone
+  /// has not heard yet that someone else took the device: starting over it
+  /// would stop what they watch.
+  Future<bool> _stillOurs() => castStillOurs(
+    ended: _sessionLinks.where((event) => event == CastLinkEvent.ended),
+    answers: JellyfinCastChannel.instance.receiverAnswers,
+    connected: () => GoogleCastSessionManager.instance.connectionState == GoogleCastConnectState.connected,
+  );
 
   final _volumeControl = ValueNotifier(RemoteVolumeControl.unknown);
 

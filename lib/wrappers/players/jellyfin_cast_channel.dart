@@ -132,6 +132,20 @@ class JellyfinCastChannel {
     return await _channel.invokeMethod<bool>('setReceiverAppId', {'appId': appId}) ?? false;
   }
 
+  /// Asks the receiver app of the session for a sign of life (Android): false
+  /// when it does not answer, so that it is gone or someone else's by now; null
+  /// where the native side has no way to ask.
+  Future<bool?> receiverAnswers() async {
+    _ensureHandler();
+    try {
+      return await _channel.invokeMethod<bool>('receiverAnswers').timeout(const Duration(seconds: 6), onTimeout: () => false);
+    } on MissingPluginException {
+      return null;
+    } on PlatformException {
+      return false;
+    }
+  }
+
   /// Lets go of a device the system still has chosen though no session came of
   /// it (Android), so that it can be chosen again. Returns whether there was.
   Future<bool> clearStaleRoute() async {

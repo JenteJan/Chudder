@@ -32,8 +32,10 @@ abstract interface class RestartsReceiver {
   /// Whether it can now: not while the link is down.
   bool get canRestart;
 
-  /// Stops the app and starts it again. False when it did not come back, and
-  /// then a [CastLinkEvent.ended] says that the session is over.
+  /// Stops the app and starts it again. The device is asked first whether that
+  /// is still ours: one that someone else took meanwhile, unheard, is left
+  /// alone. False when it did not come back or is not ours any more, and then a
+  /// [CastLinkEvent.ended] says that the session is over.
   Future<bool> restartReceiver();
 }
 
