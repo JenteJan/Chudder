@@ -52,6 +52,11 @@ abstract class BasePlayer {
   /// it gives.
   void endAtBreak() {}
 
+  /// Whether the player takes the device's audio focus for itself as it
+  /// plays. The app then leaves it alone: asked for twice, the second takes
+  /// it from the first, which pauses for that as for any other app.
+  bool get takesAudioFocus => false;
+
   /// Whether [setSpeed] actually changes the playback rate. Remote players
   /// whose protocol has no rate command override this to false so consumers
   /// (SyncPlay drift correction) don't rely on a silent no-op.

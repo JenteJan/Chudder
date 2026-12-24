@@ -1764,7 +1764,8 @@ class VideoPlayerNotifier extends StateNotifier<MediaControlsWrapper> {
         return;
       case MediaCommand.stop:
         note('stopping');
-        return state.stop();
+        await state.stop();
+        return state.closeStoppedScreen();
       case MediaCommand.next:
         note('next item');
         return state.skipToNext();

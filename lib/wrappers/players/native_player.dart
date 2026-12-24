@@ -35,6 +35,9 @@ class NativePlayer extends BasePlayer implements VideoPlayerListenerCallback {
   bool get subtitlesInApp => false;
 
   @override
+  bool get takesAudioFocus => true;
+
+  @override
   Future<void> dispose() async {
     nativeActivityStarted = false;
     return activity.disposeActivity();
@@ -85,6 +88,8 @@ class NativePlayer extends BasePlayer implements VideoPlayerListenerCallback {
     nativeActivityStarted = true;
     return activity.launchActivity();
   }
+
+  Future<void> closeScreen() => activity.disposeActivity();
 
   /// What is loaded can be asked of the server again (see [fromServer]).
   bool _comesBack = false;

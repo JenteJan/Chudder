@@ -1437,7 +1437,7 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
     final stops = _stops;
     // Cast, nothing plays on this device: the keys are taken for the remote
     // controls, but the phone's audio focus is left to whatever plays here.
-    await systemMediaKeys.take(audioFocus: !isCasting);
+    await systemMediaKeys.take(audioFocus: !isCasting && _player?.takesAudioFocus != true);
     if (_stops != stops) {
       // A stop came in meanwhile and gave the keys up before this had them;
       // given up again now, unless a start since has taken them for itself.
@@ -2037,6 +2037,14 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
 
   @override
   Future<void> stop() => _stop();
+
+  /// After a stop that came from elsewhere - another device, the system's
+  /// media controls: Android's own player has a screen of its own, which
+  /// stood on the last picture. The app's player page closes itself.
+  Future<void> closeStoppedScreen() async {
+    final player = _player;
+    if (player is NativePlayer && !isCasting) await player.closeScreen();
+  }
 
   Future<void> _stop({bool reportStopped = true}) async {
     if (isCasting) {
