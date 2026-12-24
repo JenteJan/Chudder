@@ -1218,7 +1218,7 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
       final invited = (startPlaying && !wasPaused) || ref.read(isSyncPlayActiveProvider);
       final resume = invited && (!appLeft || keepPlaying) && !_castConnecting;
       castLog.info('stopCasting: back on this device at ${position.inSeconds}s, ${resume ? 'playing' : 'paused'}');
-      await loadVideo(model, position, resume);
+      await _loadBack(model, position, resume);
       // Loading takes a few seconds, and another cast can be asked for in
       // them: the phone must not then start playing under it.
       if (_castConnecting || isCasting) {
@@ -1269,7 +1269,23 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
     final model = ref.read(playBackModel);
     if (model == null) return;
     log('abortCastSwitch: reloading "${model.item.name}" locally at ${position.inSeconds}s (paused)');
-    await loadVideo(model, position, false);
+    await _loadBack(model, position, false);
+  }
+
+  /// Loads [model] on this device again after a cast, and picks its tracks as
+  /// any other load does. A subtitle file is not in the stream, and a picture
+  /// subtitle may be the app's to draw: without a pick the first stayed away
+  /// and the second was left to the player.
+  Future<void> _loadBack(PlaybackModel model, Duration position, bool play) async {
+    await loadVideo(model, position, play);
+    if (isCasting) return;
+    // Not waited for: a subtitle file comes from the server, and the film
+    // need not wait for it.
+    for (final pick in [setAudioTrack(null, model), setSubtitleTrack(null, model)]) {
+      unawaited(pick.then<void>((_) {}, onError: (Object error) {
+        castLog.warning('Back on this device: a track could not be picked: $error');
+      }));
+    }
   }
 
   /// Opens the full player. A cast player has no screen of its own to open:
