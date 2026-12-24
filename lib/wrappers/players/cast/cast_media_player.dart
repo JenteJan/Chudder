@@ -279,6 +279,7 @@ class CastMediaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPl
       return _loadAnew(startPosition);
     }
     final load = ++_load;
+    _still.commanded();
     _seekDelay?.cancel();
     _seekTarget = null;
     _stopWatches();
@@ -403,9 +404,18 @@ class CastMediaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPl
     if (status.state == CastMediaState.playing) _still.moves();
     if (status.state == CastMediaState.paused) _still.pauses();
     final length = knownDuration?.call();
+    const on = {CastMediaState.playing, CastMediaState.paused, CastMediaState.buffering};
+    if (position != null && _began && on.contains(status.state)) {
+      _still.placed(position, playing: status.state != CastMediaState.paused);
+    }
     final state = _takePlace(status.state, position, length);
     if (_catchesUp(state)) return;
     _noteTheirs(state);
+    final broke =
+        state == CastMediaState.failed ||
+        state == CastMediaState.gone ||
+        state == CastMediaState.finished && length != null && length - lastState.position > endedEarly;
+    if (broke && _began && _still.silentForLong) return _signalEnded('it broke off long before this phone woke');
     switch (state) {
       case CastMediaState.failed:
         _failed('error ${status.error ?? 'unknown'}', StreamFailure.refused);
@@ -418,6 +428,9 @@ class CastMediaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPl
             'it ended ${left.inSeconds}s before the end',
             _began ? StreamFailure.feed : StreamFailure.refused,
           );
+        }
+        if (length != null && _wantsPlay && _still.longOver(length)) {
+          return _signalEnded('it was over long before this phone woke');
         }
         _finish();
         unawaited(_ladder.conversions?.over());
@@ -487,7 +500,12 @@ class CastMediaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPl
       _update(position: position);
     } else if ((state == CastMediaState.finished || (state == CastMediaState.gone && _wantsPlay)) &&
         length != null &&
-        furthest >= length) {
+        // Fed by this app it got nothing while that slept.
+        (_direct != null || !_still.silentForLong) &&
+        _still.canHaveEnded(length)) {
+      // Too long ago to go on, and then the end is a guess the place is not
+      // given up for.
+      if (_still.longOver(length)) return CastMediaState.stopped;
       // Without a place, there was time enough for the rest of it.
       _update(position: length);
       return CastMediaState.finished;
@@ -740,6 +758,7 @@ class CastMediaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPl
   Future<void> play() async {
     _wantsPlay = true;
     _commandedAt = time.clock.now();
+    _still.commanded();
     _askedWhileLoading = !_settled;
     if (!_loaded && !_loading && lastState.error) {
       // Nothing is on the device any more: from where it was, afresh.
@@ -761,6 +780,7 @@ class CastMediaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPl
   Future<void> pause() async {
     _wantsPlay = false;
     _commandedAt = time.clock.now();
+    _still.commanded();
     _askedWhileLoading = !_settled;
     if (_loading) _update(playing: false);
     if (!_loaded) return;

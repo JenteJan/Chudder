@@ -672,6 +672,53 @@ class CastEvening {
     disturb(loads: 2);
   }
 
+  /// Someone stops the television [after] a while of the phone's sleep. What it
+  /// was sent comes in one go when it wakes, or nothing does, its link [gone]:
+  /// nothing may be put on there again by itself.
+  void stoppedAsleep(Duration after, Duration length, {required bool gone}) {
+    final left = server.films[film].length - shown;
+    final on = tv.state == TvState.playing || tv.state == TvState.paused;
+    // Only what has been on for a moment: a start that got lost is made again.
+    if (left < 180 || !connected || !on || shown < 60) return;
+    var stop = after;
+    if (stop.inSeconds > left - 120) stop = Duration(seconds: left.round() - 120);
+    if (stop > length) stop = length;
+    // Told nothing, and over at about this time: that is how a film ends.
+    final about = shown + length.inSeconds - server.films[film].length;
+    final wasPlaying = playing;
+    final silent = gone && (about < -120 || about > 800);
+    note('! phone asleep for $length, stopped after $stop${silent ? ', and told nothing' : ''}');
+    mayEnd(length + const Duration(minutes: 4));
+    // It is handed back from what was told last.
+    if (silent || kind == EveningDevice.dlna) target = shown;
+    phone.frozen = true;
+    if (silent) {
+      device
+        ..linkDown = true
+        ..link(CastLinkEvent.suspended);
+    }
+    pass(stop);
+    device.remoteStop();
+    pass(length - stop);
+    if (silent) {
+      device
+        ..linkDown = false
+        ..link(CastLinkEvent.resumed);
+      if (device case final SimChromecast chromecast) chromecast.forgetsMedia();
+    }
+    final before = loads;
+    note('! phone awake');
+    _woke = now;
+    phone.zone.parent!.run(phone.thaw);
+    _lastShown = shown;
+    pass(const Duration(minutes: 2));
+    // Awake again soon it tries once what may have been the network.
+    // A cast that was paused is kept, and comes back paused.
+    if (wasPlaying && loads > before && length > const Duration(minutes: 31)) {
+      fail('put on again at a television that was stopped');
+    }
+  }
+
   void serverAway(Duration length) {
     note('! server away for $length');
     server.down = true;

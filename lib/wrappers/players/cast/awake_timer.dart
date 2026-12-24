@@ -109,6 +109,61 @@ class LongStill {
     _ => Duration.zero,
   };
 
+  /// The film's place as last told of while it was on, and as it was before
+  /// the silence.
+  ({Duration place, DateTime at, bool playing})? _told;
+  ({Duration place, DateTime at, bool playing})? _toldBefore;
+
+  ({Duration place, DateTime at, bool playing})? get told => _told;
+
+  /// The device told that the film is at [place], or was sent there.
+  void placed(Duration place, {required bool playing}) {
+    final silence = _silence;
+    if (_told case final told? when silence != null && !told.at.isAfter(silence.from)) _toldBefore = told;
+    _told = (place: place, at: time.clock.now(), playing: playing);
+  }
+
+  /// This phone had the device do something else: what was told before that
+  /// says nothing about it.
+  void commanded() => _told = _toldBefore = null;
+
+  ({Duration place, DateTime at, bool playing})? get _beforeSilence => switch ((_told, _silence)) {
+    (final told?, final silence?) when !told.at.isAfter(silence.from) => told,
+    _ => _toldBefore,
+  };
+
+  /// Whether a film of [total] that is not on any more can have come to its
+  /// end in the silence. What came in after that says where it was, and then
+  /// nothing is added.
+  bool canHaveEnded(Duration total) {
+    final told = _told;
+    final silence = _silence;
+    if (told == null || silence == null || told.at.isAfter(silence.from) || total <= Duration.zero) return false;
+    if (unheard <= const Duration(seconds: 15)) return false;
+    return told.place + silence.to.difference(told.at) >= total - const Duration(seconds: 30);
+  }
+
+  /// Whether a film of [total] that is over was so long before the silence
+  /// ended: nobody is there for the next one.
+  bool longOver(Duration total) {
+    final silence = _silence;
+    if (silence == null || total <= Duration.zero) return false;
+    if (time.clock.now().difference(silence.to) > const Duration(minutes: 1)) return false;
+    final told = _beforeSilence;
+    // Paused then, it may have been resumed only just now.
+    if (told == null || !told.playing) return false;
+    return endedLongAgo(told.place, total, silence.to.difference(told.at));
+  }
+
+  /// What broke off meanwhile is not started again: it would come on at a
+  /// television nobody watches any more.
+  bool get silentForLong => unheard >= tooLong && (_beforeSilence?.playing ?? false);
+  static const tooLong = Duration(minutes: 30);
+
+  /// The same for a film that was at [place], [since] ago.
+  static bool endedLongAgo(Duration place, Duration total, Duration since) =>
+      place + since > total + const Duration(minutes: 10);
+
   void moves() => _since = null;
 
   /// Nothing plays from now on.
