@@ -725,13 +725,15 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
           final context = _buildJellyfinContext();
           if (context == null) throw StateError('No item or credentials available to cast');
           final appId = _receiverAppId;
+          void remember(String sessionId) => _rememberDesktopSession(device.desktopCast!, appId, sessionId);
           final desktop = await DesktopJellyfinCastPlayer.connect(
             device.desktopCast!,
             appId,
             context,
             onSessionEnded: _handleExternalCastEnd,
+            onSessionId: remember,
           );
-          _rememberDesktopSession(device.desktopCast!, appId, desktop.sessionId);
+          remember(desktop.sessionId);
           return desktop;
         } else if (device.kind == RemoteDeviceKind.chromecast) {
           if (!originals && _useJellyfinReceiver) {
@@ -1226,6 +1228,7 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
             context,
             joinSessionId: saved.sessionId,
             onSessionEnded: _handleExternalCastEnd,
+            onSessionId: (sessionId) => _rememberDesktopSession(saved.device, saved.appId, sessionId),
             timeout: const Duration(seconds: 6),
           );
         } on CastSessionGoneException {
