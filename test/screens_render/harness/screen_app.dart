@@ -186,6 +186,15 @@ class _NoSocket extends JellyfinWebSocketController {
   WebSocketConnectionState build() => WebSocketConnectionState.disconnected;
 }
 
+/// A socket that is up and never says anything.
+class _QuietSocket extends JellyfinWebSocketController {
+  @override
+  WebSocketConnectionState build() => WebSocketConnectionState.connected;
+
+  @override
+  WebSocketConnectionState get currentState => WebSocketConnectionState.connected;
+}
+
 class _Online extends ConnectivityStatus {
   @override
   ConnectionState build() => ConnectionState.wifi;
@@ -283,6 +292,9 @@ class ScreenRender {
     List<SyncedItem> synced = const [],
     bool layoutFollowsWindow = false,
 
+    /// Whether the app's socket to the server is connected.
+    bool socketUp = false,
+
     /// Called with the app's container before its first frame, for a render
     /// that times what the app does from its very start.
     void Function(ProviderContainer container)? onContainer,
@@ -372,7 +384,7 @@ class ScreenRender {
         ),
         userProvider.overrideWith(() => _User(signedIn ? screenAccount(seerr: seerr) : null)),
         connectivityStatusProvider.overrideWith(_Online.new),
-        jellyfinWebSocketControllerProvider.overrideWith(_NoSocket.new),
+        jellyfinWebSocketControllerProvider.overrideWith(socketUp ? _QuietSocket.new : _NoSocket.new),
         jellyApiProvider.overrideWith(() => _Api(cat)),
         imageUtilityProvider.overrideWith((ref) => FileArtImages(ref: ref)),
         videoPlayerProvider.overrideWith(player ?? _IdlePlayer.new),

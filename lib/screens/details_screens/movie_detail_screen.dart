@@ -30,6 +30,7 @@ import 'package:chudder/util/item_base_model/item_base_model_extensions.dart';
 import 'package:chudder/util/item_base_model/play_item_helpers.dart';
 import 'package:chudder/util/list_padding.dart';
 import 'package:chudder/util/localization_helper.dart';
+import 'package:chudder/util/refresh_state.dart';
 import 'package:chudder/util/router_extension.dart';
 import 'package:chudder/widgets/shared/defer_until_settled.dart';
 import 'package:chudder/widgets/shared/horizontal_list.dart';
@@ -75,6 +76,12 @@ class _ItemDetailScreenState extends ConsumerState<MovieDetailScreen> {
     _inFlight = future;
     return future;
   }
+
+  /// Marked or put in a list, the film says so itself. Played, it is asked for
+  /// again: the server remembers which tracks it was played with.
+  late final WatchedRefresh _watched = WatchedRefresh(
+    current: () => mounted && ref.read(providerInstance.notifier).current,
+  );
 
   Future<void> _refresh() {
     if (_inFlight == null && !loading && mounted) setState(() => loading = true);
@@ -147,6 +154,7 @@ class _ItemDetailScreenState extends ConsumerState<MovieDetailScreen> {
         },
       ),
       onRefresh: _refresh,
+      watched: _watched,
       backDrops: details?.images,
       content: (detailsContext, padding) => details != null
           ? Padding(

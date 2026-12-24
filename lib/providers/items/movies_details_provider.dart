@@ -14,9 +14,11 @@ import 'package:chudder/models/items/special_feature_model.dart';
 import 'package:chudder/models/settings/language_preferences_model.dart';
 import 'package:chudder/models/seerr/seerr_dashboard_model.dart';
 import 'package:chudder/providers/api_provider.dart';
+import 'package:chudder/providers/connectivity_provider.dart';
 import 'package:chudder/providers/film_collection_provider.dart';
 import 'package:chudder/providers/library_cache/library_cache.dart';
 import 'package:chudder/providers/items/movie_details_prefetch_provider.dart';
+import 'package:chudder/providers/items/page_freshness.dart';
 import 'package:chudder/providers/items/shown_details_provider.dart';
 import 'package:chudder/providers/every_copy.dart';
 import 'package:chudder/providers/related_provider.dart';
@@ -39,13 +41,32 @@ class MovieDetails extends _$MovieDetails with NotifiesEveryItem<MovieModel?> {
     // What the server says about this film the moment it says it, instead of
     // the page fetching the whole film again to find out - see
     // [userDataUpdatesProvider].
-    ref.listen(userDataUpdatesProvider, (previous, next) {
-      final data = next?[arg];
-      final current = state;
-      if (data == null || current == null) return;
-      state = current.copyWith(userData: data);
+    _heard = HeardUserData();
+    _freshness = PageFreshness(ref);
+    listenToUserData(ref, (update) {
+      _heard.add(update);
+      final shown = state;
+      if (shown != null) state = _withUserData(shown, update);
     });
     return null;
+  }
+
+  late HeardUserData _heard;
+  late PageFreshness _freshness;
+
+  /// Whether what this page holds only lacks what was just marked; see
+  /// [PageFreshness].
+  bool get current => _freshness.current && !ref.read(offlineStateProvider);
+
+  /// [film] with [update] folded in: into the film, its extras and what is
+  /// like it. The film itself when it is about none of them.
+  MovieModel _withUserData(MovieModel film, UserDataUpdate update) {
+    final features = update.over(film.specialFeatures);
+    final related = update.over(film.related);
+    if (update[film.id] == null && identical(features, film.specialFeatures) && identical(related, film.related)) {
+      return film;
+    }
+    return film.copyWith(userData: update.of(film), specialFeatures: features, related: related);
   }
 
   /// The fetch in flight, so everything that asks for one while it runs joins
@@ -68,6 +89,8 @@ class MovieDetails extends _$MovieDetails with NotifiesEveryItem<MovieModel?> {
   }
 
   Future<Response?> _fetchDetails(ItemBaseModel item) async {
+    _freshness.asking();
+    final asked = _heard.now;
     try {
       if (item is MovieModel && state == null) {
         // Called from a page's initState, which is mid-build - and Riverpod
@@ -134,7 +157,7 @@ class MovieDetails extends _$MovieDetails with NotifiesEveryItem<MovieModel?> {
             .then<void>((_) {}, onError: (_) {})
             .timeout(const Duration(milliseconds: 200), onTimeout: () {});
       }
-      state = newState;
+      state = _withUserData(newState, _heard.since(asked));
       if (collectionLanguagesLate) unawaited(_applyCollectionLanguages(newState));
 
       final specialFeatures = await specialFeaturesRequest;
@@ -146,7 +169,9 @@ class MovieDetails extends _$MovieDetails with NotifiesEveryItem<MovieModel?> {
         related: related.body,
         specialFeatures: specialFeatureModel,
       );
+      newState = _withUserData(newState, _heard.since(asked));
       state = newState;
+      _freshness.landed();
       // As the server and the collection have the tracks, not as picked here.
       final streams = newState.mediaStreams.pickedByHand ? fetched.mediaStreams : newState.mediaStreams;
       void keep() => ref.read(shownDetailsProvider).keepFilm(state ?? newState, streams);
@@ -175,7 +200,7 @@ class MovieDetails extends _$MovieDetails with NotifiesEveryItem<MovieModel?> {
           seerrUrl = '${seerrServerUrl}movie/$tmdbId';
         }
 
-        state = newState.copyWith(
+        state = _withUserData(newState, _heard.since(asked)).copyWith(
           seerrRelated: seerrRelated,
           seerrRecommended: seerrRecommended,
           overview: state?.overview.copyWith(

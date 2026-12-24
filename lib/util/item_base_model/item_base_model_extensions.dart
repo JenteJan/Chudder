@@ -144,6 +144,20 @@ enum ItemActions {
 }
 
 extension ItemBaseModelExtensions on ItemBaseModel {
+  /// Runs [mark] and has the page take it in. One that failed may have reached
+  /// the server all the same, so the page is then loaded again whole.
+  Future<void> _marking(BuildContext context, Future<void> Function() mark, {bool playedChanged = false}) async {
+    var marked = false;
+    try {
+      await mark();
+      marked = true;
+    } finally {
+      if (context.mounted) {
+        marked ? context.refreshAfterMark(this, playedChanged: playedChanged) : context.refreshData();
+      }
+    }
+  }
+
   /// [globalPos] is no longer used: the menu is the shared sheet now, not a
   /// popup at the pointer. Kept so callers need not change.
   Future<void> showDetailsMenu(BuildContext context, WidgetRef ref, Offset globalPos) async {
@@ -363,7 +377,7 @@ extension ItemBaseModelExtensions on ItemBaseModel {
             action: () async {
               await addItemToCollection(context, [this]);
               if (context.mounted) {
-                context.refreshData();
+                context.refreshAfterMark(this);
               }
             },
             label: Text(context.localized.addToCollection),
@@ -376,7 +390,7 @@ extension ItemBaseModelExtensions on ItemBaseModel {
             action: () async {
               await addItemToPlaylist(context, [this]);
               if (context.mounted) {
-                context.refreshData();
+                context.refreshAfterMark(this);
               }
             },
             label: Text(context.localized.addToPlaylist),
@@ -387,12 +401,10 @@ extension ItemBaseModelExtensions on ItemBaseModel {
             kind: ItemActions.markPlayed,
             icon: const Icon(IconsaxPlusLinear.eye),
             action: () async {
-              try {
+              await _marking(context, playedChanged: true, () async {
                 final userData = await ref.read(userProvider.notifier).markAsPlayed(true, id);
                 onUserDataChanged?.call(userData?.bodyOrThrow);
-              } finally {
-                context.refreshData();
-              }
+              });
             },
             label: Text(context.localized.markAsWatched),
           ),
@@ -402,12 +414,10 @@ extension ItemBaseModelExtensions on ItemBaseModel {
             icon: const Icon(IconsaxPlusLinear.eye_slash),
             label: Text(context.localized.markAsUnwatched),
             action: () async {
-              try {
+              await _marking(context, playedChanged: true, () async {
                 final userData = await ref.read(userProvider.notifier).markAsPlayed(false, id);
                 onUserDataChanged?.call(userData?.bodyOrThrow);
-              } finally {
-                context.refreshData();
-              }
+              });
             },
           ),
       ],
@@ -416,12 +426,10 @@ extension ItemBaseModelExtensions on ItemBaseModel {
           kind: ItemActions.setFavorite,
           icon: Icon(userData.isFavourite ? IconsaxPlusLinear.heart_remove : IconsaxPlusLinear.heart_add),
           action: () async {
-            try {
+            await _marking(context, () async {
               final newData = await setAsFavoriteWithPrompt(context, ref, this, !userData.isFavourite);
               if (newData != null) onUserDataChanged?.call(newData);
-            } finally {
-              context.refreshData();
-            }
+            });
           },
           label: Text(userData.isFavourite ? context.localized.removeAsFavorite : context.localized.addAsFavorite),
         ),

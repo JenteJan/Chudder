@@ -70,7 +70,7 @@ Future<void> showItemActionsSheet(
 
   // Only a button pressed in the sheet itself leaves the page behind stale;
   // the list's own entries reload it when they are done.
-  var changed = false;
+  final changed = <ItemActions>{};
   await showBottomSheetPill(
     context: context,
     item: item,
@@ -85,7 +85,7 @@ Future<void> showItemActionsSheet(
               item: item,
               onFavorite: onFavorite,
               onUserDataChanged: onUserDataChanged,
-              onChanged: () => changed = true,
+              onChanged: changed.add,
               showFavourite: showFavourite,
               showWatched: showWatched,
               showCollection: showCollection,
@@ -96,7 +96,9 @@ Future<void> showItemActionsSheet(
       ],
     ),
   );
-  if (changed && context.mounted) context.refreshData();
+  if (changed.isNotEmpty && context.mounted) {
+    context.refreshAfterMark(item, playedChanged: changed.contains(ItemActions.markPlayed));
+  }
 }
 
 /// The list with the entries the buttons replace taken out: no divider first
@@ -120,7 +122,10 @@ class ItemQuickToggles extends ConsumerStatefulWidget {
   final ItemBaseModel item;
   final FutureOr<void> Function()? onFavorite;
   final void Function(UserData? newData)? onUserDataChanged;
-  final VoidCallback? onChanged;
+
+  /// Told which state was flipped: watched, either way, as
+  /// [ItemActions.markPlayed].
+  final void Function(ItemActions state)? onChanged;
   final bool showFavourite;
   final bool showWatched;
   final bool showCollection;
@@ -147,11 +152,11 @@ class _ItemQuickTogglesState extends ConsumerState<ItemQuickToggles> {
   late bool _watched = widget.item.userData.played;
   String? _busy;
 
-  Future<void> _run(String key, FutureOr<bool> Function() action) async {
+  Future<void> _run(String key, ItemActions state, FutureOr<bool> Function() action) async {
     if (_busy != null) return;
     setState(() => _busy = key);
     try {
-      if (await action()) widget.onChanged?.call();
+      if (await action()) widget.onChanged?.call(state);
     } finally {
       if (mounted) setState(() => _busy = null);
     }
@@ -178,7 +183,7 @@ class _ItemQuickTogglesState extends ConsumerState<ItemQuickToggles> {
               selected: _favourite,
               color: kFavouriteRed,
               busy: _busy == 'favourite',
-              onTap: () => _run('favourite', () async {
+              onTap: () => _run('favourite', ItemActions.setFavorite, () async {
                 if (widget.onFavorite != null) {
                   await widget.onFavorite!();
                 } else {
@@ -201,7 +206,7 @@ class _ItemQuickTogglesState extends ConsumerState<ItemQuickToggles> {
               selected: _watched,
               color: colors.primary,
               busy: _busy == 'watched',
-              onTap: () => _run('watched', () async {
+              onTap: () => _run('watched', ItemActions.markPlayed, () async {
                 final response = await ref.read(userProvider.notifier).markAsPlayed(!_watched, item.id);
                 // Nothing changed: the item is not downloaded and the server
                 // could not be reached, which the user has just been told.
@@ -220,7 +225,7 @@ class _ItemQuickTogglesState extends ConsumerState<ItemQuickToggles> {
               selected: membership.inCollection == true,
               color: colors.tertiary,
               busy: _busy == 'collection',
-              onTap: () => _run('collection', () async {
+              onTap: () => _run('collection', ItemActions.addCollection, () async {
                 await addItemToCollection(context, [item]);
                 afterMembershipChange();
                 return true;
@@ -235,7 +240,7 @@ class _ItemQuickTogglesState extends ConsumerState<ItemQuickToggles> {
               selected: membership.inPlaylist == true,
               color: colors.secondary,
               busy: _busy == 'playlist',
-              onTap: () => _run('playlist', () async {
+              onTap: () => _run('playlist', ItemActions.addPlaylist, () async {
                 await addItemToPlaylist(context, [item]);
                 afterMembershipChange();
                 return true;
