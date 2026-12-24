@@ -384,10 +384,10 @@ class CastMediaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPl
     if (status.state == CastMediaState.playing) _still.moves();
     if (status.state == CastMediaState.paused) _still.pauses();
     final length = knownDuration?.call();
-    _takePlace(status.state, position, length);
-    if (_catchesUp(status.state)) return;
-    _noteTheirs(status.state);
-    switch (status.state) {
+    final state = _takePlace(status.state, position, length);
+    if (_catchesUp(state)) return;
+    _noteTheirs(state);
+    switch (state) {
       case CastMediaState.failed:
         _failed('error ${status.error ?? 'unknown'}');
       case CastMediaState.finished:
@@ -396,6 +396,11 @@ class CastMediaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPl
         final left = length == null ? Duration.zero : length - (_seekTarget ?? lastState.position);
         if (left > endedEarly) return _failed('it ended ${left.inSeconds}s before the end');
         _finish();
+      case CastMediaState.gone:
+        // Fed by this app it broke off with the link; from the server itself it
+        // was stopped, or it would have gone on.
+        if (_direct == null) return _failed('it has nothing on any more');
+        _signalEnded('the device has nothing on any more');
       case CastMediaState.stopped:
         // Ours are off the books before the receiver confirms them, so this
         // is the television's remote or another phone.
@@ -437,19 +442,29 @@ class CastMediaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPl
   /// The film went on without this phone while that slept, when the device gets
   /// it from the server itself. What it says then of having stopped, of
   /// whatever cause, is about a place further on than the last one heard of.
-  void _takePlace(CastMediaState state, Duration? position, Duration? length) {
-    if (!_began || _seekTarget != null) return;
-    if (state != CastMediaState.finished && state != CastMediaState.stopped && state != CastMediaState.failed) return;
+  /// Returns what it comes down to: nothing on any more, and time enough for
+  /// the rest of the film, is a film that is over.
+  CastMediaState _takePlace(CastMediaState state, Duration? position, Duration? length) {
+    const over = {CastMediaState.finished, CastMediaState.stopped, CastMediaState.failed, CastMediaState.gone};
+    if (!_began || _seekTarget != null || !over.contains(state)) return state;
     final unheard = _still.unheard;
-    if (unheard == Duration.zero || !_wantsPlay) return;
+    if (unheard == Duration.zero) return state;
     final last = lastState.position;
     final furthest = last + unheard + const Duration(seconds: 10);
-    if (position != null && position > last && position <= furthest) {
+    // The file itself has no other end than that of the film.
+    final wholeFile = state == CastMediaState.finished && _direct != null && !(_ladder.current?.transcoding ?? true);
+    if (wholeFile && length != null) {
+      _update(position: length);
+    } else if (position != null && position > last && position <= furthest) {
       _update(position: position);
-    } else if (state == CastMediaState.finished && length != null && furthest >= length) {
+    } else if ((state == CastMediaState.finished || (state == CastMediaState.gone && _wantsPlay)) &&
+        length != null &&
+        furthest >= length) {
       // Without a place, there was time enough for the rest of it.
       _update(position: length);
+      return CastMediaState.finished;
     }
+    return state;
   }
 
   /// A receiver can get stuck: it opens every stream, says it is loading and

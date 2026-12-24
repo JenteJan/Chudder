@@ -16,7 +16,18 @@ const castMediaNamespace = 'urn:x-cast:com.google.cast.media';
 /// Google's Default Media Receiver, which plays a file on every Chromecast.
 const googleReceiverAppId = 'CC1AD845';
 
-enum CastMediaState { loading, buffering, playing, paused, finished, failed, stopped }
+enum CastMediaState {
+  loading,
+  buffering,
+  playing,
+  paused,
+  finished,
+  failed,
+  stopped,
+
+  /// There is nothing on it any more, and how that came to be was not heard.
+  gone,
+}
 
 /// What the receiver says of the media it was handed last.
 @immutable
@@ -211,6 +222,11 @@ class MessageCastMediaLink implements CastMediaLink {
       case 'MEDIA_STATUS':
         final list = message['status'];
         if (list is! List) return;
+        if (list.isEmpty && _mediaSession != null) {
+          _mediaSession = null;
+          _loadRequest = null;
+          return _add(const CastMediaStatus(CastMediaState.gone));
+        }
         for (final status in list.whereType<Map<String, dynamic>>()) {
           _onStatus(status);
         }

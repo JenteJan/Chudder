@@ -1161,6 +1161,7 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements ServerItemPl
     if (!emptyReply && !noMedia) {
       markAcknowledged('receiver message');
       _lastMessageAt = time.clock.now();
+      _suspendedAt = null;
     }
     if (report == null) return;
     if (report.type == 'playbackstart') {
@@ -1578,8 +1579,8 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements ServerItemPl
       _stateController.add(lastState);
       _syncPositionTicker(false);
       // It came to the end meanwhile, and that is why it has nothing on.
-      final suspended = _suspendedAt;
-      final unheard = suspended == null ? Duration.zero : time.clock.now().difference(suspended);
+      final since = _wantsPlay ? _suspendedAt ?? last : null;
+      final unheard = since == null ? Duration.zero : time.clock.now().difference(since);
       if (_reachedEnd(unheard: unheard)) return _signalCompleted();
       signalSessionEnded('the receiver did not answer after the link came back');
     });

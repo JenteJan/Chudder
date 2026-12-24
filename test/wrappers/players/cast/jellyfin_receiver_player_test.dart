@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 
+import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:chudder/models/items/media_streams_model.dart';
@@ -122,6 +123,45 @@ void main() {
 
   // Cancels the PlayNow retry timers of tests that loaded something.
   tearDown(() => player.leave());
+
+  test('over while the link was down, it is over at the end of the film', () async {
+    player.resumeAnswerWait = const Duration(milliseconds: 30);
+    await player.init(VideoPlayerSettingsModel());
+    await player.loadVideo('', true);
+    transport.receive(_report('playbackprogress', position: 3580));
+    await _settle();
+    transport.link(CastLinkEvent.suspended);
+    await _settle();
+    transport.link(CastLinkEvent.resumed);
+    await Future<void>.delayed(const Duration(milliseconds: 80));
+    expect(player.lastState.completed, isTrue);
+    expect(player.lastState.position, const Duration(hours: 1));
+    expect(sessionEnds, 0);
+  });
+
+  test('a short loss of the link long ago does not make a stop in mid-film the end', () {
+    fakeAsync((async) {
+      player.init(VideoPlayerSettingsModel());
+      player.loadVideo('', true);
+      async.elapse(const Duration(seconds: 6));
+      transport.receive(_report('playbackprogress', position: 60));
+      async.elapse(const Duration(seconds: 1));
+      transport.link(CastLinkEvent.suspended);
+      async.elapse(const Duration(seconds: 2));
+      transport.link(CastLinkEvent.resumed);
+      async.elapse(const Duration(seconds: 1));
+      transport.receive(_report('playbackprogress', position: 63));
+      async.elapse(const Duration(minutes: 50));
+      // Paused there for as long as the film lasts, and told so.
+      transport.receive(_report('playstatechange', position: 1500, paused: true));
+      async.elapse(const Duration(hours: 2));
+      // The app is opened again and the receiver, stopped meanwhile, is silent.
+      player.onConnectionResumed();
+      async.elapse(const Duration(seconds: 20));
+      expect(player.lastState.completed, isFalse);
+      expect(sessionEnds, 1);
+    });
+  });
 
   group('the device cannot play the stream', () {
     String media(String state, {int session = 1, String? reason}) => jsonEncode({

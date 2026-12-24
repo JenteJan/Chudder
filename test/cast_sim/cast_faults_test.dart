@@ -87,6 +87,58 @@ void main() {
         e.pass(seconds(20));
         expect(e.film == 1 || e.shown > 7100, isTrue);
       });
+      story('paused, then resumed with its remote while the phone sleeps, it ends there and is over', (e) {
+        e.pass(minute * 100);
+        e.pressPause();
+        e.pass(seconds(5));
+        e.phone.frozen = true;
+        e.mayEnd(minute * 30);
+        e.pass(minute * 2);
+        e.device.linkDown = true;
+        e.remote(e.device.remotePlay, 'play');
+        e.pass(minute * 20);
+        e.device.linkDown = false;
+        e.phone.zone.parent!.run(e.phone.thaw);
+        e.playing = true;
+        e.disturb(loads: 1);
+        e.pass(seconds(20));
+        expect(e.ends, 0);
+        expect(e.film, 1);
+      });
+      story('over while the link was down, it is over once that is back', (e) {
+        e.pass(minute * 115);
+        e.mayEnd(minute * 30);
+        e.device
+          ..linkDown = true
+          ..link(CastLinkEvent.suspended);
+        e.pass(minute * 7);
+        e.device
+          ..linkDown = false
+          ..link(CastLinkEvent.resumed);
+        // What it was, was told while nobody listened.
+        (e.device as SimChromecast).forgetsMedia();
+        e.disturb(loads: 1);
+        e.pass(seconds(30));
+        expect(e.ends, 0);
+        expect(e.film, 1);
+      });
+      story('stopped while the link was down, nothing goes on by itself', (e) {
+        e.pass(minute * 20);
+        e.mayEnd(minute * 30);
+        e.device
+          ..linkDown = true
+          ..link(CastLinkEvent.suspended);
+        e.pass(minute);
+        e.device.remoteStop();
+        e.pass(minute);
+        e.device
+          ..linkDown = false
+          ..link(CastLinkEvent.resumed);
+        (e.device as SimChromecast).forgetsMedia();
+        e.pass(minute);
+        expect(e.ends, 1);
+        expect(e.loads, 1);
+      });
       story('stopped with its remote while the phone sleeps, it goes on in the app from there', (e) {
         e.pass(minute * 20);
         e.mayEnd(minute * 30);
@@ -145,6 +197,43 @@ void main() {
         });
       }
     }
+  });
+
+  for (final kind in [chromecast, receiver]) {
+    for (final asleep in [true, false]) {
+      _story(kind, 'taken by someone else during a pause${asleep ? ', the phone asleep' : ''}, it is left alone', (e) {
+        e.pass(minute * 20);
+        e.pressPause();
+        e.pass(seconds(5));
+        e.phone.frozen = asleep;
+        e.pass(minute * 10);
+        e.mayEnd(minute * 30);
+        e.device.linkDown = !asleep;
+        e.device.takeOver();
+        e.pass(minute * 10);
+        e.device.linkDown = false;
+        e.phone.zone.parent!.run(e.phone.thaw);
+        e.pressPlay();
+        e.pass(minute);
+        final trampled = switch (e.device) {
+          final SimChromecast chromecast => chromecast.trampled,
+          final SimReceiver receiver => receiver.trampled,
+          _ => 0,
+        };
+        expect(trampled, 0);
+        expect(e.ends, 1);
+      });
+    }
+  }
+
+  _story(dlna, 'one that does not pause plays on, and the app knows it', (e) {
+    e.pass(minute * 20);
+    e.dlna.refusesPause = true;
+    e.pressPause();
+    e.pass(seconds(20));
+    e.playing = true;
+    e.settle();
+    expect(e.dlna.pausesAsked, lessThan(5));
   });
 
   group('both that this app feeds:', () {

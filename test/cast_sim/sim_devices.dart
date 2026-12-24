@@ -77,9 +77,15 @@ class SimChromecast extends SimDevice implements CastMessageTransport, RestartsR
   Map<String, Object?>? _media;
   int? _pendingLoad;
   bool _theirs = false;
+  int _idleAsks = 0;
+
+  /// Something of ours was started or loaded over what someone else put on.
+  int trampled = 0;
 
   /// The receiver closed after some minutes with nothing on.
   bool idledOut = false;
+
+  void forgetsMedia() => _idleAsks = 1;
 
   /// How often its receiver was started anew.
   int restarts = 0;
@@ -90,6 +96,11 @@ class SimChromecast extends SimDevice implements CastMessageTransport, RestartsR
 
   @override
   Future<bool> restartReceiver() async {
+    // As the real transports do (cast_receiver_restart_test).
+    if (_theirs) {
+      link(CastLinkEvent.ended);
+      return false;
+    }
     restarts++;
     _restarting = true;
     tv
@@ -130,6 +141,11 @@ class SimChromecast extends SimDevice implements CastMessageTransport, RestartsR
   @override
   void tell({int request = 0}) {
     if (_session == 0) return;
+    // What is over it tells of once or twice, and then has no media at all.
+    if (tv.state != TvState.idle) _idleAsks = 0;
+    if (tv.state == TvState.idle && !_theirs && request != 0 && ++_idleAsks > 1) {
+      return _say({'type': 'MEDIA_STATUS', 'requestId': request, 'status': <Object>[]});
+    }
     final state = switch (tv.state) {
       TvState.idle => 'IDLE',
       TvState.loading || TvState.buffering => 'BUFFERING',
@@ -211,7 +227,10 @@ class SimChromecast extends SimDevice implements CastMessageTransport, RestartsR
   }
 
   void _take(Map<String, Object?> message) {
-    if (_theirs) return;
+    if (_theirs) {
+      if (message['type'] == 'LOAD') trampled++;
+      return;
+    }
     final request = message['requestId']! as int;
     final type = message['type'];
     final clock = (message['currentTime'] as num?)?.toDouble() ?? 0;
@@ -284,6 +303,10 @@ class SimDlnaTv extends SimDevice {
 
   @override
   void tell() {}
+
+  /// Says no to every Pause, as some do for a conversion.
+  bool refusesPause = false;
+  int pausesAsked = 0;
 
   bool _stoppedByEnd = false;
   @override
@@ -369,7 +392,8 @@ class SimDlnaTv extends SimDevice {
           tv.play();
         }
       case 'Pause':
-        if (tv.state != TvState.playing) return _error(701);
+        pausesAsked++;
+        if (tv.state != TvState.playing || refusesPause) return _error(701);
         tv.pause();
         _pausedAt = now();
       case 'Seek':

@@ -97,6 +97,10 @@ class SimReceiver extends SimDevice implements CastMessageTransport, AsksMediaSt
   /// there is only sound, and nothing new begins.
   int _stood = 0;
   int restarts = 0;
+  bool _theirs = false;
+
+  /// Something of ours was started over what someone else put on.
+  int trampled = 0;
   bool _restarting = false;
 
   /// Just started, it does not listen yet.
@@ -107,6 +111,11 @@ class SimReceiver extends SimDevice implements CastMessageTransport, AsksMediaSt
 
   @override
   Future<bool> restartReceiver() async {
+    // As the real transports do (cast_receiver_restart_test).
+    if (_theirs) {
+      link(CastLinkEvent.ended);
+      return false;
+    }
     restarts++;
     _restarting = true;
     _idle();
@@ -250,6 +259,7 @@ class SimReceiver extends SimDevice implements CastMessageTransport, AsksMediaSt
   @override
   void takeOver() {
     _stop();
+    _theirs = true;
     _phone.zone.parent!.run(() => Timer(const Duration(seconds: 1), () => link(CastLinkEvent.ended)));
   }
 
@@ -272,7 +282,8 @@ class SimReceiver extends SimDevice implements CastMessageTransport, AsksMediaSt
   }
 
   void _take(Map<String, Object?> message) {
-    if (_deaf || _restarting) return;
+    if (_theirs && message['command'] == 'PlayNow') trampled++;
+    if (_deaf || _restarting || _theirs) return;
     final options = message['options']! as Map<String, Object?>;
     switch (message['command']) {
       case 'Identify':
