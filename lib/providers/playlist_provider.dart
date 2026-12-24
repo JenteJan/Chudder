@@ -100,39 +100,64 @@ class PlaylistNotifier extends StateNotifier<_PlaylistProviderModel> {
     );
   }
 
-  /// After a change to a playlist: what the cache knew is out of date, here
-  /// and on the item's page behind the dialog.
+  /// What the cache knew is out of date, here and on the item's page behind
+  /// the dialog.
   void _forgetMembership() {
     ref.read(membershipCacheProvider).invalidate();
+    _refreshItemPages();
+  }
+
+  void _refreshItemPages() {
     for (final item in state.items) {
       ref.invalidate(itemMembershipProvider(item.id));
     }
   }
 
   Future<Response> addToPlaylist({required PlaylistModel playlist}) async {
+    final cache = ref.read(membershipCacheProvider);
     final response =
         await api.playlistsPlaylistIdItemsPost(playlistId: playlist.id, ids: state.items.map((e) => e.id).toList());
-    if (response.isSuccessful) {
-      _forgetMembership();
-      await _init();
-    }
+    if (response.isSuccessful) await _readAgain(playlist, cache);
     return response;
   }
 
+  /// After a change to [playlist]: its tick from what it holds now, and the
+  /// others left as they are. The cache is told even when the dialog has been
+  /// closed since.
+  Future<void> _readAgain(PlaylistModel playlist, MembershipCache cache) async {
+    final held = await cache.playlistChanged(playlist.id);
+    if (!mounted) return;
+    _refreshItemPages();
+    final itemId = state.items.firstOrNull?.id;
+    if (itemId == null) return;
+    state = state.copyWith(
+      collections: {
+        for (final entry in state.collections.entries)
+          entry.key: entry.key.id == playlist.id ? held?.contains(itemId) : entry.value,
+      },
+    );
+  }
+
   Future<Response> removeFromPlaylist({required PlaylistModel playlist}) async {
+    final cache = ref.read(membershipCacheProvider);
     final response = await api.playlistsPlaylistIdItemsDelete(
         playlistId: playlist.id, entryIds: state.items.map((e) => e.id).toList());
-    if (response.isSuccessful) {
-      _forgetMembership();
-      await _init();
-    }
+    if (response.isSuccessful) await _readAgain(playlist, cache);
     return response;
   }
 
   Future<Response> addToNewPlaylist({required String name}) async {
+    final cache = ref.read(membershipCacheProvider);
     final result = await api.playlistsPost(name: name, ids: state.items.map((e) => e.id).toList(), body: null);
     if (result.isSuccessful) {
-      _forgetMembership();
+      final id = switch (result.body) {
+        PlaylistCreationResult(:final id?) => id,
+        _ => null,
+      };
+      // Without its id, all there is to do is to look at everything again.
+      id == null ? cache.invalidate() : await cache.playlistChanged(id);
+      if (!mounted) return result;
+      _refreshItemPages();
       await _init();
     }
     return result;

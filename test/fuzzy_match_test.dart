@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:chudder/util/fuzzy_match.dart';
@@ -35,5 +37,40 @@ void main() {
   test('scoring is stable whichever way round the strings are', () {
     expect(fuzzyScore("Se7en", ""), 0);
     expect(fuzzyScore("", "anything"), 0);
+  });
+
+  test('giving up early on a name that is nothing like it changes no score', () {
+    int distance(String a, String b) {
+      final d = [for (var i = 0; i <= a.length; i++) List<int>.filled(b.length + 1, i)];
+      for (var j = 0; j <= b.length; j++) {
+        d[0][j] = j;
+      }
+      for (var i = 1; i <= a.length; i++) {
+        for (var j = 1; j <= b.length; j++) {
+          d[i][j] = [
+            d[i - 1][j] + 1,
+            d[i][j - 1] + 1,
+            d[i - 1][j - 1] + (a[i - 1] == b[j - 1] ? 0 : 1),
+            if (i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1]) d[i - 2][j - 2] + 1,
+          ].reduce(math.min);
+        }
+      }
+      return d[a.length][b.length];
+    }
+
+    final random = math.Random(7);
+    String word() => String.fromCharCodes([for (var i = 5 + random.nextInt(8); i > 0; i--) 97 + random.nextInt(2)]);
+    var close = 0;
+    for (var i = 0; i < 4000; i++) {
+      final name = word(), query = word();
+      final longest = math.max(name.length, query.length);
+      // Lengths this far apart were never looked at any further.
+      final tooFar = (name.length - query.length).abs() / longest > 1 - 0.8;
+      final closeness = tooFar ? 0.0 : 1 - distance(name, query) / longest;
+      final expected = name.contains(query) ? 1.0 : (closeness >= 0.8 ? closeness : 0.0);
+      if (expected > 0 && expected < 1) close++;
+      expect(fuzzyScore(name, query), closeTo(expected, 1e-9), reason: '$name / $query');
+    }
+    expect(close, greaterThan(50), reason: 'names that are just close enough are among them');
   });
 }

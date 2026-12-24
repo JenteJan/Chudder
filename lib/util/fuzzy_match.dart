@@ -11,10 +11,23 @@ import 'dart:math' as math;
 /// matters more than the ranking: a search list puts what you have above what
 /// you do not, so a weak local guess would sit above an exact match from
 /// somewhere else. Better to admit the library has nothing.
-double fuzzyScore(String name, String query) {
-  final target = name.trim().toLowerCase();
-  final term = query.trim().toLowerCase();
-  if (target.isEmpty || term.length < 3) return 0;
+double fuzzyScore(String name, String query) => FuzzyQuery(query).score(name);
+
+/// [fuzzyScore] for one query against many names: what was typed is made
+/// ready once, not again for every title in the library.
+class FuzzyQuery {
+  FuzzyQuery(String query) : _term = query.trim().toLowerCase();
+
+  final String _term;
+
+  /// Whether there is enough typed to be a misspelling of anything.
+  bool get isTooShort => _term.length < 3;
+
+  double score(String name) => isTooShort ? 0 : _score(name.trim().toLowerCase(), _term);
+}
+
+double _score(String target, String term) {
+  if (target.isEmpty) return 0;
 
   // A substring match is the server's job, not this one, but scoring it highest
   // keeps callers from having to special-case it.
@@ -47,12 +60,18 @@ double _closeness(String target, String term) {
   // Nothing within the threshold can need more edits than this, and the check
   // is far cheaper than the matrix.
   if ((target.length - term.length).abs() / longest > 1 - _threshold) return 0;
-  return 1 - _editDistance(target, term) / longest;
+  // Rounded up, so that giving up past it never costs a name that is just
+  // close enough.
+  final distance = _editDistance(target, term, (longest * (1 - _threshold)).ceil());
+  return distance == null ? 0 : 1 - distance / longest;
 }
 
 /// Damerau-Levenshtein, restricted to adjacent transpositions — "teh" for
 /// "the" is one mistake, not two.
-int _editDistance(String a, String b) {
+///
+/// Null once it is sure to be more than [limit]: most names are nothing like
+/// what was typed, and a few letters are enough to tell.
+int? _editDistance(String a, String b, int limit) {
   if (a == b) return 0;
   if (a.isEmpty) return b.length;
   if (b.isEmpty) return a.length;
@@ -61,8 +80,10 @@ int _editDistance(String a, String b) {
   var previous = List<int>.generate(b.length + 1, (index) => index);
   var current = List<int>.filled(b.length + 1, 0);
 
+  var closestBefore = 0;
   for (var i = 1; i <= a.length; i++) {
     current[0] = i;
+    var closest = i;
     for (var j = 1; j <= b.length; j++) {
       final substitution = a.codeUnitAt(i - 1) == b.codeUnitAt(j - 1) ? 0 : 1;
       var best = math.min(
@@ -73,7 +94,11 @@ int _editDistance(String a, String b) {
         best = math.min(best, twoBack[j - 2] + 1);
       }
       current[j] = best;
+      if (best < closest) closest = best;
     }
+    // Every row is made from the two before it and never goes below them.
+    if (closest > limit && closestBefore > limit) return null;
+    closestBefore = closest;
     final rotated = twoBack;
     twoBack = previous;
     previous = current;

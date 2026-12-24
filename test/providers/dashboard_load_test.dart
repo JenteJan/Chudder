@@ -1034,4 +1034,51 @@ void main() {
     await Future<void>.delayed(const Duration(milliseconds: 400));
     expect(api.count('nextup'), 2);
   });
+
+  group('browse rows that failed', () {
+    final failed = Response<BaseItemDtoQueryResult>(http.Response('', 500), null);
+
+    /// A first load whose genres the server failed at.
+    Future<void> load() async {
+      container.listen(jellyApiProvider, (_, _) {});
+      final done = refresh();
+      await settle();
+      api.answer('views', _libraries([('films', CollectionType.movies)]));
+      api.answer('me', _FakeService.ok(const UserDto(id: 'user')));
+      await settle();
+      api.answerAll('latest', _FakeService.ok(<BaseItemDto>[]));
+      for (final name in ['resume-Video', 'resume-Audio', 'resume-Book', 'nextup']) {
+        api.answer(name, _emptyItems);
+      }
+      await done;
+      api.answer('genres', failed);
+      api.answer('recommendations', _FakeService.ok(<RecommendationDto>[]));
+      await settle();
+      await settle();
+    }
+
+    test('are asked for again by the next refresh, and the ones that came are not', () async {
+      await load();
+      final again = container.read(dashboardProvider.notifier).fetchBrowseRows();
+      await settle();
+      expect(api.count('genres'), 2);
+      expect(api.count('recommendations'), 1);
+      api.answer('genres', _emptyItems);
+      await again;
+
+      await container.read(dashboardProvider.notifier).fetchBrowseRows();
+      expect(api.count('genres'), 2);
+    });
+
+    test('are left alone once they have failed a few times over', () async {
+      await load();
+      for (var i = 0; i < 6; i++) {
+        final again = container.read(dashboardProvider.notifier).fetchBrowseRows();
+        await settle();
+        api.answerAll('genres', failed);
+        await again;
+      }
+      expect(api.count('genres'), 4);
+    });
+  });
 }

@@ -6,6 +6,7 @@ import 'package:chudder/jellyfin/jellyfin_open_api.swagger.dart';
 import 'package:chudder/models/boxset_model.dart';
 import 'package:chudder/models/item_base_model.dart';
 import 'package:chudder/providers/api_provider.dart';
+import 'package:chudder/providers/item_membership_provider.dart';
 import 'package:chudder/providers/service_provider.dart';
 import 'package:chudder/util/list_extensions.dart';
 import 'package:chudder/util/map_bool_helper.dart';
@@ -106,17 +107,23 @@ class BoxSetNotifier extends StateNotifier<_CollectionSetModel> {
 
   Future<Response> toggleCollection(
       {required BoxSetModel boxSet, required bool value, required ItemBaseModel item}) async {
+    final cache = ref.read(membershipCacheProvider);
     final Response response = value
         ? await api.collectionsCollectionIdItemsPost(collectionId: boxSet.id, ids: [item.id])
         : await api.collectionsCollectionIdItemsDelete(collectionId: boxSet.id, ids: [item.id]);
 
     if (response.isSuccessful) {
+      // Not waited for: the tick is known, and whatever asks the cache next
+      // waits for this itself.
+      cache.collectionChanged(boxSet.id).ignore();
+      if (!mounted) return response;
       state = state.copyWith(collections: state.collections.setKey(boxSet, response.isSuccessful ? value : !value));
     }
     return response;
   }
 
   Future<Response> addToCollection({required BoxSetModel boxSet, required bool add}) async {
+    final cache = ref.read(membershipCacheProvider);
     final response = add
         ? await api.collectionsCollectionIdItemsPost(
             collectionId: boxSet.id, ids: state.items.map((e) => e.id).toList())
@@ -124,14 +131,23 @@ class BoxSetNotifier extends StateNotifier<_CollectionSetModel> {
             collectionId: boxSet.id, ids: state.items.map((e) => e.id).toList());
 
     if (response.isSuccessful) {
+      cache.collectionChanged(boxSet.id).ignore();
+      if (!mounted) return response;
       state = state.copyWith(collections: state.collections.setKey(boxSet, response.isSuccessful ? add : !add));
     }
     return response;
   }
 
   Future<void> addToNewCollection({required String name}) async {
+    final cache = ref.read(membershipCacheProvider);
     final result = await api.collectionsPost(name: name, ids: state.items.map((e) => e.id).toList());
     if (result.isSuccessful) {
+      final id = switch (result.body) {
+        CollectionCreationResult(:final id?) => id,
+        _ => null,
+      };
+      id == null ? cache.invalidate() : cache.collectionChanged(id, name: name).ignore();
+      if (!mounted) return;
       await _init();
     }
   }

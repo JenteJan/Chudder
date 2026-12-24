@@ -57,8 +57,9 @@ class MembershipCache {
 
   bool get _stale => _fetched == null || _now().difference(_fetched!) > maxAge;
 
-  /// Forgets everything, so the next page asks again. Called after an item
-  /// has been added to or taken out of anything.
+  /// Forgets everything, so the next page asks again. For a change whose
+  /// collection or playlist is not known; see [playlistChanged] for one that
+  /// is.
   void invalidate() {
     _collections = null;
     _playlists = null;
@@ -70,6 +71,45 @@ class MembershipCache {
   /// Bumped by [invalidate], so a lookup that was already out when something
   /// changed does not write back what it saw before.
   int _generation = 0;
+
+  /// Reads playlist [id] again after something was added to it or taken out:
+  /// the one list that changed, where every collection and playlist used to
+  /// be read again for each tick. Read rather than worked out from what was
+  /// added, as the server puts an album or a show in as its parts.
+  ///
+  /// Returns what it holds now, or null when that could not be read.
+  Future<Set<String>?> playlistChanged(String id) => _changed(() async {
+        final members = await _playlistMembers(id);
+        if (_playlists case final known?) _playlists = {...known, id: members};
+        return members;
+      });
+
+  /// As [playlistChanged], for a collection; [name] is a new one's. Nothing
+  /// is read when the collections were never looked up: the first page that
+  /// asks reads them all as they are by then.
+  Future<Set<String>?> collectionChanged(String id, {String? name}) => _changed(() async {
+        if (_collections == null) return null;
+        final members = await _collectionMembers(id);
+        if (_collections case final known?) _collections = {...known, id: members};
+        if (name != null) _collectionNames = {..._collectionNames, id: name};
+        return members;
+      });
+
+  /// Changes still being read, which an answer waits for.
+  final Set<Future<void>> _changing = {};
+
+  Future<Set<String>?> _changed(Future<Set<String>?> Function() read) async {
+    // A lookup that is out may have read the group before it changed, and
+    // would put that back over what is read here.
+    final lookup = _inFlight;
+    final change = lookup == null ? read() : lookup.then((_) => read());
+    _changing.add(change);
+    try {
+      return await change;
+    } finally {
+      _changing.remove(change);
+    }
+  }
 
   /// [lookup] for each of [items], no more than [_parallel] at once.
   static Future<List<T>> _limited<S, T>(List<S> items, Future<T> Function(S item) lookup) async {
@@ -89,6 +129,7 @@ class MembershipCache {
   /// Brings the lookup up to date: waited on when nothing is known yet,
   /// behind the answer already known otherwise.
   Future<void> _fresh() async {
+    if (_changing.isNotEmpty) await Future.wait(_changing.toList());
     if (!_stale) return;
     var load = _inFlight;
     if (load == null) {
@@ -183,39 +224,43 @@ class MembershipCache {
     final boxSets = response.body?.items ?? const <BaseItemDto>[];
     if (boxSets.length > maxLookups) return null;
     _collectionNames = {for (final boxSet in boxSets) boxSet.id ?? '': boxSet.name ?? ''};
-    final entries = await _limited(boxSets, (boxSet) async {
-      final children = await _members(
+    final entries = await _limited(
+      boxSets,
+      (boxSet) async => MapEntry(boxSet.id ?? '', await _collectionMembers(boxSet.id)),
+    );
+    return Map.fromEntries(entries);
+  }
+
+  Future<Set<String>?> _collectionMembers(String? id) => _members(
         () => _api.usersUserIdItemsGet(
-          parentId: boxSet.id,
+          parentId: id,
           enableImages: false,
           enableUserData: false,
           fields: const [],
         ),
         (body) => body.items?.map((e) => e.id),
       );
-      return MapEntry(boxSet.id ?? '', children);
-    });
-    return Map.fromEntries(entries);
-  }
 
   Future<Map<String, Set<String>?>?> _loadPlaylists() async {
     final response = await _api.usersUserIdItemsGet(recursive: true, includeItemTypes: [BaseItemKind.playlist]);
     final playlists = response.body?.items ?? const <BaseItemDto>[];
     if (playlists.length > maxLookups) return null;
-    final entries = await _limited(playlists, (playlist) async {
-      final children = await _members(
+    final entries = await _limited(
+      playlists,
+      (playlist) async => MapEntry(playlist.id ?? '', await _playlistMembers(playlist.id)),
+    );
+    return Map.fromEntries(entries);
+  }
+
+  Future<Set<String>?> _playlistMembers(String? id) => _members(
         () => _api.playlistsPlaylistIdItemsGet(
-          playlistId: playlist.id,
+          playlistId: id,
           enableImages: false,
           enableUserData: false,
           fields: [],
         ),
         (body) => body.items.map((e) => e.id),
       );
-      return MapEntry(playlist.id ?? '', children);
-    });
-    return Map.fromEntries(entries);
-  }
 }
 
 final membershipCacheProvider = Provider<MembershipCache>((ref) => MembershipCache(ref));

@@ -3,6 +3,7 @@
 // on the library already shown still asks for everything again.
 
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:chopper/chopper.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -29,6 +30,21 @@ class _FakeJellyService implements JellyService {
   /// Favourites per library, held open until completed where given.
   final favourites = <String, Completer<List<ItemBaseModel>>>{};
 
+  /// The genres of every library, and how many of them were asked for, and
+  /// how many at the same time.
+  List<String> genres = const [];
+  int genresAsked = 0;
+  int genresOut = 0;
+  int mostGenresOut = 0;
+
+  Future<Response<ServerQueryResult>> _genreItems(String genre) async {
+    genresAsked++;
+    mostGenresOut = math.max(mostGenresOut, ++genresOut);
+    await Future<void>.delayed(Duration.zero);
+    genresOut--;
+    return _ok(ServerQueryResult(items: [_item('In $genre')]));
+  }
+
   /// Resume per library, held open until completed where given.
   final resume = <String, Completer<void>>{};
 
@@ -53,11 +69,15 @@ class _FakeJellyService implements JellyService {
         return Future.value(_ok(empty));
       case 'showsNextUpGet':
       case 'usersUserIdItemsGet':
-      case 'genresGet':
         return Future.value(_ok(empty));
+      case 'genresGet':
+        return Future.value(
+          _ok(BaseItemDtoQueryResult(items: [for (final genre in genres) BaseItemDto(id: genre, name: genre)])),
+        );
       case 'moviesRecommendationsGet':
         return Future.value(_ok(const <RecommendationDto>[]));
       case 'itemsGet':
+        if (invocation.namedArguments[#genreIds] case [final String genre]) return _genreItems(genre);
         final held = invocation.namedArguments[#isFavorite] == true
             ? favourites[invocation.namedArguments[#parentId]]
             : null;
@@ -227,5 +247,16 @@ void main() {
 
     expect(api.called('usersUserIdViewsGet'), 1);
     expect(api.called('usersUserIdItemsResumeGet'), 1);
+  });
+
+  test('the genres of a library are asked for six at a time', () async {
+    final (container, api) = setUp([movies]);
+    api.genres = [for (var i = 0; i < 20; i++) 'Genre $i'];
+    await container.read(libraryScreenProvider.notifier).fetchAllLibraries(reuseKnownViews: true);
+    await pumpEventQueue(times: 200);
+
+    expect(api.genresAsked, 20);
+    expect(api.mostGenresOut, 6);
+    expect(container.read(libraryScreenProvider).genres, hasLength(20));
   });
 }

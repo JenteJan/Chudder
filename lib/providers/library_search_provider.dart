@@ -1240,65 +1240,60 @@ class LibrarySearchNotifier extends StateNotifier<LibrarySearchModel> {
 
   LibrarySearchModel selectAll(bool select) => state = state.copyWith(selectedPosters: select ? state.posters : []);
 
-  Future<void> setSelectedAsFavorite(bool bool) async {
+  Future<void> setSelectedAsFavorite(bool favourite) =>
+      _markSelected((id) => ref.read(userProvider.notifier).setAsFavorite(favourite, id));
+
+  Future<void> setSelectedAsWatched(bool watched) =>
+      _markSelected((id) => ref.read(userProvider.notifier).markAsPlayed(watched, id));
+
+  /// Marks at the same time: enough that a large selection is not one round
+  /// trip after another, few enough for a small server's database to write.
+  static const _marksAtOnce = 4;
+
+  /// Runs [mark] for everything selected. One that fails does not stop the
+  /// rest, and what did succeed is on the cards before the failure is thrown.
+  Future<void> _markSelected(Future<Response<UserData>?> Function(String id) mark) async {
     final Map<String, UserData> updateInfo = {};
-    for (var i = 0; i < state.selectedPosters.length; i++) {
-      final response = await ref.read(userProvider.notifier).setAsFavorite(bool, state.selectedPosters[i].id);
-      final userData = response?.bodyOrThrow;
-      if (userData != null) {
-        updateInfo.putIfAbsent(state.selectedPosters[i].id, () => userData);
+    final ids = {for (final poster in state.selectedPosters) poster.id};
+    Object? failure;
+    StackTrace? failedAt;
+    await ids.mapConcurrent(_marksAtOnce, (id) async {
+      try {
+        final userData = (await mark(id))?.bodyOrThrow;
+        if (userData != null) updateInfo[id] = userData;
+      } catch (error, stackTrace) {
+        failure ??= error;
+        failedAt ??= stackTrace;
       }
-    }
-    updateMultiUserData(updateInfo);
+    });
+    if (mounted) updateMultiUserData(updateInfo);
+    if (failure case final error?) Error.throwWithStackTrace(error, failedAt ?? StackTrace.current);
   }
 
-  Future<void> setSelectedAsWatched(bool bool) async {
-    final Map<String, UserData> updateInfo = {};
-    for (var i = 0; i < state.selectedPosters.length; i++) {
-      final response = await ref.read(userProvider.notifier).markAsPlayed(bool, state.selectedPosters[i].id);
-      final userData = response?.bodyOrThrow;
-      if (userData != null) {
-        updateInfo.putIfAbsent(state.selectedPosters[i].id, () => userData);
-      }
-    }
-    updateMultiUserData(updateInfo);
-  }
+  Future<Response> removeSelectedFromCollection() => removeFromCollection(items: state.selectedPosters);
 
-  Future<Response> removeSelectedFromCollection() async {
-    final response = await api.collectionsCollectionIdItemsDelete(
-        collectionId: state.folderOverwrite.included.firstOrNull?.id,
-        ids: state.selectedPosters.map((e) => e.id).toList());
-    if (response.isSuccessful) {
-      removeFromPosters([state.folderOverwrite.included.firstOrNull?.id].nonNulls.toList());
-    }
-    return response;
-  }
-
-  Future<Response> removeSelectedFromPlaylist() async {
-    final response = await api.playlistsPlaylistIdItemsDelete(
-        playlistId: state.folderOverwrite.included.firstOrNull?.id,
-        entryIds: state.selectedPosters.map((e) => e.playlistId).nonNulls.toList());
-    if (response.isSuccessful) {
-      removeFromPosters([state.folderOverwrite.included.firstOrNull?.id].nonNulls.toList());
-    }
-    return response;
-  }
+  Future<Response> removeSelectedFromPlaylist() => removeFromPlaylist(items: state.selectedPosters);
 
   Future<Response> removeFromCollection({required List<ItemBaseModel> items}) async {
     final response = await api.collectionsCollectionIdItemsDelete(
         collectionId: state.folderOverwrite.included.firstOrNull?.id, ids: items.map((e) => e.id).toList());
-    if (response.isSuccessful) {
+    if (response.isSuccessful && mounted) {
       removeFromPosters(items.map((e) => e.id).toList());
     }
     return response;
   }
 
+  /// By entry, not by title: a playlist can hold a title twice, and only the
+  /// entry that was picked goes. A page listed as a folder is not told the
+  /// entries; the title's own id stands for its entry then, as in the
+  /// playlist dialog.
   Future<Response> removeFromPlaylist({required List<ItemBaseModel> items}) async {
+    String entryOf(ItemBaseModel item) => item.playlistId ?? item.id;
+    final entries = items.map(entryOf).toSet();
     final response = await api.playlistsPlaylistIdItemsDelete(
-        playlistId: state.folderOverwrite.included.firstOrNull?.id,
-        entryIds: items.map((e) => e.playlistId).nonNulls.toList());
-    if (response.isSuccessful) {
-      removeFromPosters(items.map((e) => e.id).toList());
+        playlistId: state.folderOverwrite.included.firstOrNull?.id, entryIds: entries.toList());
+    if (response.isSuccessful && mounted) {
+      _dropPosters((poster) => entries.contains(entryOf(poster)));
     }
     return response;
   }
@@ -1346,10 +1341,15 @@ class LibrarySearchNotifier extends StateNotifier<LibrarySearchModel> {
   /// again whether or not anything was in it.
   void removeFromPosters(Iterable<String> ids) {
     final gone = ids is Set<String> ? ids : ids.toSet();
-    if (gone.isEmpty || !state.posters.any((poster) => gone.contains(poster.id))) return;
+    if (gone.isEmpty) return;
+    _dropPosters((poster) => gone.contains(poster.id));
+  }
+
+  void _dropPosters(bool Function(ItemBaseModel poster) gone) {
+    if (!state.posters.any(gone)) return;
     state = state.copyWith(
-      posters: state.posters.where((poster) => !gone.contains(poster.id)).toList(),
-      selectedPosters: state.selectedPosters.where((poster) => !gone.contains(poster.id)).toList(),
+      posters: state.posters.whereNot(gone).toList(),
+      selectedPosters: state.selectedPosters.whereNot(gone).toList(),
     );
   }
 
@@ -1391,7 +1391,52 @@ class LibrarySearchNotifier extends StateNotifier<LibrarySearchModel> {
     state = state.copyWith(posters: state.posters.replace(item));
   }
 
-  Future<List<ItemBaseModel>> _loadAllItems({bool shuffle = false, int? limit}) async {
+  /// One item at random from what the page is made of, picked by the server:
+  /// the whole of a large folder is not sent for one title.
+  Future<ItemBaseModel?> loadRandomItem() async {
+    final searching = state.filters.searchQuery.isNotEmpty;
+
+    /// One of what [load] pages through, asked for by its place. For what the
+    /// server will not shuffle: a playlist, which keeps its own order, and a
+    /// search, which it answers best match first whatever it is asked.
+    Future<ItemBaseModel?> byPlace(Future<ServerQueryResult?> Function(int from) load) async {
+      final first = await load(0);
+      final count = first?.totalRecordCount ?? 0;
+      final place = count > 1 ? math.Random().nextInt(count) : 0;
+      final picked = place == 0 ? first : await load(place);
+      // Fewer there by now than were counted: the first will do.
+      return _anyOf(picked) ?? _anyOf(first);
+    }
+
+    Future<ItemBaseModel?> oneOf({ViewModel? viewModel, String? id, bool? recursive}) async {
+      if (searching) {
+        return byPlace((from) =>
+            _loadLibrary(viewModel: viewModel, id: id, recursive: recursive, startIndex: from, limit: 1));
+      }
+      return _anyOf(
+          await _loadLibrary(viewModel: viewModel, id: id, recursive: recursive, shuffle: true, limit: 1));
+    }
+
+    if (state.folderOverwrite.isNotEmpty) {
+      return switch (state.folderOverwrite.included.lastOrNull) {
+        null => null,
+        PlaylistModel(:final id) => byPlace((from) => _loadPlaylistItems(id: id, startIndex: from, limit: 1)),
+        ItemBaseModel(:final id) => oneOf(id: id),
+      };
+    }
+    if (state.views.hasEnabled) {
+      final picks = await Future.wait(state.views.included.map((viewModel) => oneOf(viewModel: viewModel)));
+      return picks.nonNulls.toList().random().firstOrNull;
+    }
+    if (!searching && state.filters.favourites == false) return null;
+    return oneOf(recursive: true);
+  }
+
+  /// The one item asked for, or any of them: offline the downloads are
+  /// answered whole and in order, whatever was asked.
+  static ItemBaseModel? _anyOf(ServerQueryResult? result) => result?.items.random().firstOrNull;
+
+  Future<List<ItemBaseModel>> _loadAllItems({bool shuffle = false}) async {
     List<ItemBaseModel> itemsToPlay = [];
 
     Future<void> handleItemLoading(String itemId, ItemBaseModel currentModel) async {
@@ -1407,7 +1452,6 @@ class LibrarySearchNotifier extends StateNotifier<LibrarySearchModel> {
           final libraryItems = await _loadLibrary(
             shuffle: shuffle,
             viewModel: viewModel,
-            limit: limit,
           );
           return libraryItems;
         }).nonNulls,
@@ -1796,10 +1840,10 @@ class LibrarySearchNotifier extends StateNotifier<LibrarySearchModel> {
   }
 
   Future<void> openRandom(BuildContext context) async {
-    final items = await _loadAllItems(shuffle: true, limit: 1);
+    final item = await loadRandomItem();
     // Opened from a page that has gone: there is nowhere to open it from.
     if (!context.mounted) return;
-    items.firstOrNull?.navigateTo(context);
+    item?.navigateTo(context);
   }
 
   void updateEverything() {

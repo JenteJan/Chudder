@@ -86,7 +86,14 @@ typedef LanguageWanted = ({String id, bool series});
 /// add their languages to their show, so a show grows more complete as its
 /// episodes come and go.
 class LanguageIndex {
-  LanguageIndex({this.items = const {}, this.episodes = const {}, this.series = const {}, this.builtAt});
+  LanguageIndex({this.items = const {}, this.episodes = const {}, this.series = const {}, this.builtAt})
+    : _workedOut = _WorkedOut();
+
+  LanguageIndex._sameTitles(LanguageIndex other, this.builtAt)
+    : items = other.items,
+      episodes = other.episodes,
+      series = other.series,
+      _workedOut = other._workedOut;
 
   /// Films, videos and episodes, by id. A title without languages has an
   /// empty entry, so it is not asked for again.
@@ -101,6 +108,9 @@ class LanguageIndex {
   /// From when changes are asked for; null until anything was read.
   final DateTime? builtAt;
 
+  /// What was put together from the titles, kept until they change.
+  final _WorkedOut _workedOut;
+
   static final empty = LanguageIndex();
 
   bool knows(LanguageWanted wanted) => wanted.series ? series.contains(wanted.id) : items.containsKey(wanted.id);
@@ -109,7 +119,12 @@ class LanguageIndex {
   LanguageEntry? entryFor(String id) =>
       items[id] ?? _series[id] ?? (series.contains(id) ? const LanguageEntry() : null);
 
-  late final Map<String, LanguageEntry> _series = () {
+  /// The same titles, with nothing changed on the server up to [builtAt].
+  LanguageIndex checkedAt(DateTime builtAt) => LanguageIndex._sameTitles(this, builtAt);
+
+  Map<String, LanguageEntry> get _series => _workedOut.series ??= _seriesOfEpisodes();
+
+  Map<String, LanguageEntry> _seriesOfEpisodes() {
     final byShow = <String, List<LanguageEntry>>{};
     episodes.forEach((episodeId, seriesId) {
       final entry = items[episodeId];
@@ -130,11 +145,22 @@ class LanguageIndex {
         ),
       );
     });
-  }();
+  }
 
   /// How many of [ids] - films and shows, the titles a library lists - have
   /// each language, for the filters' lists.
-  ({Map<String, int> original, Map<String, int> audio, Map<String, int> subtitles}) countsFor(Iterable<String> ids) {
+  ///
+  /// Kept for the list last asked about: the filter chips ask in every build,
+  /// and it is every title of the library.
+  LanguageCounts countsFor(Iterable<String> ids) {
+    final last = _workedOut.counted;
+    if (last != null && identical(last.ids, ids)) return last.counts;
+    final counts = _count(ids);
+    _workedOut.counted = (ids: ids, counts: counts);
+    return counts;
+  }
+
+  LanguageCounts _count(Iterable<String> ids) {
     final original = <String, int>{}, audio = <String, int>{}, subtitles = <String, int>{};
     for (final id in ids) {
       final entry = entryFor(id);
@@ -189,6 +215,22 @@ class LanguageIndex {
   }
 }
 
+/// How many titles have each language, by where they have it.
+typedef LanguageCounts = ({Map<String, int> original, Map<String, int> audio, Map<String, int> subtitles});
+
+class _WorkedOut {
+  Map<String, LanguageEntry>? series;
+  ({Iterable<String> ids, LanguageCounts counts})? counted;
+}
+
+/// How many titles are worth the trip to an isolate to read or write.
+const _worthAnIsolate = 500;
+
+/// About what that many titles take in the file.
+const _worthAnIsolateBytes = 40 * 1024;
+
+String _encodeIndex(LanguageIndex index) => index.encode();
+
 final languageIndexProvider = StateNotifierProvider<LanguageIndexNotifier, LanguageIndex>((ref) {
   return LanguageIndexNotifier(ref);
 });
@@ -236,27 +278,75 @@ class LanguageIndexNotifier extends StateNotifier<LanguageIndex> {
     return File('${dir.path}${Platform.pathSeparator}language_index_$userId.json');
   }
 
+  /// When the server was last asked for changes and had none, beside the
+  /// index: writing that one date is no reason to write every title again.
+  Future<File?> _checkedFile(String userId) async {
+    final file = await _file(userId);
+    return file == null ? null : File('${file.path}.checked');
+  }
+
+  Future<LanguageIndex?> _read(String userId) async {
+    final file = await _file(userId);
+    if (file == null || !await file.exists()) return null;
+    final source = await file.readAsString();
+    final index = source.length < _worthAnIsolateBytes
+        ? LanguageIndex.decode(source)
+        : await compute(LanguageIndex.decode, source, debugLabel: 'read language index');
+    final builtAt = index.builtAt;
+    final checkedFile = await _checkedFile(userId);
+    if (builtAt == null || checkedFile == null || !await checkedFile.exists()) return index;
+    final checked = DateTime.tryParse(await checkedFile.readAsString());
+    return checked != null && checked.isAfter(builtAt) ? index.checkedAt(checked) : index;
+  }
+
   /// What this device kept from before, read once per account.
   Future<String?> _load() async {
     final userId = ref.read(userProvider)?.id;
     if (userId == null) return null;
     if (_loadedFor != userId) {
       await (_loading ??= () async {
-        final file = await _file(userId);
-        final stored = file != null && await file.exists() ? LanguageIndex.decode(await file.readAsString()) : null;
+        final stored = await _read(userId);
         if (mounted) state = stored ?? LanguageIndex.empty;
         _loadedFor = userId;
+        if (stored != null) _noteKept(stored);
       }()
           .whenComplete(() => _loading = null));
     }
     return userId;
   }
 
+  /// The titles as the device has them. Only while those are the ones held
+  /// now may the date of the last check move on by itself: past titles that
+  /// were not written, the next session would never hear of their change.
+  ({Map<String, LanguageEntry> items, Set<String> series})? _kept;
+
+  bool get _titlesKept => identical(_kept?.items, state.items) && identical(_kept?.series, state.series);
+
+  void _noteKept(LanguageIndex index) => _kept = (items: index.items, series: index.series);
+
+  /// Writes the titles, off the UI thread when there are many.
   Future<void> _keep(String userId) async {
     try {
-      await (await _file(userId))?.writeAsString(state.encode());
+      final index = state;
+      // A copy without what was worked out from the titles, which would be
+      // copied to the isolate for nothing.
+      final source = index.items.length < _worthAnIsolate
+          ? index.encode()
+          : await compute(_encodeIndex, index.copyWith(), debugLabel: 'write language index');
+      await (await _file(userId))?.writeAsString(source);
+      _noteKept(index);
     } catch (error) {
       _log.info('language index: not kept: $error');
+    }
+  }
+
+  /// Writes only when the server was last asked: nothing had changed.
+  Future<void> _keepChecked(String userId, DateTime checkedAt) async {
+    if (!_titlesKept) return _keep(userId);
+    try {
+      await (await _checkedFile(userId))?.writeAsString(checkedAt.toIso8601String());
+    } catch (error) {
+      _log.info('language index: check not kept: $error');
     }
   }
 
@@ -288,7 +378,7 @@ class LanguageIndexNotifier extends StateNotifier<LanguageIndex> {
       ];
       await _pooled(jobs, width, (job) => job());
       if (!mounted) return;
-      if (state.builtAt == null) state = state.copyWith(builtAt: startedAt);
+      if (state.builtAt == null) state = state.checkedAt(startedAt);
       _log.info('language index: read ${films.length} titles and ${shows.length} shows '
           'in ${watch.elapsedMilliseconds}ms');
       await _keep(userId);
@@ -378,6 +468,7 @@ class LanguageIndexNotifier extends StateNotifier<LanguageIndex> {
             );
         if (!response.isSuccessful || !mounted) return;
         final page = response.body?.items ?? const <BaseItemDto>[];
+        final before = changed;
         final items = Map<String, LanguageEntry>.of(state.items);
         final episodes = Map<String, String>.of(state.episodes);
         for (final item in page) {
@@ -390,7 +481,7 @@ class LanguageIndexNotifier extends StateNotifier<LanguageIndex> {
           if (ofKnownShow) episodes[id] = seriesId;
           changed++;
         }
-        state = state.copyWith(items: items, episodes: episodes);
+        if (changed > before) state = state.copyWith(items: items, episodes: episodes);
         if (page.length < changesPageSize) break;
       }
     } catch (error) {
@@ -398,8 +489,9 @@ class LanguageIndexNotifier extends StateNotifier<LanguageIndex> {
       return;
     }
     if (!mounted) return;
-    state = state.copyWith(builtAt: startedAt);
-    if (changed > 0) _log.info('language index: $changed changed since $since');
+    state = state.checkedAt(startedAt);
+    if (changed == 0) return _keepChecked(userId, startedAt);
+    _log.info('language index: $changed changed since $since');
     await _keep(userId);
   }
 }

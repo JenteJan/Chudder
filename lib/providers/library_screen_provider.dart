@@ -24,6 +24,7 @@ import 'package:chudder/providers/sync_provider.dart';
 import 'package:chudder/providers/service_provider.dart';
 import 'package:chudder/providers/views_provider.dart';
 import 'package:chudder/util/hidden_series.dart';
+import 'package:chudder/util/list_extensions.dart';
 import 'package:chudder/util/recent_cache.dart';
 import 'package:chudder/util/row_limits.dart';
 
@@ -690,9 +691,10 @@ class LibraryScreen extends _$LibraryScreen {
 
     if (filteredGenres.isEmpty) return const [];
 
-    final futures = filteredGenres.map((genre) {
-      return api
-          .itemsGet(
+    // A few at a time. A library can have forty genres, and forty requests
+    // at once starved the rows above these of the connections they needed.
+    final results = await filteredGenres.mapConcurrent(_genresAtOnce, (genre) async {
+      final response = await api.itemsGet(
         parentId: viewModel.id,
         genreIds: [genre.id],
         limit: kCategoryRowItemLimit,
@@ -708,23 +710,11 @@ class LibraryScreen extends _$LibraryScreen {
         enableTotalRecordCount: false,
         imageTypeLimit: 1,
         sortOrder: [SortOrder.ascending],
-      )
-          .then((response) {
-        final items = response.body?.items;
-        _snapshots.remember(response.body?.sources);
-        if (items != null && items.isNotEmpty) {
-          return RecommendedModel(name: Other(genre.name), posters: items);
-        }
-        return null;
-      });
-    }).toList();
-
-    // A few at a time. A library can have forty genres, and forty requests
-    // at once starved the rows above these of the connections they needed.
-    final results = <RecommendedModel?>[];
-    for (var i = 0; i < futures.length; i += 6) {
-      results.addAll(await Future.wait(futures.sublist(i, (i + 6).clamp(0, futures.length))));
-    }
+      );
+      final items = response.body?.items;
+      _snapshots.remember(response.body?.sources);
+      return items != null && items.isNotEmpty ? RecommendedModel(name: Other(genre.name), posters: items) : null;
+    });
 
     return results.whereType<RecommendedModel>().toList();
   }
@@ -749,6 +739,9 @@ typedef _LibraryRows = ({
 
 /// The parts of a library's rows the server answers for in one go.
 enum _ServerPart { recommendations, favourites }
+
+/// How many genres' rows are asked for at the same time.
+const _genresAtOnce = 6;
 
 /// How many libraries' rows are kept. Genre rows are the bulk of it - a row
 /// per genre, sixty items each - so not every library of a large server.

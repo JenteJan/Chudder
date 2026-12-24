@@ -41,7 +41,8 @@ class InformationNotifier extends StateNotifier<InformationProviderModel> {
   Future<Response> getItemInformation(ItemBaseModel item) async {
     state = state.copyWith(loading: true);
     final response = await api.usersUserIdItemsItemIdGetBaseItem(itemId: item.id);
-    await Future.delayed(const Duration(milliseconds: 250));
+    // The dialog was closed before its answer came.
+    if (!mounted) return response;
     state = state.copyWith(loading: false, model: InformationModel.fromResponse(response.body));
     return response;
   }

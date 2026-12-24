@@ -1,7 +1,12 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:chudder/jellyfin/jellyfin_open_api.swagger.dart';
 import 'package:chudder/providers/api_provider.dart';
+import 'package:chudder/providers/user_provider.dart';
 import 'package:chudder/util/fuzzy_match.dart';
 
 /// Every title in the library, by name, so a search can survive a typo.
@@ -25,15 +30,30 @@ class LibraryIndex {
   /// sit above results from anywhere else, so a bad guess here outranks a good
   /// match from Jellyseerr.
   List<String> bestMatches(String query, {int limit = 10}) {
+    final fuzzy = FuzzyQuery(query);
+    if (fuzzy.isTooShort) return const [];
     final scored = <({String id, double score})>[];
     for (final entry in entries) {
-      final score = fuzzyScore(entry.name, query);
+      final score = fuzzy.score(entry.name);
       if (score > 0) scored.add((id: entry.id, score: score));
     }
     scored.sort((a, b) => b.score.compareTo(a.score));
     return scored.take(limit).map((hit) => hit.id).toList(growable: false);
   }
+
+  /// From how many titles the comparing moves off the UI thread: below it the
+  /// trip to an isolate costs more than the work.
+  static const worthAnIsolate = 1000;
+
+  /// [bestMatches] without holding up the screen: comparing a large library
+  /// takes a television box a good part of a second, at every pause in the
+  /// typing.
+  Future<List<String>> closestTo(String query, {int limit = 10}) async => entries.length < worthAnIsolate
+      ? bestMatches(query, limit: limit)
+      : await compute(_bestMatches, (this, query, limit), debugLabel: 'close titles');
 }
+
+List<String> _bestMatches((LibraryIndex, String, int) asked) => asked.$1.bestMatches(asked.$2, limit: asked.$3);
 
 class LibraryIndexEntry {
   const LibraryIndexEntry({required this.id, required this.name});
@@ -45,12 +65,35 @@ class LibraryIndexEntry {
 /// Built the first time a search comes back empty, not at startup: most
 /// searches never need it, and it is one large request.
 ///
-/// Kept for the session. A title added while the app is open will not be found
-/// by a misspelling until the next launch, which is a fair trade for not
-/// re-reading the library on every miss.
+/// Kept for [libraryIndexAge]. A title added in the meantime will not be found
+/// by a misspelling until then, which is a fair trade for not re-reading the
+/// library on every miss. Another account's or server's library is another
+/// index: the ids in the old one mean nothing there.
+///
+/// One that could not be read is not kept. The next search asks again, where
+/// one failed request used to leave misspellings unanswered until a restart.
 final libraryIndexProvider = FutureProvider<LibraryIndex>((ref) async {
-  ref.keepAlive();
+  ref.watch(userProvider.select((user) => (user?.id, user?.credentials.serverId)));
+  try {
+    final index = await _readIndex(ref);
+    if (ref.mounted) {
+      final expiry = Timer(libraryIndexAge, ref.invalidateSelf);
+      ref.onDispose(expiry.cancel);
+    }
+    return index;
+  } catch (_) {
+    // Once the failure has been handed to whoever asked, not before.
+    Timer.run(() {
+      if (ref.mounted) ref.invalidateSelf();
+    });
+    rethrow;
+  }
+});
 
+/// How long the titles are held before a search reads them again.
+const libraryIndexAge = Duration(hours: 6);
+
+Future<LibraryIndex> _readIndex(Ref ref) async {
   // A whole library's worth of names: decoded off the UI thread, and only the
   // id and name of each - see [JellyService.itemSummariesGet].
   final summaries = await ref.read(jellyApiProvider).itemSummariesGet(
@@ -73,4 +116,4 @@ final libraryIndexProvider = FutureProvider<LibraryIndex>((ref) async {
     for (final item in summaries)
       if (item.name.trim().isNotEmpty) LibraryIndexEntry(id: item.id, name: item.name),
   ]);
-});
+}

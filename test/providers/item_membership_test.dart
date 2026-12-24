@@ -135,4 +135,25 @@ void main() {
     expect((await cache.membershipOf('other')).inCollection, isNull);
     expect((await cache.collectionsOf('film')).map((collection) => collection.id), ['set3']);
   });
+
+  test('a changed collection is the only one read again', () async {
+    final first = cache.collectionsOf('film');
+    await answerListings(20);
+    await answerChildren();
+    await first;
+    final asked = service.calls.length;
+
+    final change = cache.collectionChanged('set1');
+    // A page that opens meanwhile waits for it rather than showing the old.
+    final next = cache.collectionsOf('film');
+    await settle();
+    expect(service.calls, hasLength(asked + 1));
+    expect(service.calls.last.arg<String>('parentId'), 'set1');
+    service.calls.last.completer.complete(
+      okResponse(const BaseItemDtoQueryResult(items: [BaseItemDto(id: 'film')])),
+    );
+    expect(await change, {'film'});
+    expect((await next).map((collection) => collection.id), unorderedEquals(['set1', 'set3']));
+    expect(service.calls, hasLength(asked + 1));
+  });
 }

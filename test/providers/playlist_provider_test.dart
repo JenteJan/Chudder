@@ -1,10 +1,18 @@
+import 'package:chopper/chopper.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
 
 import 'package:chudder/jellyfin/jellyfin_open_api.swagger.dart';
 import 'package:chudder/providers/playlist_provider.dart';
 
 import 'details_other/fake_jelly_service.dart';
+
+class _Service extends FakeJellyService {
+  @override
+  Future<Response<dynamic>> playlistsPlaylistIdItemsPost({String? playlistId, List<String>? ids}) async =>
+      Response(http.Response('', 204), null);
+}
 
 /// The playlists, and which of them hold an item. Building the list - which
 /// the music sidebar does every time it is built - asked for the items of
@@ -14,7 +22,7 @@ void main() {
   late ProviderContainer container;
 
   setUp(() {
-    service = FakeJellyService();
+    service = _Service();
     container = fakeContainer(service);
   });
 
@@ -119,5 +127,22 @@ void main() {
     subscription.close();
     await answerAll(8);
     await opened;
+  });
+
+  test('ticking a playlist reads that playlist again, and nothing else', () async {
+    container.listen(playlistProvider, (_, _) {});
+    final notifier = container.read(playlistProvider.notifier);
+    final opened = notifier.setItems([fakeItem('song', BaseItemKind.audio)]);
+    await answerAll(12);
+    await opened;
+    final asked = service.calls.length;
+
+    final playlist = container.read(playlistProvider).collections.keys.firstWhere((list) => list.id == 'list3');
+    final change = notifier.addToPlaylist(playlist: playlist);
+    await answerAll(12);
+    expect((await change).isSuccessful, isTrue);
+    expect(service.calls.skip(asked).map((call) => call.arg<String>('playlistId')), ['list3']);
+    expect(membership()['list3'], isTrue);
+    expect(membership()['list0'], isFalse);
   });
 }

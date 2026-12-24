@@ -163,10 +163,9 @@ class _ItemQuickTogglesState extends ConsumerState<ItemQuickToggles> {
     final item = widget.item;
     final membership = ref.watch(itemMembershipProvider(item.id)).value ?? ItemMembership.unknown;
 
-    Future<void> afterMembershipChange() async {
-      ref.read(membershipCacheProvider).invalidate();
-      ref.invalidate(itemMembershipProvider(item.id));
-    }
+    // The dialogs tell the cache which collection or playlist they changed;
+    // this only asks it again.
+    void afterMembershipChange() => ref.invalidate(itemMembershipProvider(item.id));
 
     return Row(
       spacing: 8,
@@ -223,7 +222,7 @@ class _ItemQuickTogglesState extends ConsumerState<ItemQuickToggles> {
               busy: _busy == 'collection',
               onTap: () => _run('collection', () async {
                 await addItemToCollection(context, [item]);
-                await afterMembershipChange();
+                afterMembershipChange();
                 return true;
               }),
             ),
@@ -238,7 +237,7 @@ class _ItemQuickTogglesState extends ConsumerState<ItemQuickToggles> {
               busy: _busy == 'playlist',
               onTap: () => _run('playlist', () async {
                 await addItemToPlaylist(context, [item]);
-                await afterMembershipChange();
+                afterMembershipChange();
                 return true;
               }),
             ),

@@ -17,10 +17,12 @@ import 'package:http/http.dart' as http;
 
 import 'package:chudder/jellyfin/item_summary.dart';
 import 'package:chudder/jellyfin/jellyfin_open_api.swagger.dart';
+import 'package:chudder/models/account_model.dart';
 import 'package:chudder/models/collection_types.dart';
 import 'package:chudder/models/item_base_model.dart';
 import 'package:chudder/models/items/item_shared_models.dart';
 import 'package:chudder/models/items/overview_model.dart';
+import 'package:chudder/models/items/playlist_model.dart';
 import 'package:chudder/models/library_filter_model.dart';
 import 'package:chudder/models/library_search/library_search_model.dart';
 import 'package:chudder/models/library_search/library_search_options.dart';
@@ -32,6 +34,7 @@ import 'package:chudder/providers/library_changes_provider.dart';
 import 'package:chudder/providers/library_search_provider.dart';
 import 'package:chudder/providers/service_provider.dart';
 import 'package:chudder/providers/user_data_updates_provider.dart';
+import 'package:chudder/providers/user_provider.dart';
 import 'package:chudder/providers/views_provider.dart';
 import 'package:chudder/util/map_bool_helper.dart';
 import 'package:chudder/widgets/shared/empty_state.dart';
@@ -91,6 +94,17 @@ class _FakeJellyService implements JellyService {
           items: all.skip(from).take(limit).toList(),
           totalRecordCount: all.length,
         )));
+      case 'playlistsPlaylistIdItemsGet':
+        final all = contents[invocation.namedArguments[#playlistId]] ?? const <ItemBaseModel>[];
+        final from = invocation.namedArguments[#startIndex] as int? ?? 0;
+        final limit = invocation.namedArguments[#limit] as int? ?? all.length;
+        return Future<Response<ServerQueryResult>>.value(_ok(ServerQueryResult(
+          items: all.skip(from).take(limit).toList(),
+          totalRecordCount: all.length,
+        )));
+      case 'collectionsCollectionIdItemsDelete':
+      case 'playlistsPlaylistIdItemsDelete':
+        return Future<Response<dynamic>>.value(Response<dynamic>(http.Response('', 204), null));
       case 'itemSummariesGet':
         final all = contents[invocation.namedArguments[#parentId]] ?? const <ItemBaseModel>[];
         return Future<List<ItemSummary>>.value(all.map(ItemSummary.fromModel).toList());
@@ -142,12 +156,35 @@ ViewModel _view(String id, CollectionType type) => ViewModel(
       path: null,
     );
 
-ItemBaseModel _item(String library, String name) => ItemBaseModel(
+/// Counts what is marked, and how much of it at the same time.
+class _Marker extends User {
+  _Marker({required this.fails});
+
+  final String fails;
+  final asked = <String>[];
+  int _out = 0;
+  int mostOut = 0;
+
+  @override
+  AccountModel? build() => null;
+
+  @override
+  Future<Response<UserData>?> markAsPlayed(bool enable, String itemId) async {
+    asked.add(itemId);
+    if (++_out > mostOut) mostOut = _out;
+    await Future<void>.delayed(Duration.zero);
+    _out--;
+    if (itemId == fails) throw StateError('server error');
+    return Response(http.Response('', 200), UserData(played: enable));
+  }
+}
+
+ItemBaseModel _item(String library, String name, {String? entry}) => ItemBaseModel(
       name: name,
       id: '$library/$name',
       overview: const OverviewModel(),
       parentId: library,
-      playlistId: null,
+      playlistId: entry,
       images: null,
       childCount: null,
       primaryRatio: null,
@@ -165,11 +202,12 @@ void main() {
   final shows = _view('shows', CollectionType.tvshows);
 
   ({ProviderContainer container, _FakeJellyService api, LibrarySearchNotifier notifier, List<String> refreshes}) setUp(
-      {List<ViewModel> known = const [], List<BaseItemDto>? server}) {
+      {List<ViewModel> known = const [], List<BaseItemDto>? server, User Function()? user}) {
     final api =
         _FakeJellyService(server ?? [_dto('movies', CollectionType.movies), _dto('shows', CollectionType.tvshows)]);
     final container = ProviderContainer(overrides: [
       jellyApiProvider.overrideWith(() => _FakeJellyApi(api)),
+      if (user != null) userProvider.overrideWith(user),
       offlineStateProvider.overrideWithValue(false),
       userDataUpdatesProvider.overrideWith((ref) => _NoUserDataUpdates()),
       viewsProvider.overrideWith((ref) => _KnownViews(ref, known)),
@@ -512,6 +550,85 @@ void main() {
       final pages = t.api.called('itemsGet');
       scan(t.notifier, (socket, async) => socket.add(message(added: ['movies/new'])));
       expect(t.api.called('itemsGet'), pages);
+    });
+  });
+
+  group('a folder', () {
+    /// The page of a folder holding [items], loaded.
+    Future<({ProviderContainer container, _FakeJellyService api, LibrarySearchNotifier notifier})> open(
+      List<ItemBaseModel> items, {
+      User Function()? user,
+    }) async {
+      final t = setUp(known: [movies], user: user);
+      t.api.filterLists.complete();
+      t.api.libraries.complete();
+      t.api.contents['root'] = [_item('movies', 'box')];
+      t.api.contents['movies/box'] = items;
+      await t.notifier.initRefresh(parentIds: ['movies/box'], filters: const LibraryFilterModel());
+      t.api.calls.clear();
+      return (container: t.container, api: t.api, notifier: t.notifier);
+    }
+
+    List<String> shown(ProviderContainer container) =>
+        container.read(librarySearchProvider(const Key('movies'))).posters.map((item) => item.name).toList();
+
+    test('is asked for one item to open one at random', () async {
+      final t = await open([for (var i = 0; i < 40; i++) _item('box', '$i')]);
+      final item = await t.notifier.loadRandomItem();
+
+      expect(item, isNotNull);
+      final call = t.api.calls.single;
+      expect(call.args[#limit], 1);
+      expect(call.args[#sortBy], [ItemSortBy.random]);
+    });
+
+    test('that is a playlist, which is not shuffled, is asked for one by its place', () async {
+      final t = await open(const []);
+      t.api.contents['list'] = [for (var i = 0; i < 40; i++) _item('list', '$i')];
+      t.notifier.setFolderOverwrite({
+        PlaylistModel.fromBaseDto(const BaseItemDto(id: 'list', name: 'list', type: BaseItemKind.playlist), null): true,
+      });
+      final opened = <String>{};
+      for (var i = 0; i < 20; i++) {
+        t.api.calls.clear();
+        opened.add((await t.notifier.loadRandomItem())!.name);
+        expect(t.api.calls.length, lessThanOrEqualTo(2));
+        expect(t.api.calls.map((call) => call.args[#limit]), everyElement(1));
+      }
+      expect(opened.length, greaterThan(1));
+    });
+
+    test('that is a collection loses what was selected and taken out of it', () async {
+      final t = await open([for (final name in ['a', 'b', 'c']) _item('box', name)]);
+      expect(shown(t.container), ['a', 'b', 'c']);
+      t.notifier.toggleSelection(_item('box', 'a'));
+      t.notifier.toggleSelection(_item('box', 'c'));
+      await t.notifier.removeSelectedFromCollection();
+
+      expect(shown(t.container), ['b']);
+      expect(t.api.calls.single.args[#ids], ['box/a', 'box/c']);
+      expect(t.container.read(librarySearchProvider(const Key('movies'))).selectedPosters, isEmpty);
+    });
+
+    test('that is a playlist loses them by their entries', () async {
+      final t = await open([for (final name in ['a', 'b', 'c']) _item('box', name, entry: 'entry $name')]);
+      t.notifier.toggleSelection(_item('box', 'b', entry: 'entry b'));
+      await t.notifier.removeSelectedFromPlaylist();
+
+      expect(shown(t.container), ['a', 'c']);
+      expect(t.api.calls.single.args[#entryIds], ['entry b']);
+    });
+
+    test('has a selection marked four at a time, and one that fails does not stop the rest', () async {
+      final marker = _Marker(fails: 'box/3');
+      final t = await open([for (var i = 0; i < 20; i++) _item('box', '$i')], user: () => marker);
+      t.notifier.selectAll(true);
+      await expectLater(t.notifier.setSelectedAsWatched(true), throwsStateError);
+
+      expect(marker.asked, hasLength(20));
+      expect(marker.mostOut, 4);
+      final posters = t.container.read(librarySearchProvider(const Key('movies'))).posters;
+      expect(posters.where((item) => !item.userData.played).map((item) => item.name), ['3']);
     });
   });
 }

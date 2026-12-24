@@ -19,11 +19,25 @@ import 'package:chudder/screens/shared/media/poster_list_item.dart';
 import 'package:chudder/util/external_links.dart';
 import 'package:chudder/util/item_base_model/item_base_model_extensions.dart';
 import 'package:chudder/util/item_base_model/play_item_helpers.dart';
+import 'package:chudder/util/list_extensions.dart';
 import 'package:chudder/util/list_padding.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/util/router_extension.dart';
 import 'package:chudder/util/widget_extensions.dart';
 import 'package:chudder/widgets/shared/selectable_icon_button.dart';
+
+/// Marks every one of [books] as [read] or not: a few at a time, as a long
+/// series is hundreds of chapters and as many round trips, and only the ones
+/// that are not so already.
+Future<void> markBooksRead(
+  Iterable<BookModel> books, {
+  required bool read,
+  required Future<Object?> Function(bool read, String id) mark,
+}) =>
+    // A place kept halfway is let go by the mark too, either way.
+    books
+        .where((book) => book.userData.played != read || book.userData.playbackPositionTicks > 0)
+        .mapConcurrent(4, (book) => mark(read, book.id));
 
 class BookDetailScreen extends ConsumerStatefulWidget {
   final BookModel item;
@@ -137,11 +151,11 @@ class _BookDetailScreenState extends ConsumerState<BookDetailScreen> {
                                   return Tooltip(
                                     message: context.localized.bookMarkAllChaptersRead,
                                     child: SelectableIconButton(
-                                      onPressed: () async => await Future.forEach(
-                                          details.allBooks,
-                                          (element) async => await ref
-                                              .read(userProvider.notifier)
-                                              .markAsPlayed(!details.collectionPlayed, element.id)),
+                                      onPressed: () => markBooksRead(
+                                        details.allBooks,
+                                        read: !details.collectionPlayed,
+                                        mark: ref.read(userProvider.notifier).markAsPlayed,
+                                      ),
                                       selected: details.collectionPlayed,
                                       selectedIcon: Icons.check_circle_rounded,
                                       icon: Icons.check_circle_outline_rounded,

@@ -231,7 +231,7 @@ final searchCloseMatchesProvider = FutureProvider.autoDispose.family<List<ItemBa
   if (trimmed.isEmpty) return const [];
   try {
     final index = await ref.read(libraryIndexProvider.future);
-    final ids = index.bestMatches(trimmed, limit: 12);
+    final ids = await index.closestTo(trimmed, limit: 12);
     if (ids.isEmpty) return const [];
     // The index holds names; the row needs the whole item.
     final response = await ref

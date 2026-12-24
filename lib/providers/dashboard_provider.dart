@@ -745,11 +745,33 @@ class DashboardNotifier extends StateNotifier<HomeModel> {
   /// up are not held up waiting for them. Fetched once per session: genres are
   /// asked for `sortBy: random`, and a page whose lower half deals itself a new
   /// hand every two minutes is not one you can browse. See [_browseLoaded].
+  ///
+  /// Rows that failed are asked for again by the next refresh, a few times
+  /// over ([_browseTries]); the ones that came are left as they were dealt.
   Future<void> fetchBrowseRows({bool force = false}) async {
     if (!force && _browseLoaded) return;
     if (ref.read(connectivityStatusProvider) == ConnectionState.offline) return;
 
+    if (force) {
+      _genresLoaded = false;
+      _suggestionsLoaded = false;
+      _browseFailures = 0;
+    }
     _browseLoaded = true;
+    final session = _browseSession;
+    var complete = false;
+    try {
+      complete = await _loadBrowseRows(session);
+    } finally {
+      // Not when the account has gone in the meantime: these are its rows.
+      if (mounted && session == _browseSession && !complete && ++_browseFailures < _browseTries) {
+        _browseLoaded = false;
+      }
+    }
+  }
+
+  /// Whether every row was answered for.
+  Future<bool> _loadBrowseRows(int session) async {
     // Only which libraries there are matters here, not their rows. The ones
     // there probably are go first - the libraries of last time - so these
     // requests, the slowest on the page, do not wait for the list either; and
@@ -761,18 +783,28 @@ class DashboardNotifier extends StateNotifier<HomeModel> {
     var rows = asked != null ? _fetchBrowse(asked) : null;
 
     final actual = _browsable((await libraries).map((view) => view.libraryKey));
-    if (!mounted) return;
+    if (!mounted || session != _browseSession) return false;
     if (asked == null || !_sameLibraries(asked, actual)) {
       if (actual.isEmpty) {
+        // Nothing to ask yet, rather than a try that failed.
         _browseLoaded = false;
-        return;
+        return true;
       }
       asked = actual;
       rows = _fetchBrowse(actual);
     }
 
-    final (genres, suggestions) = await rows!;
-    if (!mounted) return;
+    final (genreAnswer, suggestionAnswer) = await rows!;
+    if (!mounted || session != _browseSession) return false;
+    // Offline every request answers "nothing" at once, which is no answer.
+    if (ref.read(connectivityStatusProvider) == ConnectionState.offline) return false;
+    _genresLoaded = _genresLoaded || (genreAnswer?.complete ?? false);
+    _suggestionsLoaded = _suggestionsLoaded || (suggestionAnswer?.complete ?? false);
+    final answered = _genresLoaded && _suggestionsLoaded;
+    // Rows that are up - last session's, until now - are better than the part
+    // of them that did come: a library that did not answer took them away.
+    final genres = _rowsToShow(genreAnswer, state.genres);
+    final suggestions = _rowsToShow(suggestionAnswer, state.suggestions);
     // Only when there is something new to say.
     //
     // This runs after the page is already up, so its answer lands while
@@ -780,13 +812,17 @@ class DashboardNotifier extends StateNotifier<HomeModel> {
     // regardless rebuilt every row, and a rebuilt row throws its cards away:
     // the card holding the selection went with them, which is how coming back
     // from a film lost track of what was selected. Nothing new, nothing moves.
-    if (_sameRows(genres, state.genres) && _sameRows(suggestions, state.suggestions)) return;
+    if (_sameRows(genres, state.genres) && _sameRows(suggestions, state.suggestions)) return answered;
     state = state.copyWith(
       genres: genres,
       suggestions: suggestions,
     );
     _snapshot.scheduleWrite();
+    return answered;
   }
+
+  static List<RecommendedModel> _rowsToShow(_BrowseAnswer? answer, List<RecommendedModel> shown) =>
+      answer == null || (!answer.complete && shown.isNotEmpty) ? shown : answer.rows;
 
   /// The libraries the browse rows are drawn from, in order: films and shows.
   static List<LibraryKey> _browsable(Iterable<LibraryKey> libraries) => libraries
@@ -801,16 +837,29 @@ class DashboardNotifier extends StateNotifier<HomeModel> {
     return true;
   }
 
-  Future<(List<RecommendedModel>, List<RecommendedModel>)> _fetchBrowse(List<LibraryKey> libraries) async {
+  /// The genre and the suggestion rows; null for the ones there already.
+  Future<(_BrowseAnswer?, _BrowseAnswer?)> _fetchBrowse(List<LibraryKey> libraries) async {
     final results = await Future.wait([
-      _fetchGenreRows(libraries),
-      _fetchSuggestionRows(libraries.where((library) => library.type == CollectionType.movies).toList()),
+      _genresLoaded ? Future<_BrowseAnswer?>.value() : _fetchGenreRows(libraries),
+      _suggestionsLoaded
+          ? Future<_BrowseAnswer?>.value()
+          : _fetchSuggestionRows(libraries.where((library) => library.type == CollectionType.movies).toList()),
     ]);
     return (results[0], results[1]);
   }
 
-  /// Whether the browse rows have been filled in once already.
+  /// Whether the browse rows have been filled in once already, are being
+  /// asked for, or have failed often enough to be left alone.
   bool _browseLoaded = false;
+
+  /// Which of them every library has answered for.
+  bool _genresLoaded = false;
+  bool _suggestionsLoaded = false;
+
+  int _browseFailures = 0;
+
+  /// Moved on by [clear], so an answer for the account that left is dropped.
+  int _browseSession = 0;
 
   /// Whether two sets of rows hold the same things in the same order.
   static bool _sameRows(List<RecommendedModel> a, List<RecommendedModel> b) {
@@ -836,13 +885,15 @@ class DashboardNotifier extends StateNotifier<HomeModel> {
   /// Two libraries at a time, in the libraries' order. One after another, a
   /// films-and-shows account waited four round trips for the last of these,
   /// and they are the last thing the page waits for.
-  Future<List<RecommendedModel>> _fetchGenreRows(List<LibraryKey> views) async {
-    if (views.isEmpty) return [];
-    final perLibrary = await views.mapConcurrent(_genreLibrariesAtOnce, _fetchGenreRowsOf);
-    return perLibrary.expand((rows) => rows).toList();
-  }
+  Future<_BrowseAnswer> _fetchGenreRows(List<LibraryKey> views) async =>
+      _together(await views.mapConcurrent(_browseLibrariesAtOnce, _fetchGenreRowsOf));
 
-  Future<List<RecommendedModel>> _fetchGenreRowsOf(LibraryKey view) async {
+  static _BrowseAnswer _together(List<_BrowseAnswer> perLibrary) => (
+        rows: [for (final answer in perLibrary) ...answer.rows],
+        complete: perLibrary.every((answer) => answer.complete),
+      );
+
+  Future<_BrowseAnswer> _fetchGenreRowsOf(LibraryKey view) async {
     final rows = <RecommendedModel>[];
     // A library kept whole on the device deals its own, from the genres
     // watched most - the same rows as its Library tab - without a request.
@@ -854,8 +905,9 @@ class DashboardNotifier extends StateNotifier<HomeModel> {
         _snapshot.remember(list.dtosOf(row.ids.take(kHomeSnapshotBrowseRowItems)));
         rows.add(RecommendedModel(name: Other(row.genre), posters: list.modelsOf(row.ids, ref)));
       }
-      return rows;
+      return (rows: rows, complete: true);
     }
+    var complete = true;
     try {
       final response = await api.genresGet(
         sortBy: [ItemSortBy.sortname],
@@ -863,75 +915,74 @@ class DashboardNotifier extends StateNotifier<HomeModel> {
         includeItemTypes: view.type == CollectionType.movies ? [BaseItemKind.movie] : [BaseItemKind.series],
         parentId: view.id,
       );
+      if (!response.isSuccessful) return (rows: rows, complete: false);
       // The endpoint takes no limit of its own, so the cap is applied to what
       // it answers with.
       final genres = (response.body?.items ?? []).take(_dashboardGenreRows).toList();
-      if (genres.isEmpty) return rows;
 
-      final requests = genres.map((genre) async {
-        final items = await api.itemsGet(
-          parentId: view.id,
-          genreIds: [genre.id ?? ""],
-          limit: kCategoryRowItemLimit,
-          recursive: true,
-          includeItemTypes: view.type.itemKinds.expand((e) => e.dtoKind).toList(),
-          enableImageTypes: [ImageType.primary],
-          fields: [
-            ItemFields.primaryimageaspectratio,
-            ItemFields.overview,
-          ],
-          sortBy: [ItemSortBy.random],
-          enableTotalRecordCount: false,
-          imageTypeLimit: 1,
-        );
-        final posters = items.body?.items ?? [];
-        if (posters.isEmpty) return null;
-        _snapshot.remember(items.body?.sources);
-        return RecommendedModel(name: Other(genre.name ?? ""), posters: posters);
-      }).toList();
-
-      for (var index = 0; index < requests.length; index += 6) {
-        final batch = await Future.wait(requests.sublist(index, (index + 6).clamp(0, requests.length)));
-        rows.addAll(batch.whereType<RecommendedModel>());
-      }
+      final perGenre = await genres.mapConcurrent(_genresAtOnce, (genre) async {
+        try {
+          final items = await api.itemsGet(
+            parentId: view.id,
+            genreIds: [genre.id ?? ""],
+            limit: kCategoryRowItemLimit,
+            recursive: true,
+            includeItemTypes: view.type.itemKinds.expand((e) => e.dtoKind).toList(),
+            enableImageTypes: [ImageType.primary],
+            fields: [
+              ItemFields.primaryimageaspectratio,
+              ItemFields.overview,
+            ],
+            sortBy: [ItemSortBy.random],
+            enableTotalRecordCount: false,
+            imageTypeLimit: 1,
+          );
+          final posters = items.body?.items ?? [];
+          if (posters.isEmpty) return null;
+          _snapshot.remember(items.body?.sources);
+          return RecommendedModel(name: Other(genre.name ?? ""), posters: posters);
+        } catch (_) {
+          complete = false;
+          return null;
+        }
+      });
+      rows.addAll(perGenre.nonNulls);
     } catch (_) {
       // One library failing is a row missing, not an empty dashboard.
+      complete = false;
     }
-    return rows;
+    return (rows: rows, complete: complete);
   }
 
   /// What the server suggests from what has been played. Films only - that is
   /// all `moviesRecommendationsGet` answers for - and only the categories that
   /// came back with anything in them.
-  Future<List<RecommendedModel>> _fetchSuggestionRows(List<LibraryKey> views) async {
-    if (views.isEmpty) return [];
-    final rows = <RecommendedModel>[];
+  Future<_BrowseAnswer> _fetchSuggestionRows(List<LibraryKey> views) async =>
+      _together(await views.mapConcurrent(_browseLibrariesAtOnce, _fetchSuggestionRowsOf));
 
-    for (final view in views) {
-      try {
-        final response = await api.moviesRecommendationsGet(
-          parentId: view.id,
-          categoryLimit: 4,
-          itemLimit: kCategoryRowItemLimit,
-          fields: [
-            ItemFields.overview,
-            ItemFields.primaryimageaspectratio,
-          ],
-        );
-        for (final entry in response.body ?? const <RecommendationDto>[]) {
-          _snapshot.remember(entry.items);
-        }
-        rows.addAll(
-          (response.body ?? [])
-              .map((entry) => RecommendedModel.fromBaseDto(entry, ref))
-              .where((row) => row.posters.isNotEmpty),
-        );
-      } catch (_) {
-        // As above: a missing row beats a broken page.
+  Future<_BrowseAnswer> _fetchSuggestionRowsOf(LibraryKey view) async {
+    try {
+      final response = await api.moviesRecommendationsGet(
+        parentId: view.id,
+        categoryLimit: 4,
+        itemLimit: kCategoryRowItemLimit,
+        fields: [
+          ItemFields.overview,
+          ItemFields.primaryimageaspectratio,
+        ],
+      );
+      for (final entry in response.body ?? const <RecommendationDto>[]) {
+        _snapshot.remember(entry.items);
       }
+      final rows = (response.body ?? [])
+          .map((entry) => RecommendedModel.fromBaseDto(entry, ref))
+          .where((row) => row.posters.isNotEmpty)
+          .toList();
+      return (rows: rows, complete: response.isSuccessful);
+    } catch (_) {
+      // As above: a missing row beats a broken page.
+      return (rows: const <RecommendedModel>[], complete: false);
     }
-
-    return rows;
   }
 
   /// Fills in the banner's own items, for the sources the dashboard does not
@@ -985,6 +1036,10 @@ class DashboardNotifier extends StateNotifier<HomeModel> {
     _offlineRows = false;
     state = HomeModel();
     _browseLoaded = false;
+    _genresLoaded = false;
+    _suggestionsLoaded = false;
+    _browseFailures = 0;
+    _browseSession++;
     // The next account's snapshot, not this one's, on its first refresh.
     _snapshotAsked = false;
     _continueAnswered = false;
@@ -1004,8 +1059,19 @@ const _bannerItemLimit = 20;
 /// rather than forty each.
 const _dashboardGenreRows = 6;
 
-/// How many libraries' genre rows are asked for at the same time.
-const _genreLibrariesAtOnce = 2;
+/// How many libraries' genre rows, and how many libraries' suggestions, are
+/// asked for at the same time.
+const _browseLibrariesAtOnce = 2;
+
+/// How many genres of one library are asked for at the same time.
+const _genresAtOnce = 6;
+
+/// How often the browse rows are asked for before a server that keeps failing
+/// at them - some do at suggestions - is left alone.
+const _browseTries = 4;
+
+/// Rows to browse, and whether everything asked for them was answered.
+typedef _BrowseAnswer = ({List<RecommendedModel> rows, bool complete});
 
 /// Lands in cast_log.txt: why the rows to carry on with were left as they
 /// were, for a row that seemed to come and go by itself.
