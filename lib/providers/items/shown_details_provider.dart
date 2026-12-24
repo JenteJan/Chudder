@@ -1,16 +1,15 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'package:chudder/models/item_base_model.dart';
 import 'package:chudder/models/items/album_model.dart';
 import 'package:chudder/models/items/artist_model.dart';
 import 'package:chudder/models/items/episode_model.dart';
-import 'package:chudder/models/items/item_shared_models.dart';
 import 'package:chudder/models/items/media_streams_model.dart';
 import 'package:chudder/models/items/movie_model.dart';
 import 'package:chudder/models/items/series_model.dart';
 import 'package:chudder/providers/connectivity_provider.dart';
 import 'package:chudder/providers/home_snapshot_provider.dart';
 import 'package:chudder/providers/items/collection_details_provider.dart';
+import 'package:chudder/providers/items/series_watched.dart';
 import 'package:chudder/providers/items/studio_details_provider.dart';
 import 'package:chudder/providers/user_data_updates_provider.dart';
 import 'package:chudder/providers/user_provider.dart';
@@ -38,12 +37,7 @@ class ShownDetails {
   final Ref _ref;
 
   final _Kept<MovieModel> _films = _Kept((film, update) => film.copyWith(userData: update.of(film)));
-  final _Kept<SeriesModel> _shows = _Kept(
-    (show, update) => show.copyWith(
-      userData: update.of(show),
-      availableEpisodes: update.over(show.availableEpisodes ?? const []),
-    ),
-  );
+  final _Kept<SeriesModel> _shows = _Kept((show, update) => show.withUserData(update));
   final _Kept<CollectionDetails> _collections = _Kept(
     (details, update) => details.copyWith(children: update.over(details.children)),
   );
@@ -124,13 +118,4 @@ class _Kept<T> {
       byId[id] = _withUpdate(byId.peek(id) as T, update);
     }
   }
-}
-
-extension on UserDataUpdate {
-  UserData of(ItemBaseModel item) => this[item.id] ?? item.userData;
-
-  /// [items] with what this says of them; the same list when that is nothing.
-  List<E> over<E extends ItemBaseModel>(List<E> items) => items.any((item) => this[item.id] != null)
-      ? [for (final item in items) this[item.id] == null ? item : item.copyWith(userData: this[item.id]) as E]
-      : items;
 }

@@ -56,6 +56,10 @@ class PullToRefresh extends ConsumerStatefulWidget {
   /// tab out of sight owes the refresh and has it when it is shown again, a
   /// single one however many batches came meanwhile.
   final LiveLibraryUpdates? liveUpdates;
+
+  /// What the page does with less than its whole refresh; see
+  /// [WatchedRefresh].
+  final WatchedRefresh? watched;
   final Widget Function(BuildContext context) child;
   const PullToRefresh({
     required this.child,
@@ -66,6 +70,7 @@ class PullToRefresh extends ConsumerStatefulWidget {
     required this.onRefresh,
     this.refreshKey,
     this.liveUpdates,
+    this.watched,
     super.key,
   });
 
@@ -323,6 +328,7 @@ class _PullToRefreshState extends ConsumerState<PullToRefresh> {
     return RefreshState(
       refreshKey: refreshKey,
       refreshAble: widget.contextRefresh,
+      watched: widget.watched,
       child: Focus(
         focusNode: focusNode,
         autofocus: true,

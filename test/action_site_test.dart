@@ -10,11 +10,21 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
 
+import 'package:chudder/jellyfin/jellyfin_open_api.swagger.dart';
 import 'package:chudder/l10n/generated/app_localizations.dart';
+import 'package:chudder/models/item_base_model.dart';
+import 'package:chudder/providers/cast_provider.dart';
+import 'package:chudder/providers/user_data_updates_provider.dart';
 import 'package:chudder/util/action_site.dart';
 import 'package:chudder/util/refresh_state.dart';
 
 final _counter = StateProvider<int>((ref) => 0);
+
+class _Casting extends CastNotifier {
+  _Casting(super.ref) {
+    state = const CastState(status: CastConnectionStatus.connected);
+  }
+}
 
 /// The app around a page that can be taken away, the way a route goes.
 class _App extends StatefulWidget {
@@ -111,6 +121,53 @@ void main() {
     final site = ActionSite.of(page);
     unawaited(site.refreshOrigin());
     await tester.pump(const Duration(milliseconds: 300));
+    await tester.pumpAndSettle();
+    expect(app.refreshed, 1);
+  });
+
+  PlaybackStopped stopped(Future<void> reported) =>
+      PlaybackStopped(ItemBaseModel.fromBaseDto(const BaseItemDto(id: 'a', type: BaseItemKind.movie), null), reported);
+
+  testWidgets('left after playing here, the page is refreshed once the server has the stop', (tester) async {
+    late BuildContext page;
+    await tester.pumpWidget(ProviderScope(child: _App(onPage: (context) => page = context)));
+    final app = tester.state<_AppState>(find.byType(_App));
+    final site = ActionSite.of(page);
+    final reported = Completer<void>();
+    site.read(playbackStoppedProvider.notifier).state = stopped(reported.future);
+
+    unawaited(site.playerLeft());
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pumpAndSettle();
+    expect(app.refreshed, 0, reason: 'the server would answer with the film as it was');
+    reported.complete();
+    await tester.pumpAndSettle();
+    expect(app.refreshed, 1);
+
+    // What stopped before an action started says nothing about it.
+    final next = ActionSite.of(page);
+    unawaited(next.playerLeft());
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pumpAndSettle();
+    expect(app.refreshed, 2);
+  });
+
+  testWidgets('left while casting, the page is refreshed as it always was, waiting for nothing', (tester) async {
+    late BuildContext page;
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [castProvider.overrideWith(_Casting.new)],
+        child: _App(onPage: (context) => page = context),
+      ),
+    );
+    final app = tester.state<_AppState>(find.byType(_App));
+    final site = ActionSite.of(page);
+    site.read(castProvider);
+    site.read(playbackStoppedProvider.notifier).state = stopped(Completer<void>().future);
+    unawaited(site.playerLeft());
+    await tester.pump(const Duration(milliseconds: 249));
+    expect(app.refreshed, 0);
+    await tester.pump(const Duration(milliseconds: 2));
     await tester.pumpAndSettle();
     expect(app.refreshed, 1);
   });

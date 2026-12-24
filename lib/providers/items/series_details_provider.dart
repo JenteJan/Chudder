@@ -15,7 +15,10 @@ import 'package:chudder/models/items/series_model.dart';
 import 'package:chudder/models/items/special_feature_model.dart';
 import 'package:chudder/models/seerr/seerr_dashboard_model.dart';
 import 'package:chudder/providers/api_provider.dart';
+import 'package:chudder/providers/connectivity_provider.dart';
+import 'package:chudder/providers/items/page_freshness.dart';
 import 'package:chudder/providers/items/series_next_up_provider.dart';
+import 'package:chudder/providers/items/series_watched.dart';
 import 'package:chudder/providers/items/shown_details_provider.dart';
 import 'package:chudder/providers/library_cache/library_cache.dart';
 import 'package:chudder/providers/related_provider.dart';
@@ -25,6 +28,7 @@ import 'package:chudder/providers/settings/client_settings_provider.dart';
 import 'package:chudder/providers/user_data_updates_provider.dart';
 import 'package:chudder/providers/sync_provider.dart';
 import 'package:chudder/providers/user_provider.dart';
+import 'package:chudder/providers/video_player_provider.dart';
 import 'package:chudder/seerr/seerr_models.dart';
 import 'package:chudder/util/item_base_model/item_base_model_extensions.dart';
 
@@ -37,7 +41,11 @@ class SeriesDetailViewNotifier extends StateNotifier<SeriesModel?> {
   SeriesDetailViewNotifier(this.ref) : super(null) {
     // Watched somewhere else, or finished here and the player closed: what the
     // server says about this show and its episodes arrives on its own.
-    ref.listen(userDataUpdatesProvider, (previous, next) => _applyUserData(next));
+    listenToUserData(ref, _applyUserData);
+    // On the notifier, for the same reason.
+    ref.onDispose(
+      ref.read(playbackStoppedProvider.notifier).addListener(_onPlaybackStopped, fireImmediately: false),
+    );
     // Missing specials shown or hidden in Settings while this page stays open
     // underneath: the page lists them, or stops listing them, on its return.
     ref.listen(clientSettingsProvider.select((settings) => settings.showMissingSpecials), (previous, next) {
@@ -49,6 +57,16 @@ class SeriesDetailViewNotifier extends StateNotifier<SeriesModel?> {
   final Ref ref;
 
   late final JellyService api = ref.read(jellyApiProvider);
+
+  late final PageFreshness _freshness = PageFreshness(ref);
+  final HeardUserData _heard = HeardUserData();
+
+  /// Whether what this page holds only lacks what was just played or marked;
+  /// see [PageFreshness].
+  bool get current => _freshness.current && !ref.read(offlineStateProvider);
+
+  /// How many times the whole show has been asked for.
+  int fetchCount = 0;
 
   /// Episodes that have been filled in by [ensureEpisodeDetails], by id.
   ///
@@ -101,6 +119,9 @@ class SeriesDetailViewNotifier extends StateNotifier<SeriesModel?> {
     final nextUp = ref.read(seriesNextUpProvider);
     final opening = !_fetchedBefore;
     _fetchedBefore = true;
+    fetchCount++;
+    _freshness.asking();
+    final asked = _heard.now;
     // Before anything is awaited: the page's first build asks for its header
     // episode's details straight after this was called.
     _freshNextUp = opening ? nextUp.recentEpisode(seriesId) : null;
@@ -299,20 +320,7 @@ class SeriesDetailViewNotifier extends StateNotifier<SeriesModel?> {
         availableEpisodes: newEpisodes,
         seasons: SeasonModel.seasonsFromDto(seasons?.body?.items, ref).map(
           (element) {
-            final unPlayedCount = newEpisodes
-                .where((episode) =>
-                    episode.season == element.season &&
-                    episode.status == EpisodeStatus.available &&
-                    episode.userData.played == false)
-                .length;
-            return element.copyWith(
-              canDownload: true,
-              episodes: newEpisodes.where((episode) => episode.season == element.season).toList(),
-              userData: UserData(
-                unPlayedItemCount: unPlayedCount,
-                played: unPlayedCount == 0,
-              ),
-            );
+            return element.copyWith(canDownload: true).withEpisodes(newEpisodes);
           },
         )
             // A Specials season that had nothing but missing specials is left
@@ -330,14 +338,15 @@ class SeriesDetailViewNotifier extends StateNotifier<SeriesModel?> {
       }
 
       // The whole page in one go, so nothing below the header moves twice.
-      state = newState;
+      state = newState.withUserData(_heard.since(asked));
+      _freshness.landed();
 
       await belowTheFold;
       if (!mounted) return null;
       state = state?.copyWith(
         related: related,
         specialFeatures: SpecialFeatureModel.specialFeaturesFromDto(specialFeatures, ref),
-      );
+      ).withUserData(_heard.since(asked));
       // Seerr needs the show's tmdb id, so it can only start once the above
       // has arrived; it lands in its own rows at the very bottom.
       await _fetchSeerr(newState);
@@ -401,37 +410,125 @@ class SeriesDetailViewNotifier extends StateNotifier<SeriesModel?> {
   ///
   /// Watching an episode elsewhere - or finishing one here - used to show up
   /// only when the page fetched the whole show again. See
-  /// [userDataUpdatesProvider]; which episode is next, and the unplayed counts
-  /// on the season chips, still come from a fetch.
-  void _applyUserData(UserDataUpdate? update) {
+  /// [userDataUpdatesProvider]; the unplayed counts follow from the episodes
+  /// (see [SeriesWatched.withUserData]).
+  void _applyUserData(UserDataUpdate update) {
+    _heard.add(update);
+    _foldIn(update);
+  }
+
+  void _foldIn(UserDataUpdate update) {
     final current = state;
-    if (update == null || current == null) return;
+    if (current == null) return;
 
-    final episodes = current.availableEpisodes;
-    final selected = current.selectedEpisode;
-    final series = update[current.id];
-    final selectedData = selected == null ? null : update[selected.id];
-    final touchesEpisodes = episodes?.any((episode) => update[episode.id] != null) ?? false;
-    if (series == null && selectedData == null && !touchesEpisodes) return;
-
-    state = current.copyWith(
-      userData: series ?? current.userData,
-      availableEpisodes: touchesEpisodes
-          ? episodes
-              ?.map((episode) => switch (update[episode.id]) {
-                    final UserData data => episode.copyWith(userData: data),
-                    null => episode,
-                  })
-              .toList()
-          : episodes,
-      selectedEpisode: selectedData != null ? selected?.copyWith(userData: selectedData) : selected,
-    );
+    final folded = current.withUserData(update);
+    if (identical(folded, current)) return;
+    state = folded;
 
     // The episodes already filled in carry it too, or the next fetch folds
     // their old state back over this one - see [_detailedById].
     for (final entry in update.byId.entries) {
       final known = _detailedById[entry.key];
       if (known != null) _detailedById[entry.key] = known.copyWith(userData: entry.value);
+    }
+  }
+
+  /// Played from here and reported to the server since it was last asked what
+  /// it made of that.
+  final Set<String> _played = {};
+  bool _nextUpOwed = false;
+  Future<void>? _asking;
+
+  /// Something this device played has stopped. What the server makes of it -
+  /// watched, a place to resume, neither - it can only say once it has the
+  /// stop report. While the player goes on to another episode that waits: the
+  /// page is out of sight, and one question does for all of them.
+  void _onPlaybackStopped(PlaybackStopped? stopped) {
+    if (stopped == null) return;
+    final item = stopped.item;
+    if (!_shows(item)) return;
+    stopped.reported.then((_) {
+      if (!mounted || castUnderWay(ref.container)) return;
+      _played.add(item.id);
+      if (item is EpisodeModel) _nextUpOwed = true;
+      if (ref.read(playBackModel) == null) _askOwed().ignore();
+    }).ignore();
+  }
+
+  bool _shows(ItemBaseModel item) {
+    final shown = state;
+    if (shown == null) return false;
+    if (item is EpisodeModel && (item.parentId ?? item.id) == shown.id) return true;
+    return [...?shown.specialFeatures, ...shown.related].any((other) => other.id == item.id);
+  }
+
+  /// The player has been left: what playing changed, and nothing else.
+  Future<void> refreshAfterPlaying() => _askOwed();
+
+  /// An episode was marked. What it says of itself is on the page already;
+  /// which one comes next is the server's to say.
+  Future<void> refreshNextUp() {
+    _nextUpOwed = true;
+    return _askOwed();
+  }
+
+  /// One question at a time; what comes up meanwhile is asked after it, as
+  /// the answer on its way does not know of it.
+  Future<void> _askOwed() => _asking ??= _askUntilNothingOwed().whenComplete(() => _asking = null);
+
+  Future<void> _askUntilNothingOwed() async {
+    while (mounted && (_nextUpOwed || _played.isNotEmpty)) {
+      final seriesId = state?.id;
+      // Offline there is nobody to ask, and the page loads itself again once
+      // the server is back.
+      if (seriesId == null || ref.read(offlineStateProvider)) return;
+      final played = _played.toList();
+      final nextUpAsked = _nextUpOwed;
+      _played.clear();
+      _nextUpOwed = false;
+
+      final asked = _heard.now;
+      final (next, items) = await (
+        nextUpAsked ? ref.read(seriesNextUpProvider).askAgain(seriesId) : Future<EpisodeModel?>.value(),
+        _userDataOf(played),
+      ).wait;
+      if (!mounted) return;
+
+      // An episode that came while nobody said so: the page is behind, and
+      // only all of it will do.
+      final episodes = state?.availableEpisodes ?? const <EpisodeModel>[];
+      if (next != null &&
+          !next.isMissingSpecial &&
+          episodes.isNotEmpty &&
+          !episodes.any((episode) => episode.id == next.id)) {
+        await fetchDetails(seriesId);
+        continue;
+      }
+
+      _applyUserData(UserDataUpdate({
+        ...items,
+        if (next != null) next.id: next.userData,
+        // Marked since the question went out.
+        ..._heard.since(asked).byId,
+      }));
+      // The tracks an episode opens with are the ones it was last played with.
+      played.forEach(_detailedById.remove);
+      if (next != null && !_detailedById.containsKey(next.id)) _fillEpisode(next.id, next);
+
+      final shown = state;
+      if (shown != null && episodes.isNotEmpty) ref.read(shownDetailsProvider).keepShow(shown);
+    }
+  }
+
+  Future<Map<String, UserData>> _userDataOf(List<String> ids) async {
+    if (ids.isEmpty) return const {};
+    try {
+      final response = await api.itemsGet(ids: ids, enableUserData: true, enableImages: false, fields: const []);
+      return {for (final item in response.body?.items ?? const <ItemBaseModel>[]) item.id: item.userData};
+    } catch (e) {
+      // What the player said as it stopped stands.
+      log("Could not ask what became of $ids: $e");
+      return const {};
     }
   }
 

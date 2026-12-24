@@ -21,6 +21,54 @@ class UserDataUpdate {
   const UserDataUpdate(this.byId);
 
   UserData? operator [](String id) => byId[id];
+
+  UserData of(ItemBaseModel item) => this[item.id] ?? item.userData;
+
+  /// [items] with what this says of them; the same list when that is nothing.
+  List<E> over<E extends ItemBaseModel>(List<E> items) => items.any((item) => this[item.id] != null)
+      ? [for (final item in items) this[item.id] == null ? item : item.copyWith(userData: this[item.id]) as E]
+      : items;
+}
+
+/// Calls [apply] with every update, for as long as the provider of [ref] is
+/// there.
+///
+/// On the notifier itself rather than through [Ref.listen]: a page covered by
+/// the player is paused, and Riverpod hands what a paused provider listens to
+/// only the last of what it missed. Three episodes played on after each other
+/// came back as the third one watched.
+void listenToUserData(Ref ref, void Function(UserDataUpdate update) apply) {
+  ref.onDispose(
+    ref.read(userDataUpdatesProvider.notifier).addListener((update) {
+      if (update != null) apply(update);
+    }, fireImmediately: false),
+  );
+}
+
+/// What a page has been told while its own requests were out.
+///
+/// An answer asked for before a mark still says what the item was before it.
+/// Nothing asks again after a mark, so such an answer landing late would take
+/// the tick off again and leave it off.
+class HeardUserData {
+  final Map<String, (int, UserData)> _byId = {};
+  int _heard = 0;
+
+  /// This moment, for [since]: taken as a request goes out.
+  int get now => _heard;
+
+  void add(UserDataUpdate update) {
+    _heard++;
+    for (final entry in update.byId.entries) {
+      _byId[entry.key] = (_heard, entry.value);
+    }
+  }
+
+  /// Everything heard after [moment].
+  UserDataUpdate since(int moment) => UserDataUpdate({
+        for (final entry in _byId.entries)
+          if (entry.value.$1 > moment) entry.key: entry.value.$2,
+      });
 }
 
 /// What the server pushes about your own watch state, as it arrives.

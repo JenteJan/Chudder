@@ -7,6 +7,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart';
 
 import 'package:chudder/l10n/generated/app_localizations.dart';
+import 'package:chudder/models/item_base_model.dart';
+import 'package:chudder/providers/items/page_freshness.dart';
+import 'package:chudder/providers/user_data_updates_provider.dart';
 import 'package:chudder/screens/shared/fladder_notification_overlay.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:chudder/util/localization_helper.dart';
@@ -32,7 +35,8 @@ import 'package:chudder/widgets/full_screen_helpers/full_screen_wrapper.dart';
 /// site.snack(ok ? site.l10n.saved : site.l10n.somethingWentWrong);
 /// ```
 class ActionSite {
-  ActionSite._(this._origin, this.container, this.navigator, this._refresh, this.desktop);
+  ActionSite._(this._origin, this.container, this.navigator, this._refresh, this.desktop)
+    : _stoppedBefore = container.read(playbackStoppedProvider);
 
   /// Takes what is needed from [context]. Call it before the first await.
   factory ActionSite.of(BuildContext context) => ActionSite._(
@@ -52,6 +56,9 @@ class ActionSite {
   final NavigatorState navigator;
 
   final RefreshState? _refresh;
+
+  /// What had last stopped playing when the action started.
+  final PlaybackStopped? _stoppedBefore;
 
   /// Whether this is a desktop layout, as it was when the action started.
   final bool desktop;
@@ -87,11 +94,28 @@ class ActionSite {
   /// the server has caught up with what changed.
   Future<void> refreshOrigin() => refreshSoon(_refresh);
 
+  /// The same after [item] was marked; see [RefreshState.refreshAfterMark].
+  Future<void> refreshAfterMark(ItemBaseModel item) =>
+      refreshSoon(_refresh, () => _refresh!.refreshAfterMark(item, playedChanged: false));
+
   /// The one path for "the player has been left": full screen off, then the
   /// page refreshed. Nothing in it needs the page that started playback
   /// still to be there.
   Future<void> playerLeft() async {
     closeFullScreen();
-    await refreshOrigin();
+    await refreshSoon(_refresh, _refreshAfterPlaying);
+  }
+
+  Future<void> _refreshAfterPlaying() async {
+    final page = _refresh!;
+    // A cast is not this device's playing: the page refreshes whole, at once.
+    if (!page.refreshAble || castUnderWay(container)) return page.refresh();
+    final stopped = read(playbackStoppedProvider);
+    final heard = stopped != null && !identical(stopped, _stoppedBefore);
+    // The report goes out a second after the stop. Asked before it, the server
+    // answers with the film as it was, and that went over the tick the page
+    // had already shown.
+    if (heard) await stopped.reported.timeout(const Duration(seconds: 5), onTimeout: () {});
+    await page.refreshAfterPlaying(stopHeard: heard);
   }
 }

@@ -102,6 +102,11 @@ class SeriesNextUpCache {
     });
   }
 
+  /// Which episode comes next, asked again now: something of the show was
+  /// played or marked, so neither the answer kept nor one on its way will do.
+  /// Null when the server could not say.
+  Future<EpisodeModel?> askAgain(String seriesId) => _fetchEpisode(ref.read(jellyApiProvider), seriesId);
+
   /// Everything [SeriesDetailViewNotifier.ensureEpisodeDetails] would fetch
   /// the episode again for, so a show page opened on its next-up episode does
   /// not have to. The cast is a few kilobytes; the request it saves is ten.
@@ -136,17 +141,19 @@ class SeriesNextUpCache {
     }
   }
 
-  Future<void> _fetchEpisode(JellyService api, String seriesId) async {
+  Future<EpisodeModel?> _fetchEpisode(JellyService api, String seriesId) async {
     final request = _nextUp(api, seriesId);
     _episodesInFlight[seriesId] = request;
     try {
       final episode = await request;
-      if (episode != null) {
+      // Not over the answer to a later question.
+      if (episode != null && identical(_episodesInFlight[seriesId], request)) {
         _byShow[seriesId] = episode;
         _episodeFetchedAt[seriesId] = now();
       }
+      return episode;
     } finally {
-      _episodesInFlight.remove(seriesId);
+      if (identical(_episodesInFlight[seriesId], request)) _episodesInFlight.remove(seriesId);
     }
   }
 
