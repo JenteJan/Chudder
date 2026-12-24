@@ -19,24 +19,71 @@ bool endedEarly({required Duration position, required Duration duration, Duratio
 /// end of the file. Believed, that was told to the server, which marked the
 /// film watched and forgot the place.
 class HeadedFor {
-  /// A seek lands on a keyframe, some way off where it was sent.
   static const _near = Duration(seconds: 15);
 
-  Duration? place;
+  /// How far it has to play on from where it landed to be there.
+  static const _settled = Duration(milliseconds: 300);
+
+  Duration? _place;
+  Duration? _from;
+  Duration? _last;
+
+  /// Where it landed, and the last heard since, while that is not certain.
+  Duration? _landed;
+  Duration? _heard;
+
+  /// Where it was sent, or null once it is there.
+  Duration? get place => _place;
+
+  set place(Duration? value) {
+    _place = value;
+    _from = _last;
+    _landed = null;
+  }
+
+  /// A new file is opened: nothing said of the last one counts.
+  void open(Duration? start) {
+    _last = null;
+    place = start;
+  }
 
   /// Whether [position], reported by the player of a film of [duration], is
   /// to be believed.
   bool takes(Duration position, Duration duration) {
-    final place = this.place;
-    if (place == null) return true;
-    // The place itself is only the seek said back, not a picture from there.
-    final off = (position - place).abs();
-    if (off < _near) {
-      if (off > const Duration(milliseconds: 1)) this.place = null;
-      return true;
-    }
     final atEnd = duration > Duration.zero && !endedEarly(position: position, duration: duration);
-    return !atEnd;
+    final before = _last ?? _place;
+    final jumped = before != null && position - before > _near;
+    final sentThere = _place != null && (position - _place!).abs() < _near;
+    final arrived = _arrives(position);
+    // The end is played up to or asked for, never come upon.
+    if (atEnd && jumped && !sentThere && !(arrived && position < duration)) return false;
+    _last = position;
+    if (arrived) _place = null;
+    return true;
+  }
+
+  /// Whether [position] shows it plays on from where it landed. The place
+  /// said back is no picture from there, and a word from about where it was
+  /// sent away from is only late.
+  bool _arrives(Duration position) {
+    final place = _place, from = _from;
+    if (place == null) return true;
+    if ((position - place).abs() <= const Duration(milliseconds: 1)) return false;
+    if (from != null) {
+      final apart = (place - from).abs();
+      final late = apart < const Duration(seconds: 4) ? apart ~/ 2 : const Duration(seconds: 2);
+      if ((position - from).abs() < late) {
+        _landed = null;
+        return false;
+      }
+    }
+    final landed = _landed, heard = _heard;
+    _heard = position;
+    if (landed == null || heard == null || position < heard || position - heard > const Duration(seconds: 2)) {
+      _landed = position;
+      return false;
+    }
+    return position - landed >= _settled;
   }
 }
 

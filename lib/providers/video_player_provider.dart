@@ -194,12 +194,16 @@ class VideoPlayerNotifier extends StateNotifier<MediaControlsWrapper> {
   PlaybackFailure? _brokeOff;
   String? _brokeOffItem;
 
+  /// The load that is to get it back has not played yet.
+  bool _returning = false;
+
   /// The connection of a film that was playing broke: it is asked of the
   /// server again, as it was, from where it stands. Not a step down of
   /// [recovery]: nothing is wrong with the file.
   void _onBrokeOff(PlaybackModel model, PlaybackFailure failure) {
     final position = failure.position ?? playbackState.position;
-    if (state.brokenOff && !_streamReturn.isBreak(model.item.id, position)) {
+    final mayComeBack = _streamReturn.isBreak(model.item.id, position, cleanEnd: failure.cleanEnd);
+    if (state.brokenOff && !mayComeBack) {
       _playbackLog.info('the file ends at $position, short of its length');
       state.endAtBreak();
       return;
@@ -210,21 +214,39 @@ class VideoPlayerNotifier extends StateNotifier<MediaControlsWrapper> {
     unawaited(_streamReturn.start());
   }
 
+  /// What a server that is only just back says of a film that played before.
+  static const _mayPass = {
+    PlaybackFailureKind.network,
+    PlaybackFailureKind.serverError,
+    PlaybackFailureKind.unknown,
+  };
+
   Future<ReturnTry> _bringBack() async {
+    // As it stood before this try, which itself is no reason for it.
+    final returning = _returning;
     bool stillBroken() {
       if (!mounted || state.isCasting || ref.read(playBackModel)?.item.id != _brokeOffItem) return false;
       // Dead without an end: mpv waits on it yet, and may play on after all.
-      return state.brokenOff || (playbackState.buffering && !playbackState.awaitingFirstFrame);
+      return state.brokenOff || returning || (playbackState.buffering && !playbackState.awaitingFirstFrame);
     }
 
     if (!stillBroken()) return ReturnTry.over;
     // Loading it again plays it. In a group the load waits for the group.
     if (!playbackState.playing && !_isSyncPlayActive) return ReturnTry.held;
-    final position = state.lastState?.position ?? _loadStart;
+    // A return that did not open reads 0:00.
+    final stands = state.lastState?.position ?? Duration.zero;
+    final position = returning && stands < const Duration(seconds: 1) ? _loadStart : stands;
     _loadStart = position;
-    final went = await ref
-        .read(playbackModelHelper)
-        .playOn(position, isCurrent: () => stillBroken() && (_isSyncPlayActive || playbackState.playing));
+    _returning = true;
+    var went = RecoveryOutcome.unavailable;
+    try {
+      went = await ref
+          .read(playbackModelHelper)
+          .playOn(position, isCurrent: () => stillBroken() && (_isSyncPlayActive || playbackState.playing));
+    } finally {
+      // Nothing was loaded: it stands as it stood.
+      if (went != RecoveryOutcome.reloaded) _returning = returning;
+    }
     return switch (went) {
       RecoveryOutcome.reloaded => ReturnTry.back,
       RecoveryOutcome.cancelled => stillBroken() ? ReturnTry.held : ReturnTry.over,
@@ -235,6 +257,12 @@ class VideoPlayerNotifier extends StateNotifier<MediaControlsWrapper> {
   /// Where the item loading now was opened: where a failure that never got
   /// as far as playing stood.
   Duration _loadStart = Duration.zero;
+
+  /// A new item starts at the normal speed, on the player as on the screen.
+  void _normalSpeed() {
+    ref.read(playbackRateProvider.notifier).state = 1.0;
+    unawaited(state.setSpeed(1.0));
+  }
 
   /// Whether the open of the item loading now has been handed to the player,
   /// so what it reports is about this item (see [_noteFirstFrame]), and the
@@ -448,6 +476,7 @@ class VideoPlayerNotifier extends StateNotifier<MediaControlsWrapper> {
     final from = _firstFramePosition ??= value.position;
     if (!openingHasPlayed(value, from)) return;
     _watchFirstFrame = false;
+    _returning = false;
     mediaState.update((state) => state.copyWith(awaitingFirstFrame: false));
   }
 
@@ -462,6 +491,12 @@ class VideoPlayerNotifier extends StateNotifier<MediaControlsWrapper> {
     if (model == null || state.isCasting || model.isAudioPlayback) return;
     if (failure.streamBroke) {
       _onBrokeOff(model, failure);
+      return;
+    }
+    // The server answers again, but its stream does not open yet: still the
+    // same break, and no end of it.
+    if (_returning && model.item.id == _brokeOffItem && failure.endsPlayback && _mayPass.contains(failure.kind)) {
+      _onBrokeOff(model, PlaybackFailure.brokeOff(position: _loadStart, detail: failure.detail));
       return;
     }
     if (failure.kind == PlaybackFailureKind.videoOutput) {
@@ -511,6 +546,7 @@ class VideoPlayerNotifier extends StateNotifier<MediaControlsWrapper> {
     if (ref.read(playBackModel) == null) return;
     _playbackLog.warning('playback error shown: $failure');
     _watchFirstFrame = false;
+    _returning = false;
     state.giveUpLoading();
     mediaState.update((value) => value.copyWith(errorPlaying: true, buffering: false, awaitingFirstFrame: false));
   }
@@ -1011,6 +1047,7 @@ class VideoPlayerNotifier extends StateNotifier<MediaControlsWrapper> {
       }
     }
     recovery.beginLoad(model.item.id, recovering: recovering);
+    if (!recovering) _returning = false;
     // Opening from here, before the stop of what played: what set this load
     // up (see [whilePreparing]) hands over without a gap, and the button
     // shows loading rather than the pause of what is going.
@@ -1070,7 +1107,7 @@ class VideoPlayerNotifier extends StateNotifier<MediaControlsWrapper> {
       _playbackLog.info('load: previous item stopped after ${loadTimer.elapsedMilliseconds}ms');
       // The same film loaded again - another track, back after a break - keeps
       // the speed it was at, as the player does.
-      if (oldPlaybackModel?.item.id != model.item.id) ref.read(playbackRateProvider.notifier).state = 1.0;
+      if (oldPlaybackModel?.item.id != model.item.id) _normalSpeed();
 
       // Audio / no-video items play in the minimized player. While casting, a
       // load the app makes by itself (the next episode) leaves the phone as it
@@ -1280,7 +1317,7 @@ class VideoPlayerNotifier extends StateNotifier<MediaControlsWrapper> {
     final effectiveStartPosition = await queuedModel.resolvedStartPosition(startPosition);
 
     ref.read(playBackModel.notifier).update((state) => queuedModel);
-    ref.read(playbackRateProvider.notifier).state = 1.0;
+    _normalSpeed();
 
     mediaState.update((state) => state.copyWith(
           state: keepFullScreenLayout ? VideoPlayerState.fullScreen : VideoPlayerState.minimized,

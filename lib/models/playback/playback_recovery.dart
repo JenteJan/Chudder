@@ -46,11 +46,12 @@ class PlaybackFailure {
     this.nothingOpen = false,
     this.gaveUp = false,
     this.streamBroke = false,
+    this.cleanEnd = false,
   });
 
   /// The connection to the server broke with the film going: what was read
   /// ahead has been played, and nothing more is coming.
-  const PlaybackFailure.brokeOff({this.position, this.detail = ''})
+  const PlaybackFailure.brokeOff({this.position, this.detail = '', this.cleanEnd = false})
       : kind = PlaybackFailureKind.network,
         httpStatus = null,
         nothingOpen = false,
@@ -77,6 +78,10 @@ class PlaybackFailure {
   /// See [PlaybackFailure.brokeOff]: the film is asked for again where it
   /// stands, as it was, once the server answers (see StreamReturn).
   final bool streamBroke;
+
+  /// With [streamBroke]: the player read the file to an end, and nothing was
+  /// said of the network. Only such an end can be where the file really stops.
+  final bool cleanEnd;
 
   /// Whether playback is over unless something else is tried: the player
   /// gave up, or has nothing open for a reason another reopen will not mend.
@@ -115,6 +120,7 @@ const _curlNetwork = [
   'Server returned nothing',
   'Failure when receiving data from the peer',
   'Failed sending data to the peer',
+  'Transferred a partial file',
 ];
 
 /// What a single error line from mpv says about a failed playback, or null
@@ -156,6 +162,7 @@ PlaybackFailureKind? classifyMpvLine(String prefix, String level, String text) {
       text.contains('Network is unreachable') ||
       text.contains('TLS handshake') ||
       text.contains('Connection reset') ||
+      text.contains('Stream ends prematurely') ||
       // The same from curl, which reads the network on Windows.
       _curlNetwork.any(text.contains)) {
     return PlaybackFailureKind.network;
@@ -514,6 +521,14 @@ class OpenErrorLog {
   List<({PlaybackFailureKind kind, String text})> get lines => List.unmodifiable(_lines);
 
   void clear() => _lines.clear();
+
+  /// Whether the network or the server was at fault in any of it.
+  bool get namesTheNetwork => _lines.any(
+        (line) => switch (line.kind) {
+          PlaybackFailureKind.network || PlaybackFailureKind.serverError || PlaybackFailureKind.rejected => true,
+          _ => false,
+        },
+      );
 
   /// Keeps the line when it says something; returns what it says.
   PlaybackFailureKind? add(String prefix, String level, String text) {

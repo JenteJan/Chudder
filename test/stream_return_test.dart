@@ -15,6 +15,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:chudder/fake/fake_jellyfin_open_api.dart';
 import 'package:chudder/jellyfin/jellyfin_open_api.swagger.dart';
 import 'package:chudder/models/media_playback_model.dart';
+import 'package:chudder/models/playback/direct_playback_model.dart';
 import 'package:chudder/models/playback/playback_recovery.dart';
 import 'package:chudder/providers/api_provider.dart';
 import 'package:chudder/providers/settings/video_player_settings_provider.dart';
@@ -91,11 +92,23 @@ class _Player extends SimPlayer {
     _said.add(lastState);
   }
 
-  void breakOff(Duration position) {
+  /// The next loads do not open: the player gives up on each.
+  bool wontOpen = false;
+  double speed = 1.0;
+
+  void breakOff(Duration position, {bool cleanEnd = false}) {
     _broken = true;
+    says(position: position, buffering: true);
+    _failures.add(PlaybackFailure.brokeOff(position: position, cleanEnd: cleanEnd));
+  }
+
+  void dies(Duration position) {
     says(position: position, buffering: true);
     _failures.add(PlaybackFailure.brokeOff(position: position));
   }
+
+  @override
+  Future<void> setSpeed(double speed) async => this.speed = speed;
 
   @override
   void endAtBreak() {
@@ -107,6 +120,14 @@ class _Player extends SimPlayer {
   Future<void> loadVideo(String url, bool play, {Duration startPosition = Duration.zero}) async {
     loads.add((url: url, at: startPosition));
     _broken = false;
+    if (wontOpen) {
+      says(position: Duration.zero, playing: play, buffering: true);
+      Timer(
+        const Duration(seconds: 2),
+        () => _failures.add(const PlaybackFailure(PlaybackFailureKind.network, detail: 'HTTP error 503', gaveUp: true)),
+      );
+      return;
+    }
     says(position: startPosition, playing: play, buffering: false);
   }
 
@@ -209,10 +230,23 @@ void main() {
     test('keeps its speed', () {
       playing((async) {
         container.read(playbackRateProvider.notifier).state = 1.5;
+        unawaited(container.read(videoPlayerProvider).setSpeed(1.5));
         player.breakOff(place);
         async.elapse(const Duration(seconds: 3));
         expect(player.loads, hasLength(1));
-        expect(container.read(playbackRateProvider), 1.5);
+        expect((player.speed, container.read(playbackRateProvider)), (1.5, 1.5));
+      });
+    });
+
+    test('and one that only waits for film does too', () {
+      playing((async) {
+        container.read(playbackRateProvider.notifier).state = 1.5;
+        unawaited(container.read(videoPlayerProvider).setSpeed(1.5));
+        player.says(buffering: true);
+        async.elapse(const Duration(seconds: 3));
+        player.says(buffering: false);
+        async.elapse(const Duration(seconds: 3));
+        expect(player.speed, 1.5);
       });
     });
 
@@ -247,6 +281,17 @@ void main() {
       });
     });
 
+    test('one that comes to by itself is left alone', () {
+      playing((async) {
+        // Silent, not ended: the player waits on it yet.
+        player.dies(place);
+        async.elapse(const Duration(seconds: 1));
+        player.says(position: place + const Duration(seconds: 1), buffering: false);
+        async.elapse(const Duration(seconds: 30));
+        expect(player.loads, isEmpty);
+      });
+    });
+
     test('stopped meanwhile, stays away', () {
       playing((async) {
         jellyfin.away = true;
@@ -277,11 +322,51 @@ void main() {
       playing((async) {
         for (var i = 0; i < 3; i++) {
           expect(player.ended, isFalse);
-          player.breakOff(place);
+          player.breakOff(place, cleanEnd: true);
           async.elapse(const Duration(seconds: 10));
         }
         expect(player.loads, hasLength(2));
         expect(player.ended, isTrue);
+      });
+    });
+
+    test('brought back and broken again at the same place by the network, is not at its end', () {
+      playing((async) {
+        for (var i = 0; i < 6; i++) {
+          player.breakOff(place);
+          async.elapse(const Duration(seconds: 12));
+        }
+        expect(player.ended, isFalse);
+        expect(player.loads, hasLength(6));
+      });
+    });
+
+    test('and is given up in the end, however often the server says yes to it', () {
+      playing((async) {
+        for (var i = 0; i < 400 && !now().errorPlaying; i++) {
+          player.breakOff(place);
+          async.elapse(const Duration(seconds: 12));
+        }
+        expect(player.ended, isFalse);
+        expect(now().errorPlaying, isTrue);
+        expect(player.loads.length, inInclusiveRange(100, 130));
+      });
+    });
+
+    test('a stream that will not open yet, with the server answering, is asked for again', () {
+      playing((async) {
+        player.wontOpen = true;
+        player.breakOff(place);
+        async.elapse(const Duration(minutes: 2));
+        expect(now().errorPlaying, isFalse);
+        expect(player.loads.length, greaterThan(5));
+        expect(player.loads.map((l) => l.at).toSet(), {place});
+        player.wontOpen = false;
+        async.elapse(const Duration(seconds: 15));
+        expect((now().playing, now().buffering), (true, false));
+        final loads = player.loads.length;
+        async.elapse(const Duration(minutes: 1));
+        expect(player.loads, hasLength(loads));
       });
     });
 
@@ -297,6 +382,19 @@ void main() {
         async.elapse(const Duration(minutes: 5));
         expect(jellyfin.asked, asked);
       });
+    });
+  });
+
+  test('a new film starts at the normal speed, on the player as on the screen', () {
+    playing((async) {
+      container.read(playbackRateProvider.notifier).state = 1.5;
+      unawaited(container.read(videoPlayerProvider).setSpeed(1.5));
+      expect(player.speed, 1.5);
+      final model = container.read(playBackModel)!;
+      final other = (model as DirectPlaybackModel).copyWith(item: model.item.copyWith(id: 'other'));
+      unawaited(container.read(videoPlayerProvider.notifier).loadPlaybackItem(other, Duration.zero));
+      async.elapse(const Duration(seconds: 3));
+      expect((player.speed, container.read(playbackRateProvider)), (1.0, 1.0));
     });
   });
 
@@ -328,9 +426,55 @@ void main() {
     expect(headed.takes(sent, film), isTrue, reason: 'the seek said back');
     expect(headed.takes(film, film), isFalse);
     expect(headed.place, sent);
-    expect(headed.takes(sent + const Duration(milliseconds: 40), film), isTrue);
-    expect(headed.place, isNull, reason: 'it is there');
-    expect(headed.takes(film, film), isTrue);
+  });
+
+  group('a skip of ten seconds with the server gone', () {
+    const film = Duration(hours: 2), from = Duration(minutes: 47), sent = Duration(minutes: 47, seconds: 10);
+    HeadedFor skipping() {
+      final headed = HeadedFor();
+      for (var ms = 0; ms <= 2000; ms += 50) {
+        headed.takes(from - const Duration(seconds: 2) + Duration(milliseconds: ms), film);
+      }
+      return headed..place = sent;
+    }
+
+    test('a late word from the place left is no arrival, and the end after it not believed', () {
+      final headed = skipping();
+      headed.takes(sent, film);
+      headed.takes(from + const Duration(milliseconds: 50), film);
+      headed.takes(from + const Duration(milliseconds: 100), film);
+      expect(headed.place, sent);
+      expect(headed.takes(film, film), isFalse);
+      expect(headed.place, sent);
+    });
+
+    test('playing on from there is the arrival, also far from the place asked for', () {
+      for (final landed in [sent + const Duration(milliseconds: 40), sent + const Duration(seconds: 25)]) {
+        final headed = skipping();
+        for (var ms = 0; ms <= 1000; ms += 50) {
+          expect(headed.takes(landed + Duration(milliseconds: ms), film), isTrue);
+        }
+        expect(headed.place, isNull, reason: '$landed');
+      }
+    });
+
+    test('nor is the end believed right after an arrival', () {
+      final headed = skipping();
+      for (var ms = 0; ms <= 1000; ms += 50) {
+        headed.takes(sent + Duration(milliseconds: ms), film);
+      }
+      expect(headed.takes(film, film), isFalse);
+    });
+
+    test('a film played or sent to its end is there', () {
+      final headed = HeadedFor();
+      for (var s = 7180; s <= 7200; s++) {
+        expect(headed.takes(Duration(seconds: s), film), isTrue);
+      }
+      headed.place = film - const Duration(seconds: 5);
+      expect(headed.takes(film - const Duration(seconds: 5), film), isTrue);
+      expect(headed.takes(film, film), isTrue);
+    });
   });
 
   test('a connection is dead once nothing about it changes, not while it is slow', () {

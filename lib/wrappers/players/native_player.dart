@@ -103,12 +103,15 @@ class NativePlayer extends BasePlayer implements VideoPlayerListenerCallback {
   /// film, and once it has failed.
   bool _wantsPlaying = false;
 
+  /// Where Media3 last said it stood, which a break does not change.
+  Duration _said = Duration.zero;
+
   @override
   bool get brokenOff => _brokenOff;
 
   /// The connection broke: Media3 has stopped for good, and until the film is
   /// loaded again it reads as loading where it stands, as mpv's does.
-  void _breakOff(Duration position, String detail) {
+  void _breakOff(Duration position, String detail, {bool cleanEnd = false}) {
     _brokenOff = true;
     _failureReported = true;
     lastState = lastState.update(
@@ -120,7 +123,7 @@ class NativePlayer extends BasePlayer implements VideoPlayerListenerCallback {
       updateChangeSource: true,
     );
     _stateController.add(lastState);
-    final failure = PlaybackFailure.brokeOff(position: position, detail: detail);
+    final failure = PlaybackFailure.brokeOff(position: position, detail: detail, cleanEnd: cleanEnd);
     _log.warning('film broken off: $failure');
     if (!_failures.isClosed) _failures.add(failure);
   }
@@ -211,20 +214,32 @@ class NativePlayer extends BasePlayer implements VideoPlayerListenerCallback {
 
   @override
   void onPlaybackStateChanged(PlaybackState state) {
-    if (_brokenOff) return;
     final position = Duration(milliseconds: state.position);
-    if (state.playing) {
-      _wantsPlaying = true;
-      if (!_opening) _started = true;
-    } else if (!state.buffering && !state.failed && !state.completed) {
-      _wantsPlaying = false;
+    final moved = (position - _said).abs() > const Duration(seconds: 1);
+    _said = position;
+    if (!_opening) {
+      _wantsPlaying = state.playWhenReady;
+      if (state.playing) _started = true;
+    }
+    if (_brokenOff) {
+      // Its own screen still plays, pauses and seeks it: how it comes back.
+      final byHand = state.changeSource == PlaybackChangeSource.user;
+      if (_wantsPlaying == lastState.playing && !(byHand && moved)) return;
+      lastState = lastState.update(
+        playing: _wantsPlaying,
+        position: byHand && moved ? position : null,
+        changeSource: state.changeSource,
+        updateChangeSource: true,
+      );
+      _stateController.add(lastState);
+      return;
     }
     if (state.completed &&
         _comesBack &&
         _started &&
         !_opening &&
         endedEarly(position: position, duration: Duration(milliseconds: state.duration))) {
-      _breakOff(position, 'ended early');
+      _breakOff(position, 'ended early', cleanEnd: true);
       return;
     }
     lastState = lastState.update(

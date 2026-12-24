@@ -438,6 +438,9 @@ class SimMember {
 
   /// How many of this member's next requests to join never get there.
   int joinsToFail = 0;
+
+  /// How much longer than the network a request to join takes.
+  Duration joinDelay = Duration.zero;
   int _connection = 0;
   DateTime _lastDelivery = clock.now();
 
@@ -508,6 +511,7 @@ class SimMember {
       joinsToFail--;
       throw http.ClientException('Connection closed before full header was received');
     }
+    if (request.url.path == '/SyncPlay/Join') await Future<void>.delayed(joinDelay);
     final answer = world.route(this, request);
     await Future<void>.delayed(world.downLatency(this));
     return answer;

@@ -86,6 +86,23 @@ void main() {
     });
   });
 
+  test('leaving while the request to get back in is on its way is leaving', () {
+    watching((async, world, a, b) {
+      b.joinDelay = const Duration(seconds: 3);
+      b.dropSocket(const Duration(seconds: 4));
+      async.elapse(const Duration(seconds: 6));
+      unawaited(b.sync.leaveGroup());
+      async.elapse(const Duration(seconds: 30));
+      expect((a.group.isInGroup, b.group.isInGroup), (true, false));
+      expect(world.server.groups.values.single.info()['Participants'], hasLength(1));
+      // And joining it again by hand is joining it.
+      b.joinDelay = Duration.zero;
+      unawaited(b.sync.joinGroup(a.group.groupId!));
+      async.elapse(const Duration(seconds: 30));
+      inStep(a, b);
+    });
+  });
+
   test('asleep for ten minutes with the group playing on: wakes, rejoins and is in step', () {
     watching((async, world, a, b) {
       b.sim.stall(const Duration(minutes: 10));

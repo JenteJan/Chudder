@@ -187,7 +187,8 @@ fun CustomVideoControls(
                     Key.MediaPlayPause -> {
                         player?.let {
                             VideoPlayerObject.setPendingPlaybackChangeSource(PlaybackChangeSource.USER)
-                            if (it.isPlaying) {
+                            // Also while it waits for film, or for the server to come back.
+                            if (it.playWhenReady) {
                                 it.pause()
                                 updateLastInteraction()
                             } else {
@@ -431,7 +432,8 @@ fun PlaybackButtons(
     val nextVideo = playbackData?.nextVideo
     val previousVideo = playbackData?.previousVideo
 
-    val isPlaying = state?.playing ?: false
+    // As its button acts: also while it waits for film.
+    val isPlaying = state?.playWhenReady ?: false
 
     val isTVMode by VideoPlayerObject.implementation.isTVMode.collectAsState(false)
 
@@ -472,7 +474,7 @@ fun PlaybackButtons(
             playing = isPlaying,
             onClick = {
                 VideoPlayerObject.setPendingPlaybackChangeSource(PlaybackChangeSource.USER)
-                if (player.isPlaying) {
+                if (player.playWhenReady) {
                     player.pause()
                     onPause()
                 } else {
