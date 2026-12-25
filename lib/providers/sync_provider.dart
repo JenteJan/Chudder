@@ -7,6 +7,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart' hide ConnectionState;
 
 import 'package:background_downloader/background_downloader.dart';
+import 'package:chopper/chopper.dart' show ChopperHttpException;
+import 'package:clock/clock.dart';
 import 'package:collection/collection.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
@@ -89,6 +91,10 @@ int _sizeOfDirectory(String path) {
 /// before that is left alone. Not being reached does not count.
 const _extrasTries = 5;
 
+/// How long watch progress the server refused is left before it is offered
+/// again.
+const _refusedProgressRest = Duration(minutes: 5);
+
 /// Every field the server gives for a single item, for asking for many at
 /// once: data.json is what the offline pages read, so a track fetched with
 /// the rest of its album has to hold as much as one fetched alone. Without
@@ -119,6 +125,10 @@ class SyncNotifier extends StateNotifier<SyncSettingsModel> {
   final String subPath = "Synced";
 
   bool updatingSyncStatus = false;
+
+  /// Watch progress the server answered with an error - most often for a title
+  /// it no longer has - and when. It stays marked as not sent.
+  final Map<String, DateTime> _refusedProgress = {};
 
   /// Items being removed, and everything under them. A removal takes a while
   /// (tasks to cancel, folders to delete), and in that time a second press of
@@ -196,17 +206,22 @@ class SyncNotifier extends StateNotifier<SyncSettingsModel> {
     try {
       final lastState = (await _db.getUnsyncedItems.get()).where((item) => item.userData != null).toList();
       for (final item in lastState) {
-        if (item.userData == null) continue;
-        final updatedItem =
-            await ref.read(jellyApiProvider).userItemsItemIdUserDataPost(itemId: item.id, body: item.userData);
-        if (updatedItem?.isSuccessful == true) {
-          final syncedItem = item.copyWith(unSyncedData: false);
-          await _db.insertItem(syncedItem);
-        } else {
-          break;
+        // Sent as whoever is signed in by now.
+        if (!mounted || item.userId != ref.read(userProvider)?.id) break;
+        final refused = _refusedProgress[item.id];
+        if (refused != null && clock.now().difference(refused) < _refusedProgressRest) continue;
+        try {
+          await ref.read(jellyApiProvider).userItemsItemIdUserDataPost(itemId: item.id, body: item.userData);
+        } on ChopperHttpException {
+          // An answer, so the rest can still go.
+          _refusedProgress[item.id] = clock.now();
+          continue;
         }
+        _refusedProgress.remove(item.id);
+        await _db.markSent(item);
       }
     } catch (e) {
+      // Not reached: the rest would fail the same way.
       // log('Error updating sync states: $e');
     } finally {
       updatingSyncStatus = false;
@@ -242,6 +257,7 @@ class SyncNotifier extends StateNotifier<SyncSettingsModel> {
       _artwork.wake(newConnection: true);
       filesClient.recycle();
       if (next != ConnectionState.offline) {
+        _refusedProgress.clear();
         updateSyncStates();
         _finishLists();
       }
@@ -260,6 +276,7 @@ class SyncNotifier extends StateNotifier<SyncSettingsModel> {
 
     // All of it is about the rows of the account that was.
     _toStart.clear();
+    _refusedProgress.clear();
     _unfinishedLists.clear();
     _artworkToWrite.clear();
     _extras.clear().ignore();

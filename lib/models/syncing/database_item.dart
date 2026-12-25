@@ -172,6 +172,21 @@ class AppDatabase extends _$AppDatabase {
     ));
   }
 
+  /// Takes the not-sent mark off the row of [item], whose watched state the
+  /// server has now. Not when that has changed since [item] was read: the
+  /// change is still to be sent.
+  Future<void> markSent(SyncedItem item) => transaction(() async {
+        final mine = databaseItems.id.equals(item.id) & databaseItems.userId.equals(item.userId);
+        final stored = await (selectOnly(databaseItems)
+              ..addColumns([databaseItems.userData])
+              ..where(mine))
+            .map((found) => found.read(databaseItems.userData))
+            .getSingleOrNull();
+        if (stored == null || jsonDecode(stored) != item.userData?.toJson()) return;
+        await (update(databaseItems)..where((_) => mine))
+            .write(const DatabaseItemsCompanion(unSyncedData: Value(false)));
+      });
+
   /// Every download's folder and artwork, for [SyncedArtwork]. Two columns
   /// and no [databaseConverter], which would read each row's data.json.
   Selectable<({String? path, ImagesData? images})> get getArtwork =>
