@@ -184,6 +184,64 @@ void main() {
     });
   });
 
+  group('a film left paused', () {
+    void leaves({
+      required TargetPlatform on,
+      required bool gone,
+      bool pausedFirst = false,
+      bool television = false,
+      bool inBackground = false,
+    }) => playing((async, device, session, logged) {
+      debugDefaultTargetPlatformOverride = on;
+      addTearDown(() => debugDefaultTargetPlatformOverride = TargetPlatform.windows);
+      final binding = WidgetsBinding.instance;
+      final controls = device.container.read(videoPlayerProvider);
+      void goes(AppLifecycleState state) {
+        binding.handleAppLifecycleStateChanged(state);
+        controls.didChangeAppLifecycleState(state);
+        async.elapse(const Duration(seconds: 3));
+      }
+
+      device.container.read(argumentsStateProvider.notifier).state = ArgumentsModel(
+        htpcMode: television,
+        leanBackMode: television,
+      );
+      device.container.read(videoPlayerSettingsProvider.notifier).setPlayVideoInBackground(inBackground);
+      goes(AppLifecycleState.resumed);
+      if (pausedFirst) {
+        controls.pause();
+        async.elapse(const Duration(seconds: 1));
+      }
+      goes(AppLifecycleState.paused);
+      AudioProcessingState state() => controls.playbackState.value.processingState;
+      expect(state() == AudioProcessingState.idle, gone);
+      if (!gone) return;
+      expect(controls.playbackState.value.controls, isEmpty);
+      // The player's own news does not bring it back.
+      async.elapse(const Duration(minutes: 1));
+      expect(state(), AudioProcessingState.idle);
+      goes(AppLifecycleState.resumed);
+      expect(state(), isNot(AudioProcessingState.idle));
+      expect(controls.playbackState.value.controls, contains(MediaControl.play));
+      expect(device.container.read(playBackModel), isNotNull);
+      controls.play();
+      async.elapse(const Duration(seconds: 1));
+      expect(device.sim.lastState.playing, isTrue);
+      expect(controls.playbackState.value.playing, isTrue);
+    });
+
+    test('has no notification on a phone until the app is back', () {
+      leaves(on: TargetPlatform.android, gone: true);
+      leaves(on: TargetPlatform.android, gone: true, pausedFirst: true);
+    });
+
+    test('keeps its controls on a television and where a video may play on', () {
+      leaves(on: TargetPlatform.android, gone: false, pausedFirst: true, television: true);
+      leaves(on: TargetPlatform.android, gone: false, pausedFirst: true, inBackground: true);
+      leaves(on: TargetPlatform.windows, gone: false, pausedFirst: true);
+    });
+  });
+
   test('the skips move the film', () {
     playing((async, phone, session, logged) {
       phone.sim.lastState = phone.sim.lastState.update(position: const Duration(minutes: 5));

@@ -386,7 +386,10 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
       _ => null,
     };
     Logger('Playback').info('Left the app with ${item.name} loaded: ${stay ?? 'pausing'}');
-    if (stay != null) return;
+    if (stay != null) {
+      _putSessionAway();
+      return;
+    }
 
     if (ref.read(videoPlayerSettingsProvider).playVideoInBackground) {
       _videoOutputOff = true;
@@ -399,7 +402,34 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
       await player.pause();
     } else {
       await pause();
+      _putSessionAway();
     }
+  }
+
+  /// Whether the media controls are gone because a film was left paused.
+  bool _sessionAway = false;
+
+  /// Takes the notification and the lock screen's controls away for a film
+  /// left paused on a phone: it stays where it was in the app, and a card
+  /// that starts only its sound, unseen, is of no use there. It comes back
+  /// with the app. Music keeps its card, as do a cast, a group, and a video
+  /// meant to play on in the background; a television has no card, and its
+  /// Assistant needs the session to go on with the film (see
+  /// [holdsOutsidePlay]).
+  void _putSessionAway() {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android || _sessionAway) return;
+    final lifecycle = WidgetsBinding.instance.lifecycleState;
+    if (lifecycle != AppLifecycleState.paused && lifecycle != AppLifecycleState.hidden) return;
+    final item = ref.read(playBackModel)?.item;
+    if (item == null || item is AudioModel || _isStopped || _player?.lastState.playing != false) return;
+    if (isCasting || _castConnecting || _player is NativePlayer || ref.read(isSyncPlayActiveProvider)) return;
+    if (ref.read(argumentsStateProvider).leanBackMode) return;
+    if (ref.read(videoPlayerSettingsProvider).playVideoInBackground) return;
+    _sessionAway = true;
+    _log.info('Film left paused: its media controls go until the app is back');
+    playbackState.add(
+      playbackState.value.copyWith(playing: false, processingState: AudioProcessingState.idle, controls: []),
+    );
   }
 
   /// Whether this player stepped out of its group's playback because the
@@ -408,6 +438,10 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
   bool _awayInBackground = false;
 
   Future<void> _onBackInApp() async {
+    if (_sessionAway) {
+      _sessionAway = false;
+      if (!_isStopped) unawaited(_refreshMediaControls(playing: _player?.lastState.playing ?? false));
+    }
     final playHeldAt = _playHeldAt;
     _playHeldAt = null;
     if (playHeldAt != null && clock.now().difference(playHeldAt) < heldPlayLasts && !_isStopped) {
@@ -1414,6 +1448,9 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
       // itself, a step through the music queue, a remote device reporting it
       // plays.
       if (value.playing && !_betweenItems) unawaited(_playbackBecameActive());
+      // Gone with a film left paused; only one that plays brings it back.
+      if (_sessionAway && !value.playing) return;
+      _sessionAway = false;
 
       // The player state ticks on every mpv time-pos update (~20x/s) and each
       // push here is a MediaSession.setPlaybackState binder call into
@@ -1839,6 +1876,7 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
 
   Future<void> _refreshMediaControls({PlaybackModel? model, required bool playing}) async {
     if (!ref.read(clientSettingsProvider).enableMediaKeys) return;
+    if (_sessionAway && !playing) return;
     final playbackModel = model ?? ref.read(playBackModel);
     if (playbackModel == null) return;
 
