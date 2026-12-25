@@ -53,6 +53,15 @@ class FakeDlnaTv {
   /// stopped.
   int stuckPlays = 0;
 
+  /// How many times Stop is refused, still hanging on the last stream.
+  int lostStops = 0;
+
+  /// The states it was in when it was told to stop.
+  final List<String> stoppedIn = [];
+
+  /// Calls its transition by a name of its own, as webOS does.
+  bool ownNames = false;
+
   /// How many addresses are still refused with 701, letting go of the last.
   int busyFor = 0;
 
@@ -113,7 +122,7 @@ class FakeDlnaTv {
     }
     switch (action) {
       case 'GetTransportInfo':
-        return _reply(request, 200, '<CurrentTransportState>$state</CurrentTransportState>');
+        return _reply(request, 200, '<CurrentTransportState>${ownNames && state == 'TRANSITIONING' ? 'LG_$state' : state}</CurrentTransportState>');
       case 'GetPositionInfo':
         final at = _base + _clock.elapsed;
         String two(int n) => n.toString().padLeft(2, '0');
@@ -131,6 +140,11 @@ class FakeDlnaTv {
         if (wanted > volumeMax) return _error(request, 601);
         volume = wanted;
       case 'Stop':
+        stoppedIn.add(state);
+        if (lostStops > 0) {
+          lostStops--;
+          return _error(request, 501);
+        }
         _halt('STOPPED');
       case 'SetAVTransportURI':
         if (state == 'PLAYING' || state == 'TRANSITIONING') return _error(request, 701);

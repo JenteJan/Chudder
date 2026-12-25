@@ -14,6 +14,9 @@ enum CastVerdict { plays, refuses, breaks, noPicture, hangs, stuck }
 /// runs a clock, tells its status on request, and answers for the item before
 /// just after a load, as real ones do.
 class FakeCastReceiver implements CastMessageTransport, RestartsReceiver {
+  /// Goes on saying where it was after a seek, as one still fetching does.
+  bool slowSeeks = false;
+
   FakeCastReceiver({this.judge});
 
   final CastVerdict Function(int load)? judge;
@@ -150,6 +153,7 @@ class FakeCastReceiver implements CastMessageTransport, RestartsReceiver {
       case 'STOP':
         end('CANCELLED');
       case 'SEEK':
+        if (slowSeeks) break;
         _base = Duration(milliseconds: ((message['currentTime'] as num) * 1000).round());
         _clock.reset();
     }

@@ -178,6 +178,10 @@ class CastMediaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPl
 
   /// Where a seek was sent, and when: what was said before it comes later.
   Duration? _seekedTo;
+
+  /// Where the device last said it was when it was sent there.
+  Duration? _seekedFrom;
+  Duration? _lastSaid;
   DateTime? _seekedAt;
 
   /// Play or pause was asked for while the device still loaded, when it takes
@@ -317,7 +321,7 @@ class CastMediaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPl
     _began = false;
     _settled = false;
     _hideOnceSettled = false;
-    _seekedTo = _seekOwed = null;
+    _seekedTo = _seekedFrom = _lastSaid = _seekOwed = null;
     _askedWhileLoading = false;
     _wantsPlay = play;
     _startedAt = startPosition;
@@ -364,7 +368,9 @@ class CastMediaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPl
     final direct = known ? way : await route?.urlFor(stream.url);
     if (load != _load || _closed) return;
     final film = listed
-        ? served == null ? null : _playlistAt(served, stream.url, fromServer: way != null)
+        ? served == null
+              ? null
+              : _playlistAt(served, stream.url, fromServer: way != null)
         : direct ?? served;
     if (film == null) return _giveUp('this device has no address on the network');
 
@@ -665,14 +671,17 @@ class CastMediaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPl
     return true;
   }
 
-  void _report(CastMediaStatus status, Duration? position, {bool? playing, required bool buffering}) => _update(
-    playing: playing,
-    buffering: buffering,
-    // While a seek waits to be sent the device still says where it was.
-    position: _seekTarget == null && !_beforeSeek(position) ? position : null,
-    duration: knownDuration?.call() ?? (status.duration == null ? null : _offset + status.duration!),
-    error: false,
-  );
+  void _report(CastMediaStatus status, Duration? position, {bool? playing, required bool buffering}) {
+    _lastSaid = position ?? _lastSaid;
+    _update(
+      playing: playing,
+      buffering: buffering,
+      // While a seek waits to be sent the device still says where it was.
+      position: _seekTarget == null && !_beforeSeek(position) ? position : null,
+      duration: knownDuration?.call() ?? (status.duration == null ? null : _offset + status.duration!),
+      error: false,
+    );
+  }
 
   bool _beforeSeek(Duration? position) {
     // Put on without playing, it says it is at the start until it has the place.
@@ -681,8 +690,13 @@ class CastMediaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPl
     if (_seekOwed != null) return true;
     final to = _seekedTo;
     if (to == null || position == null) return false;
-    return (position - to).abs() > const Duration(seconds: 10) &&
-        time.clock.now().difference(_seekedAt!) < const Duration(seconds: 8);
+    if (time.clock.now().difference(_seekedAt!) >= const Duration(seconds: 8)) return false;
+    final off = (position - to).abs();
+    // A step of ten seconds is told from the place before by which of the two
+    // is nearer: taken for having landed, a subtitle picked right after it
+    // started the film again from before the step.
+    final from = _seekedFrom;
+    return off > const Duration(seconds: 10) || (from != null && (position - from).abs() < off);
   }
 
   /// A codec the device lacks plays with its sound and a black screen, and
@@ -920,6 +934,7 @@ class CastMediaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPl
         _startedAt = target;
         _askedAt = target;
         _seekedTo = target;
+        _seekedFrom = _lastSaid;
         _seekedAt = time.clock.now();
         _standstill.reset();
         if (!_settled) _seekOwed = target;

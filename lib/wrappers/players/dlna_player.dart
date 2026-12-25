@@ -295,7 +295,8 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPlayer,
   /// meanwhile is only noted ([_wantsPlay]): the load carries it out.
   bool _handingOver = false;
 
-  /// This item was handed over again already because the renderer hung on it.
+  /// This item was handed over again already because the renderer hung on it,
+  /// and it has not played since.
   bool _gotStuck = false;
   bool _wantsPlay = false;
 
@@ -442,7 +443,8 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPlayer,
     // the poll would otherwise mistake for an external stop and tear down the
     // whole cast (dropping playback back to the phone).
     // An older load may have handed its stream over just now.
-    final overtakes = _loading;
+    // Or said yes to it, and is still getting it going.
+    final overtakes = _loading || _startAskedAt != null;
     final wasActive = _wasActive || overtakes;
     _loading = true;
     _statusPoll?.cancel();
@@ -541,6 +543,16 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPlayer,
       if (!_isTranscoding && _refusedFormat('SetAVTransportURI')) break;
       await Future<void>.delayed(const Duration(milliseconds: 1500));
       if (overtaken()) return;
+      // The Stop from before got lost on a television that hung on the last
+      // stream: it refuses every address until it has had one.
+      if (busy() && await _transportState() == 'TRANSITIONING') {
+        if (overtaken()) return;
+        _log.warning('"${renderer.name}" still hangs on the last stream; stopping it again');
+        await _command('Stop', '<InstanceID>0</InstanceID>');
+        if (overtaken()) return;
+        await _waitUntilStopped();
+        if (overtaken()) return;
+      }
       accepted = await handOver();
     }
     if (overtaken()) return;
@@ -661,7 +673,7 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPlayer,
       if (result == null && _lastSoapErrors['Play'] == null && !_wasActive && !_gotStuck) {
         final state = await _transportState();
         if (overtaken()) return;
-        if (state?.contains('TRANSITIONING') ?? false) {
+        if (state == 'TRANSITIONING') {
           _gotStuck = true;
           _log.warning('"${renderer.name}" is stuck on the stream; handing it over again');
           await loadVideo('', true, startPosition: _startPosition);
@@ -1260,7 +1272,15 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPlayer,
   Future<String?> _transportState() async {
     final reply = await _soap(renderer.avTransportControlUrl, _avTransport, 'GetTransportInfo',
         '<InstanceID>0</InstanceID>', timeout: _pollTimeout, quiet: true);
-    return reply == null ? null : _tag(reply, 'CurrentTransportState');
+    return _stateIn(reply);
+  }
+
+  /// The transport state in [reply]. webOS says LG_TRANSITIONING: not taken
+  /// for a television that is starting, it was given the next stream in the
+  /// middle of it, and got stuck.
+  static String? _stateIn(String? reply) {
+    final state = reply == null ? null : _tag(reply, 'CurrentTransportState');
+    return state != null && state.endsWith('_TRANSITIONING') ? 'TRANSITIONING' : state;
   }
 
   /// Renderers answer Stop before they have stopped, and refuse the next
@@ -1360,7 +1380,7 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPlayer,
 
     bool? playing;
     bool? buffering;
-    final transportState = _tag(transport, 'CurrentTransportState');
+    final transportState = _stateIn(transport);
     if (transportState == 'PLAYING' || transportState == 'PAUSED_PLAYBACK') _startAskedAt = null;
     switch (transportState) {
       case 'PLAYING':
@@ -1472,7 +1492,10 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPlayer,
       // For a transcode the renderer's RelTime is relative to the stream's
       // start position; add it back so the timeline shows the true position.
       position = relTime == null ? null : _streamStartOffset + relTime;
-      if (transportState == 'PLAYING' && relTime != null && relTime > const Duration(seconds: 1)) _ladder.played();
+      if (transportState == 'PLAYING' && relTime != null && relTime > const Duration(seconds: 1)) {
+        _ladder.played();
+        _gotStuck = false;
+      }
       // A transcode reports a bogus (tiny, growing) TrackDuration — use the
       // real duration we know from the item instead of collapsing the
       // timeline. A direct stream's duration is the real file length.
