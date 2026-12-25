@@ -90,8 +90,9 @@ class BoxSetNotifier extends StateNotifier<_CollectionSetModel> {
     if (!mounted) return;
     state = state.copyWith(collections: {for (final boxSet in boxSets) boxSet: known[boxSet.id]});
 
-    // The others a few rather than one after the other; each
-    // tick fills in as its answer arrives, until the dialog is closed. Only the ids are read, so the
+    // The others a few at a time rather than one after the other; each tick
+    // fills in as its answer arrives, until the dialog is closed. Only the
+    // ids are read, so the
     // server is told to leave out the watched state, the pictures and the
     // count: it used to send every film of every collection in full.
     await boxSets.where((boxSet) => !known.containsKey(boxSet.id)).mapConcurrent(6, (boxSet) async {
