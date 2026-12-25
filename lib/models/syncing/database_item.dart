@@ -160,6 +160,19 @@ class AppDatabase extends _$AppDatabase {
         ..where(databaseItems.userId.equals(userId)))
       .map((row) => (id: row.read(databaseItems.id)!, path: row.read(databaseItems.path)));
 
+  /// The video or track of every row that has one, without reading anything
+  /// else of it. Whether it is there is for the disk to say.
+  Selectable<({String id, String path})> get getMediaFiles => (selectOnly(databaseItems)
+        ..addColumns([databaseItems.id, databaseItems.path, databaseItems.videoFileName])
+        ..where(databaseItems.userId.equals(userId) &
+            databaseItems.path.isNotNull() &
+            databaseItems.videoFileName.isNotNull() &
+            databaseItems.videoFileName.equals('').not()))
+      .map((row) => (
+            id: row.read(databaseItems.id)!,
+            path: p.join(row.read(databaseItems.path)!, row.read(databaseItems.videoFileName)!),
+          ));
+
   /// The row of [item], and only while it is still in the same folder: the
   /// other accounts on this device can have downloaded the same item.
   Expression<bool> _rowOf(DatabaseItems tbl, SyncedItem item) =>
