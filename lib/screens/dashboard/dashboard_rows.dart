@@ -14,6 +14,7 @@ class DashboardRows extends StatelessWidget {
     required this.rows,
     required this.spacing,
     this.autoFocusFirst = true,
+    this.onNearEnd,
     super.key,
   });
 
@@ -23,6 +24,14 @@ class DashboardRows extends StatelessWidget {
   /// Whether the first row takes focus; the dashboard hands that to its
   /// banner when it has one.
   final bool autoFocusFirst;
+
+  /// One of the last few rows is being built: time to ask for more, where
+  /// there are more. Called again for each, and each time they are built.
+  final VoidCallback? onNearEnd;
+
+  /// How many rows from the end is near it: more than the remote passes in
+  /// the time a request takes.
+  static const _nearEnd = 3;
 
   @override
   Widget build(BuildContext context) {
@@ -44,13 +53,16 @@ class DashboardRows extends StatelessWidget {
         }
         return null;
       },
-      itemBuilder: (context, index) => KeyedSubtree(
-        key: rows[index].key ?? ValueKey(index),
-        child: FocusProvider(
-          autoFocus: autoFocusFirst && index == 0,
-          child: rows[index],
-        ),
-      ),
+      itemBuilder: (context, index) {
+        if (onNearEnd case final onNearEnd? when index >= rows.length - _nearEnd) Future.microtask(onNearEnd);
+        return KeyedSubtree(
+          key: rows[index].key ?? ValueKey(index),
+          child: FocusProvider(
+            autoFocus: autoFocusFirst && index == 0,
+            child: rows[index],
+          ),
+        );
+      },
       separatorBuilder: (context, index) => SizedBox(height: spacing),
     );
   }

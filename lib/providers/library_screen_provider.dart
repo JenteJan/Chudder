@@ -412,6 +412,13 @@ class LibraryScreen extends _$LibraryScreen {
   /// session. Last session's, shown from the snapshot, are dealt again.
   final Set<String> _genresDealt = {};
 
+  /// The genres of a library whose rows are not on screen yet: they come
+  /// under the ones there as the page nears its end. See [moreGenres].
+  final Map<String, List<GenreItems>> _genresToCome = {};
+
+  /// The libraries [moreGenres] is out for.
+  final Set<String> _dealingMore = {};
+
   /// The rows of the libraries shown this session, the most recent last.
   final _remembered = RecentCache<String, _LibraryRows>(_rememberedLibraries);
 
@@ -450,7 +457,10 @@ class LibraryScreen extends _$LibraryScreen {
     );
     _rowsShownFor = view.id;
     _remember(view.id, rows);
-    if (genres != null) _genresDealt.add(view.id);
+    if (genres != null) {
+      _genresDealt.add(view.id);
+      _genresToCome.remove(view.id);
+    }
     if (fromServer) {
       final answered = _serverAnswered[view.id] ??= {};
       if (recommendations != null) answered.add(_ServerPart.recommendations);
@@ -501,7 +511,10 @@ class LibraryScreen extends _$LibraryScreen {
     genres.then((result) {
       // Unless the rows have been let go of meanwhile (signed out), or the
       // library deals its own (see [_genresOf]).
-      if (_rowsLoadedFor != null && result.$1 != null) _show(viewModel, genres: result.$1);
+      final dealt = result.$1;
+      if (_rowsLoadedFor == null || dealt == null || _pickedOtherThan(viewModel)) return;
+      _show(viewModel, genres: dealt.rows);
+      _genresToCome[viewModel.id] = dealt.rest;
     }).ignore();
     if (failure case (final error, final stackTrace)) Error.throwWithStackTrace(error, stackTrace);
     return null;
@@ -672,8 +685,31 @@ class LibraryScreen extends _$LibraryScreen {
     return response.body?.items ?? [];
   }
 
-  /// The genre rows of [viewModel], or null to keep the ones it has.
-  Future<List<RecommendedModel>?> _genresOf(ViewModel viewModel) async {
+  /// The page is near the last of its rows: the next genres' go under them.
+  ///
+  /// A library can have forty genres of sixty titles each, of which a page
+  /// just opened shows two or three.
+  Future<void> moreGenres() async {
+    final view = state.selectedViewModel;
+    final rest = view == null ? null : _genresToCome[view.id];
+    if (view == null || rest == null || rest.isEmpty || _rowsShownFor != view.id || !_dealingMore.add(view.id)) return;
+    try {
+      final dealt = await _dealGenres(view, rest);
+      // Dealt anew meanwhile, or another library picked: then they are still
+      // to come when this one is back.
+      if (!identical(_genresToCome[view.id], rest) || _rowsShownFor != view.id || _pickedOtherThan(view)) return;
+      _show(view, genres: [..._rowsOf(view).genres, ...dealt.rows]);
+      _genresToCome[view.id] = dealt.rest;
+    } catch (_) {
+      // Still to come: asked for again the next time the page gets there.
+    } finally {
+      _dealingMore.remove(view.id);
+    }
+  }
+
+  /// The genre rows of [viewModel] and the genres left for [moreGenres], or
+  /// null to keep the ones it has.
+  Future<_DealtGenres?> _genresOf(ViewModel viewModel) async {
     // These rows are asked for `sortBy: random`, so asking again deals a new
     // hand: a refresh meant only to catch up on what has been watched replaced
     // every genre row with a different set of films, which reads as the page
@@ -687,6 +723,7 @@ class LibraryScreen extends _$LibraryScreen {
     // no request per genre. See [_showStoreRows].
     if ((await _snapshots.loadList(viewModel))?.complete ?? false) return null;
 
+    _genresToCome.remove(viewModel.id);
     final genres = await api.genresGet(
       sortBy: [ItemSortBy.sortname],
       sortOrder: [SortOrder.ascending],
@@ -701,11 +738,27 @@ class LibraryScreen extends _$LibraryScreen {
             [])
         .toList();
 
-    if (filteredGenres.isEmpty) return const [];
+    // Rows from last time are on screen, and may be scrolled to: all of them
+    // are replaced together, so the page does not end sooner than it did.
+    return _dealGenres(viewModel, filteredGenres, all: _rowsOf(viewModel).genres.isNotEmpty);
+  }
 
+  /// The rows of the first of [genres] that have anything in them, or of
+  /// [all], and the genres after those.
+  Future<_DealtGenres> _dealGenres(ViewModel viewModel, List<GenreItems> genres, {bool all = false}) async {
+    final rows = <RecommendedModel>[];
+    var rest = genres;
+    while (rest.isNotEmpty && (all || rows.isEmpty)) {
+      rows.addAll(await _genreRowsOf(viewModel, rest.take(_genresAtOnce).toList()));
+      rest = rest.skip(_genresAtOnce).toList();
+    }
+    return (rows: rows, rest: rest);
+  }
+
+  Future<List<RecommendedModel>> _genreRowsOf(ViewModel viewModel, List<GenreItems> genres) async {
     // A few at a time. A library can have forty genres, and forty requests
     // at once starved the rows above these of the connections they needed.
-    final results = await filteredGenres.mapConcurrent(_genresAtOnce, (genre) async {
+    final results = await genres.mapConcurrent(_genresAtOnce, (genre) async {
       final response = await api.itemsGet(
         parentId: viewModel.id,
         genreIds: [genre.id],
@@ -735,6 +788,7 @@ class LibraryScreen extends _$LibraryScreen {
     state = LibraryScreenModel();
     _remembered.clear();
     _genresDealt.clear();
+    _genresToCome.clear();
     _serverAnswered.clear();
     _rowsShownFor = null;
     _rowsLoadedFor = null;
@@ -748,6 +802,9 @@ typedef _LibraryRows = ({
   List<RecommendedModel> genres,
   List<RecommendedModel> store,
 });
+
+/// Genre rows, and the genres whose rows have not been asked for.
+typedef _DealtGenres = ({List<RecommendedModel> rows, List<GenreItems> rest});
 
 /// The parts of a library's rows the server answers for in one go.
 enum _ServerPart { recommendations, favourites }

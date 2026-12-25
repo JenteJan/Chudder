@@ -34,6 +34,8 @@ class _FakeJellyService implements JellyService {
   /// The genres of every library, and how many of them were asked for, and
   /// how many at the same time.
   List<String> genres = const [];
+  Set<String> emptyGenres = const {};
+  bool genresFail = false;
   int genresAsked = 0;
   int genresOut = 0;
   int mostGenresOut = 0;
@@ -43,7 +45,8 @@ class _FakeJellyService implements JellyService {
     mostGenresOut = math.max(mostGenresOut, ++genresOut);
     await Future<void>.delayed(Duration.zero);
     genresOut--;
-    return _ok(ServerQueryResult(items: [_item('In $genre')]));
+    if (genresFail) throw StateError('out of reach');
+    return _ok(ServerQueryResult(items: [if (!emptyGenres.contains(genre)) _item('In $genre')]));
   }
 
   /// What the server recommends, held open by a test that puts its own here.
@@ -282,14 +285,71 @@ void main() {
     expect(api.called('usersUserIdItemsResumeGet'), 1);
   });
 
-  test('the genres of a library are asked for six at a time', () async {
+  test('the genres of a library come six at a time, the next as the page nears its end', () async {
     final (container, api) = setUp([movies]);
     api.genres = [for (var i = 0; i < 20; i++) 'Genre $i'];
+    final notifier = container.read(libraryScreenProvider.notifier);
+    List<String> shown() => [
+          for (final row in container.read(libraryScreenProvider).genres) (row.name as Other).customLabel,
+        ];
+    await notifier.fetchAllLibraries(reuseKnownViews: true);
+    await pumpEventQueue(times: 200);
+    expect(api.genresAsked, 6);
+    expect(shown(), api.genres.take(6));
+
+    // Asked by every row near the end at once: one more hand.
+    notifier.moreGenres().ignore();
+    notifier.moreGenres().ignore();
+    await pumpEventQueue(times: 200);
+    expect(api.genresAsked, 12);
+    expect(shown(), api.genres.take(12));
+
+    // A refresh keeps the rows, and where they had got to.
+    await notifier.fetchAllLibraries();
+    await pumpEventQueue(times: 200);
+    expect(api.genresAsked, 12);
+
+    // Out of reach: still to come once the server is back.
+    api.genresFail = true;
+    await notifier.moreGenres();
+    expect(shown(), api.genres.take(12));
+    api.genresFail = false;
+    await notifier.moreGenres();
+    await notifier.moreGenres();
+    await notifier.moreGenres();
+    expect(shown(), api.genres);
+    expect(api.mostGenresOut, 6);
+    final asked = api.genresAsked;
+    await notifier.moreGenres();
+    expect(api.genresAsked, asked, reason: 'there are no more');
+  });
+
+  test('genres with nothing in them do not end the page', () async {
+    final (container, api) = setUp([movies]);
+    api.genres = [for (var i = 0; i < 20; i++) 'Genre $i'];
+    api.emptyGenres = {...api.genres.take(13)};
     await container.read(libraryScreenProvider.notifier).fetchAllLibraries(reuseKnownViews: true);
     await pumpEventQueue(times: 200);
+    expect(container.read(libraryScreenProvider).genres, hasLength(5));
+  });
 
-    expect(api.genresAsked, 20);
-    expect(api.mostGenresOut, 6);
-    expect(container.read(libraryScreenProvider).genres, hasLength(20));
+  test('more genres that land after another library was picked are still to come when it is back', () async {
+    final (container, api) = setUp([movies, shows]);
+    api.genres = [for (var i = 0; i < 20; i++) 'Genre $i'];
+    final notifier = container.read(libraryScreenProvider.notifier);
+    await notifier.fetchAllLibraries(reuseKnownViews: true);
+    await pumpEventQueue(times: 200);
+
+    final more = notifier.moreGenres();
+    await notifier.selectLibrary(shows);
+    await notifier.fetchAllLibraries();
+    await pumpEventQueue(times: 200);
+    await more;
+    expect(container.read(libraryScreenProvider).genres, hasLength(6), reason: 'the films under Shows');
+
+    await notifier.selectLibrary(movies);
+    expect(container.read(libraryScreenProvider).genres, hasLength(6));
+    await notifier.moreGenres();
+    expect(container.read(libraryScreenProvider).genres, hasLength(12));
   });
 }

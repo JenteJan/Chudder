@@ -359,6 +359,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> with SingleTicker
                       // The picker above holds the selection; a row taking it
                       // would drop the pad down the page on arrival.
                       autoFocusFirst: false,
+                      onNearEnd: library.moreGenres,
                       rows: [
                         ...recommendations.where((element) => element.posters.isNotEmpty).map(
                                 (element) => PosterRow(

@@ -53,7 +53,44 @@ Future<void> _pick(ScreenRender r, String library) async {
   expect(r.container.read(libraryScreenProvider).selectedViewModel?.id, library);
 }
 
+/// The genre whose row holds the selection.
+String? get _focusedGenre {
+  String? genre;
+  _focused?.visitAncestorElements((element) {
+    if (element.widget.key case ValueKey<String>(:final value) when value.startsWith('lib-genre-')) {
+      genre = value.substring('lib-genre-'.length);
+    }
+    return genre == null;
+  });
+  return genre;
+}
+
 void main() {
+  // The genre rows come six at a time, the next as the page nears its end:
+  // the remote going down reaches every one of them, in order, over a server
+  // that takes its time.
+  renderScreen('library tab genres', sizes: const [ScreenSize.tv], (r) async {
+    r.cat.responseDelay = (endpoint, _) => endpoint == 'itemsGet' ? const Duration(milliseconds: 200) : null;
+    await r.open('/libraries');
+    await r.settle(rounds: 40);
+    expect(r.container.read(libraryScreenProvider).genres, hasLength(6), reason: 'every genre was asked for at once');
+
+    focusNodeIn(_fullLibraryButton).requestFocus();
+    await r.tester.pump();
+    final walked = <String>[];
+    for (var press = 0; press < 40; press++) {
+      await r.tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      for (var i = 0; i < 3; i++) {
+        await r.tester.pump(const Duration(milliseconds: 100));
+      }
+      final genre = _focusedGenre;
+      if (genre != null && walked.lastOrNull != genre) walked.add(genre);
+    }
+    final genres = {for (final item in r.cat.all) ...?item.genres}.toList()..sort();
+    expect(genres.length, greaterThan(12));
+    expect(walked, genres);
+  });
+
   renderScreen('library tab page', sizes: const [ScreenSize.phone, ScreenSize.desktop, ScreenSize.tv], (r) async {
     await r.open('/libraries');
     expect(find.byType(LibraryScreen), findsOneWidget);
