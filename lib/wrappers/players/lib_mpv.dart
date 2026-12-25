@@ -39,6 +39,8 @@ import 'package:chudder/util/subtitle_position_calculator.dart';
 import 'package:chudder/util/subtitle_track_selection.dart';
 import 'package:chudder/wrappers/players/audio_output.dart';
 import 'package:chudder/wrappers/players/base_player.dart';
+import 'package:chudder/wrappers/players/browser_conversion_open.dart'
+    if (dart.library.js_interop) 'package:chudder/wrappers/players/browser_conversion_open_web.dart';
 import 'package:chudder/wrappers/players/browser_subtitles.dart';
 import 'package:chudder/wrappers/players/frame_rate_request.dart';
 import 'package:chudder/wrappers/players/mpv_properties.dart'
@@ -2059,9 +2061,14 @@ class LibMPV extends BasePlayer {
     await _applyStartTracks();
     // In a browser the last film's subtitle would play on over this one.
     _browserSubtitles.clear(_player?.platform);
+    Future<void> openMedia() => openOnTheWayTo(
+          _player,
+          startPosition,
+          () async => _player?.open(mpv.Media(url, start: mediaStart), play: play),
+        );
     if (!await _playPreopenedNext(url, mediaStart, play)) {
       await dropPreopenedNext();
-      await _player?.open(mpv.Media(url, start: mediaStart), play: play);
+      await openMedia();
     }
 
     _retryTimer?.cancel();
@@ -2108,7 +2115,7 @@ class LibMPV extends BasePlayer {
             log("Retrying to load video $url");
             await setStartPosition(startPosition);
             if (!stillWanted()) return;
-            await _player?.open(mpv.Media(url, start: mediaStart), play: play);
+            await openMedia();
             _retryTimer?.reset();
         }
       },
@@ -2138,7 +2145,8 @@ class LibMPV extends BasePlayer {
 
     if (startPosition != Duration.zero && kIsWeb) {
       // The browser starts every file at 0:00; it goes to the start as soon as
-      // it knows the length, before much of the beginning has played.
+      // it knows the length, before much of the beginning has played. A
+      // converted film is fetched from there already (see [openOnTheWayTo]).
       final player = _player;
       final loading = _loadCompleter;
       unawaited(player?.stream.duration
