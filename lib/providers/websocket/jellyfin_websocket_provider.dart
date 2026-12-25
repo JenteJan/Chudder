@@ -134,7 +134,9 @@ class JellyfinWebSocketController extends _$JellyfinWebSocketController {
       return;
     }
     log('JellyfinWebSocket: reviving socket on demand (state=${socket.currentState})');
-    await socket.forceReconnect();
+    // Not waited for: a server that is gone would hold the caller up for as
+    // long as the handshake may take.
+    unawaited(socket.revive());
   }
 
   bool get _isPhone => isPhonePlatform(
@@ -198,7 +200,7 @@ class JellyfinWebSocketController extends _$JellyfinWebSocketController {
           existing.deviceId == deviceId) {
         // Same credentials/server — just ensure it is up (connect() is a
         // no-op when already connected/connecting).
-        await existing.connect();
+        unawaited(existing.connect());
         return;
       }
 
@@ -227,7 +229,9 @@ class JellyfinWebSocketController extends _$JellyfinWebSocketController {
         _messageController.add(m);
       }
     });
-    await socket.connect();
+    // The handshake is not part of the operation: switching account while it
+    // was under way had to wait for it.
+    unawaited(socket.connect());
   }
 
   Future<void> _teardownSocket() async {
