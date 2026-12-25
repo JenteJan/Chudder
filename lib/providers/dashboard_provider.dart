@@ -30,6 +30,7 @@ import 'package:chudder/providers/settings/client_settings_provider.dart';
 import 'package:chudder/providers/settled_offline_provider.dart';
 import 'package:chudder/providers/user_data_updates_provider.dart';
 import 'package:chudder/providers/user_provider.dart';
+import 'package:chudder/providers/video_player_provider.dart';
 import 'package:chudder/providers/views_provider.dart';
 import 'package:chudder/util/continue_row.dart';
 import 'package:chudder/util/hidden_series.dart';
@@ -205,6 +206,17 @@ class DashboardNotifier extends StateNotifier<HomeModel> {
   /// the libraries; null while offline or while a fetch has not got that far.
   _RowKinds? _rowsBuiltFor;
 
+  /// The songs of the music that is on, and the albums they are on: the server
+  /// names what a song is in along with the song. Empty with anything else on.
+  Set<String> _playingMusic() {
+    final playing = ref.read(playBackModel);
+    if (playing == null || playing.item is! AudioModel) return const {};
+    return {
+      for (final song in [playing.item, ...playing.nextUpQueue, ...playing.queue])
+        if (song is AudioModel) ...{song.id, ?song.albumId, ?song.parentId},
+    };
+  }
+
   /// Progress the server has just reported, on the cards that are showing it.
   ///
   /// What belongs in these rows, and in what order, is still worked out by
@@ -227,7 +239,13 @@ class DashboardNotifier extends StateNotifier<HomeModel> {
         ])
           item.id: item.userData.played,
       };
-      if (update.byId.entries.any((entry) => shown[entry.key] != entry.value.played)) _refetchSoon();
+      final moved = {
+        for (final entry in update.byId.entries)
+          if (shown[entry.key] != entry.value.played) entry.key,
+      };
+      // A song moves none of these rows: with music on, every one that ended
+      // had them all fetched again.
+      if (moved.isNotEmpty && !_playingMusic().difference(shown.keys.toSet()).containsAll(moved)) _refetchSoon();
     }
 
     // One pass per row, and the same list back when the update says nothing

@@ -16,9 +16,13 @@ import 'package:chudder/jellyfin/row_item_fields.dart';
 import 'package:chudder/models/account_model.dart';
 import 'package:chudder/models/credentials_model.dart';
 import 'package:chudder/models/item_base_model.dart';
+import 'package:chudder/models/items/audio_model.dart';
 import 'package:chudder/models/items/channel_model.dart';
 import 'package:chudder/models/items/episode_model.dart';
 import 'package:chudder/models/items/item_shared_models.dart';
+import 'package:chudder/models/playback/direct_playback_model.dart';
+import 'package:chudder/models/playback/playback_model.dart';
+import 'package:chudder/models/playback/playback_queue_state.dart';
 import 'package:chudder/models/syncing/sync_settings_model.dart';
 import 'package:chudder/providers/sync_provider.dart';
 import 'package:chudder/providers/api_provider.dart';
@@ -31,6 +35,7 @@ import 'package:chudder/providers/settled_offline_provider.dart';
 import 'package:chudder/providers/shared_provider.dart';
 import 'package:chudder/providers/user_data_updates_provider.dart';
 import 'package:chudder/providers/user_provider.dart';
+import 'package:chudder/providers/video_player_provider.dart';
 import 'package:chudder/providers/views_provider.dart';
 
 final _refProvider = Provider<Ref>((ref) => ref);
@@ -1287,6 +1292,41 @@ void main() {
 
     updates.note('e2', const UserData(played: true));
     updates.note('e3', const UserData(played: true));
+    await Future<void>.delayed(const Duration(milliseconds: 400));
+    expect(api.count('nextup'), 2);
+  });
+
+  // Music in a pocket, over mobile data: every song that ended had all of the
+  // rows to carry on with fetched again.
+  test('a song that ends leaves the rows alone, an episode marked meanwhile does not', () async {
+    final done = refresh();
+    await settle();
+    api.answer('views', _libraries([('shows', CollectionType.tvshows)]));
+    api.answer('me', _FakeService.ok(const UserDto(id: 'user', name: 'someone')));
+    await settle();
+    api.answerAll('latest', _FakeService.ok(<BaseItemDto>[]));
+    for (final name in ['resume-Video', 'resume-Audio', 'resume-Book', 'nextup']) {
+      api.answer(name, _emptyItems);
+    }
+    await done;
+
+    final songs = [
+      for (final id in ['one', 'two'])
+        AudioModel.fromBaseDto(BaseItemDto(id: id, name: id, type: BaseItemKind.audio, albumId: 'album'), null),
+    ];
+    container.read(playBackModel.notifier).state = DirectPlaybackModel(
+      item: songs.last,
+      media: const Media(url: 'two'),
+      playbackQueue: PlaybackQueueState.fromQueue(songs, initialItemId: 'two'),
+    );
+    final updates = container.read(userDataUpdatesProvider.notifier);
+    // ignore: invalid_use_of_protected_member
+    updates.state = const UserDataUpdate({'one': UserData(played: true), 'album': UserData()});
+    await Future<void>.delayed(const Duration(milliseconds: 400));
+    expect(api.count('nextup'), 1);
+
+    // ignore: invalid_use_of_protected_member
+    updates.state = const UserDataUpdate({'two': UserData(played: true), 'episode': UserData(played: true)});
     await Future<void>.delayed(const Duration(milliseconds: 400));
     expect(api.count('nextup'), 2);
   });
