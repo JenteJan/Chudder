@@ -5,6 +5,8 @@ import 'package:chudder/jellyfin/jellyfin_open_api.swagger.dart';
 import 'package:chudder/models/item_base_model.dart';
 import 'package:chudder/models/items/person_model.dart';
 import 'package:chudder/providers/api_provider.dart';
+import 'package:chudder/providers/home_snapshot_provider.dart';
+import 'package:chudder/providers/user_provider.dart';
 
 /// A person's page, asked for while the pointer is still on their face.
 ///
@@ -15,8 +17,12 @@ import 'package:chudder/providers/api_provider.dart';
 /// back by the time the page is pushed.
 ///
 /// A page that was open before is kept too, so going back to someone shows
-/// them straight away while the page asks again underneath.
-final personDetailsPrefetchProvider = Provider<PersonDetailsPrefetch>(PersonDetailsPrefetch.new);
+/// them straight away while the page asks again underneath. One account's
+/// only, as what it has watched of them is.
+final personDetailsPrefetchProvider = Provider<PersonDetailsPrefetch>((ref) {
+  ref.watch(userProvider.select(homeSnapshotOwner));
+  return PersonDetailsPrefetch(ref);
+});
 
 /// The three requests a person's page waits on, all started at once.
 class PersonRequests {

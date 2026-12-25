@@ -9,6 +9,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:auto_route/auto_route.dart' show DeepLink;
 
 import 'package:chudder/util/gpu_memory.dart';
+import 'package:chudder/util/held_settings_store.dart';
 import 'package:chudder/util/instance_slot.dart';
 import 'package:chudder/widgets/keyboard/on_screen_keyboard.dart';
 import 'package:chudder/widgets/shared/frozen_frost.dart';
@@ -72,6 +73,7 @@ void main(List<String> args) async {
   // running). Played once the app is on its home screen.
   ExternalOpenQueue.instance.add(externalFilesFromArguments(args));
   unawaited(ExternalOpenChannel.attach(ExternalOpenQueue.instance));
+  HeldSettingsStore.install();
   final bootstrap = await bootstrapApplication(args);
   // The card's memory against Windows' budget: whether a game is in front,
   // and a line in the log when it changes.

@@ -25,6 +25,15 @@
   <meta name="referrer" content="no-referrer">
   <base href="$FLUTTER_BASE_HREF">
 
+  <!--
+    The app itself, 14 MB of it, is otherwise only asked for once the loader
+    has been fetched and run, and the engine's host only once the app has.
+    The same address and kind of request as the loader's own, or a browser
+    fetches it twice; a WebAssembly build would need its own files here.
+  -->
+  <link rel="preload" href="main.dart.js" as="script">
+  <link rel="preconnect" href="https://www.gstatic.com" crossorigin>
+
   <meta charset="UTF-8" />
   <meta content="IE=Edge" http-equiv="X-UA-Compatible" />
   <meta name="description" content="A simple cross-platform Jellyfin client." />

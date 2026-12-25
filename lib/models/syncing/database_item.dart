@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
+
 import 'package:drift/drift.dart';
 import 'package:drift_flutter/drift_flutter.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -14,6 +16,7 @@ import 'package:chudder/models/items/item_shared_models.dart';
 import 'package:chudder/models/items/media_segments_model.dart';
 import 'package:chudder/models/items/media_streams_model.dart';
 import 'package:chudder/models/items/trick_play_model.dart';
+import 'package:chudder/models/syncing/no_downloads_executor.dart';
 import 'package:chudder/models/syncing/sync_item.dart';
 import 'package:chudder/providers/user_provider.dart';
 
@@ -326,14 +329,11 @@ class AppDatabase extends _$AppDatabase {
   }
 
   static QueryExecutor _openConnection() {
+    if (kIsWeb) return NoDownloadsExecutor();
     return driftDatabase(
       name: _databseName,
       native: const DriftNativeOptions(
         databaseDirectory: getApplicationSupportDirectory,
-      ),
-      web: DriftWebOptions(
-        sqlite3Wasm: Uri.parse('sqlite3.wasm'),
-        driftWorker: Uri.parse('drift_worker.dart.js'),
       ),
     );
   }

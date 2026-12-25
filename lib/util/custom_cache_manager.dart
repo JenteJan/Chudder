@@ -163,11 +163,19 @@ enum ArtworkDevice {
   television;
 
   static ArtworkDevice get current {
-    if (kIsWeb) return ArtworkDevice.desktop;
+    if (kIsWeb) return inBrowser(defaultTargetPlatform);
     if (leanBackMode) return ArtworkDevice.television;
     if (Platform.isAndroid || Platform.isIOS) return ArtworkDevice.phone;
     return ArtworkDevice.desktop;
   }
+
+  /// A browser on [platform], which is the one it says it runs on: on a phone
+  /// it gives a page no more memory than an app gets there, and starts a page
+  /// that takes too much over.
+  static ArtworkDevice inBrowser(TargetPlatform platform) => switch (platform) {
+        TargetPlatform.android || TargetPlatform.iOS => ArtworkDevice.phone,
+        _ => ArtworkDevice.desktop,
+      };
 
   /// A phone gets at most a quarter gigabyte, a television box - often 2 GB
   /// of RAM, which the video decoder wants - an eighth, and a smaller box a

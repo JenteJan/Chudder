@@ -9,7 +9,9 @@ import 'package:chudder/models/item_base_model.dart';
 import 'package:chudder/models/items/episode_model.dart';
 import 'package:chudder/models/items/series_model.dart';
 import 'package:chudder/providers/api_provider.dart';
+import 'package:chudder/providers/home_snapshot_provider.dart';
 import 'package:chudder/providers/service_provider.dart';
+import 'package:chudder/providers/user_provider.dart';
 
 /// The episode a show's page will name on its play button, fetched ahead of
 /// the page.
@@ -23,7 +25,12 @@ import 'package:chudder/providers/service_provider.dart';
 /// The page itself goes through here too - [prefetch] returns the request
 /// already in flight - so there is one answer to the question, not two that
 /// might disagree.
-final seriesNextUpProvider = Provider<SeriesNextUpCache>(SeriesNextUpCache.new);
+///
+/// One account's only: which episode is next is that account's own.
+final seriesNextUpProvider = Provider<SeriesNextUpCache>((ref) {
+  ref.watch(userProvider.select(homeSnapshotOwner));
+  return SeriesNextUpCache(ref);
+});
 
 class SeriesNextUpCache {
   SeriesNextUpCache(this.ref);

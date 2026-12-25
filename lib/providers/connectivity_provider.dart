@@ -72,6 +72,8 @@ class ConnectivityStatus extends _$ConnectivityStatus {
   static Stream<List<ConnectivityResult>> Function() osConnectivityEvents = () => Connectivity().onConnectivityChanged;
   @visibleForTesting
   static Future<bool> Function(String baseUrl) probeServer = probeJellyfinReachable;
+  @visibleForTesting
+  static Future<PublicSystemInfo?> Function(String baseUrl) askLocalServer = fetchSystemInfoDynamic;
   /// Throws away every pooled connection: the API's and images', and the
   /// probe's own.
   @visibleForTesting
@@ -252,7 +254,7 @@ class ConnectivityStatus extends _$ConnectivityStatus {
       _onlineHeartbeat?.cancel();
       _graceTimer?.cancel();
       _graceRecheck?.cancel();
-      for (final timer in _oneOffs) {
+      for (final timer in [..._oneOffs, ..._localRechecks]) {
         timer.cancel();
       }
       subscription.cancel();
@@ -300,6 +302,7 @@ class ConnectivityStatus extends _$ConnectivityStatus {
         recycleConnections();
       }
       _openGrace();
+      LocalNetworkPermission.networkChanged();
       // Whether the local address answers is a property of the network,
       // not of the account: ask again from the new one.
       _refreshLocalConnection(force: true);
@@ -343,9 +346,13 @@ class ConnectivityStatus extends _$ConnectivityStatus {
     // Not the requests under way: the screen being returned to has often sent
     // its own by now, and they are on connections opened a moment ago.
     retireConnections();
+    LocalNetworkPermission.networkChanged();
     _openGrace();
     checkConnectivity();
     _restartRecoveryChecks();
+    // Only while the internet address is in use: the first answer after a
+    // wake is often lost, which is no reason to leave the local one.
+    if (!ref.read(localConnectionAvailableProvider)) _refreshLocalConnection(force: true);
   }
 
   /// Someone pressed a key, clicked or touched the screen. Cheap: called for
@@ -464,12 +471,41 @@ class ConnectivityStatus extends _$ConnectivityStatus {
     final newUrl = ref.read(userProvider.select((value) => value?.credentials.localUrl));
     if (!force && localUrl == newUrl) return;
     localUrl = newUrl;
-    final localConnection =
-        localUrl != null && localUrl?.isNotEmpty == true ? await fetchSystemInfoDynamic(normalizeUrl(localUrl!)) : null;
-    if (!ref.mounted) return;
-    final correctServerResponse =
-        localConnection?.id == ref.read(userProvider.select((value) => value?.credentials.serverId));
-    ref.read(localConnectionAvailableProvider.notifier).update((state) => correctServerResponse);
+    _cancelLocalRechecks();
+    final check = ++_localCheck;
+    await _checkLocalAddress(check);
+    if (!ref.mounted || check != _localCheck) return;
+    if (newUrl == null || newUrl.isEmpty || ref.read(localConnectionAvailableProvider)) return;
+    // The one second it gets is easily lost while wifi is still coming back,
+    // and nothing else asked again until the next change of network: the whole
+    // evening then went over the internet address.
+    for (final delay in _localRecheckDelays) {
+      _localRechecks.add(Timer(delay, () => _checkLocalAddress(check)));
+    }
+  }
+
+  static const _localRecheckDelays = [Duration(seconds: 2), Duration(seconds: 5)];
+  final List<Timer> _localRechecks = [];
+
+  /// Moves on with every new question about the local address: an answer to
+  /// an earlier one says nothing about the network or the account of now.
+  int _localCheck = 0;
+
+  void _cancelLocalRechecks() {
+    for (final timer in _localRechecks) {
+      timer.cancel();
+    }
+    _localRechecks.clear();
+  }
+
+  Future<void> _checkLocalAddress(int check) async {
+    final url = localUrl;
+    final answer = url != null && url.isNotEmpty ? await askLocalServer(normalizeUrl(url)) : null;
+    if (!ref.mounted || check != _localCheck) return;
+    final credentials = ref.read(userProvider)?.credentials;
+    final available = answer != null && credentials?.localUrl == url && answer.id == credentials?.serverId;
+    if (available) _cancelLocalRechecks();
+    ref.read(localConnectionAvailableProvider.notifier).update((state) => available);
   }
 
   /// The last probe line written (see [_logProbe]).

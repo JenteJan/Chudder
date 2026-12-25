@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:clock/clock.dart';
 import 'package:flutter/foundation.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
@@ -75,6 +76,22 @@ Duration reconnectDelay(
   return scaled > max ? max : scaled;
 }
 
+/// How long a handshake may take. Without a limit of its own it had the
+/// system's, which on Linux and Android is over two minutes.
+const kSocketHandshakeTimeout = Duration(seconds: 15);
+
+/// How long a handshake may be under way for someone who needs the socket now
+/// to wait for it rather than start over.
+const _handshakeIsFresh = Duration(seconds: 3);
+
+/// How long a reconnect waits for the old socket to be closed. The order
+/// matters to the server - it takes a closed socket for its session leaving -
+/// but a connection that died never says goodbye.
+const _closeWait = Duration(seconds: 2);
+
+/// How long the server gets to answer when the socket has gone quiet.
+const _silenceAnswer = Duration(seconds: 5);
+
 /// How long after the server says it is going away (a nightly restart, an
 /// update) a socket that drops or cannot connect is that restart, not a
 /// fault: a restart took about forty seconds before the socket was back.
@@ -98,7 +115,11 @@ class JellyfinWebSocket {
     required this.token,
     required this.deviceId,
     this.headers = const {},
+    @visibleForTesting this.open = connectWebSocket,
   });
+
+  /// Opens the connection. A seam for tests.
+  final WebSocketChannel Function(Uri uri, {Map<String, String> headers}) open;
 
   final String serverUrl;
   final String token;
@@ -112,6 +133,23 @@ class JellyfinWebSocket {
   final Map<String, String> headers;
 
   WebSocketChannel? _channel;
+
+  /// Whether [_channel]'s handshake is done.
+  bool _channelReady = false;
+
+  /// Which connection counts. It moves on with every connect, close and drop,
+  /// and whatever an earlier connection still has to say - a handshake that
+  /// comes through late, a done event - is ignored: two connects at once used
+  /// to leave both sockets up and every message handled twice.
+  int _generation = 0;
+
+  /// When the handshake under way was started.
+  DateTime? _connectingSince;
+
+  /// When this connection last brought anything, and whether the server
+  /// answers keep-alives on it (see [_keepAliveTick]).
+  DateTime? _lastHeard;
+  bool _keepAlivesAnswered = false;
   Timer? _keepAliveTimer;
   Timer? _reconnectTimer;
   int _reconnectAttempts = 0;
@@ -176,26 +214,61 @@ class JellyfinWebSocket {
 
     // Asking to connect revokes an earlier deliberate close.
     _closedByCaller = false;
+    _reconnectTimer?.cancel();
+    final generation = ++_generation;
+    unawaited(_dropChannel());
+    _connectingSince = clock.now();
     _updateState(WebSocketConnectionState.connecting);
 
     try {
       log('WebSocket: Connecting to $_redactedUri');
-      _channel = connectWebSocket(_webSocketUri, headers: headers);
-      await _channel!.ready;
+      final channel = _channel = open(_webSocketUri, headers: headers);
+      await channel.ready.timeout(kSocketHandshakeTimeout);
+      // Whoever moved on has closed this one.
+      if (generation != _generation) return;
 
+      _channelReady = true;
+      _lastHeard = null;
+      _keepAlivesAnswered = false;
       _updateState(WebSocketConnectionState.connected);
       _reconnectAttempts = 0;
 
-      _channel!.stream.listen(
-        _handleMessage,
-        onError: _handleError,
-        onDone: _handleDone,
+      channel.stream.listen(
+        (data) {
+          if (generation == _generation) _handleMessage(data);
+        },
+        onError: (Object error) => _handleError(generation, error),
+        onDone: () => _handleDone(generation),
       );
     } catch (e) {
+      if (generation != _generation) return;
       log('WebSocket connection failed: $e', expected: _restartExplains);
-      _updateState(WebSocketConnectionState.disconnected);
-      _scheduleReconnect();
+      _dropped();
     }
+  }
+
+  /// Lets go of the current channel and closes it. The answer is for the
+  /// caller who wants the server to have heard of the close first; it comes
+  /// within [_closeWait] whatever the connection does. A channel still in its
+  /// handshake is not waited for at all: its close only comes about once the
+  /// handshake is done, and never when that fails.
+  Future<void> _dropChannel() async {
+    final channel = _channel;
+    final ready = _channelReady;
+    _channel = null;
+    _channelReady = false;
+    if (channel == null) return;
+    final closed = channel.sink.close().then<void>((_) {}, onError: (_) {});
+    if (ready) await closed.timeout(_closeWait, onTimeout: () {});
+  }
+
+  /// The connection is gone and nobody asked for that: try again.
+  void _dropped() {
+    _generation++;
+    _keepAliveTimer?.cancel();
+    unawaited(_dropChannel());
+    _updateState(WebSocketConnectionState.disconnected);
+    _scheduleReconnect();
   }
 
   /// Disconnect from WebSocket
@@ -203,10 +276,11 @@ class JellyfinWebSocket {
     _reconnectTimer?.cancel();
     _keepAliveTimer?.cancel();
     _closedByCaller = true; // Prevent auto-reconnect
+    _generation++;
 
-    await _channel?.sink.close();
-    _channel = null;
+    final closed = _dropChannel();
     _updateState(WebSocketConnectionState.disconnected);
+    await closed;
   }
 
   /// Force reconnect (e.g., after app resume)
@@ -214,11 +288,28 @@ class JellyfinWebSocket {
   Future<void> forceReconnect() async {
     _reconnectTimer?.cancel();
     _keepAliveTimer?.cancel();
-    await _channel?.sink.close();
-    _channel = null;
+    final generation = ++_generation;
     _reconnectAttempts = 0;
+    final closed = _dropChannel();
     _updateState(WebSocketConnectionState.disconnected);
+    await closed;
+    // Someone else connected or closed it in the meantime.
+    if (generation != _generation) return;
     await connect();
+  }
+
+  /// For someone who needs the socket now: connects at once rather than when
+  /// the next try is due. A handshake that has only just begun is left to
+  /// finish, as starting over would only take longer.
+  Future<void> revive() async {
+    if (_currentState == WebSocketConnectionState.connected) return;
+    final since = _connectingSince;
+    if (_currentState == WebSocketConnectionState.connecting &&
+        since != null &&
+        clock.now().difference(since) < _handshakeIsFresh) {
+      return;
+    }
+    await forceReconnect();
   }
 
   /// Whether the server still answers on this socket: a keep-alive is sent
@@ -255,6 +346,7 @@ class JellyfinWebSocket {
   }
 
   void _handleMessage(dynamic data) {
+    _lastHeard = clock.now();
     try {
       final message = json.decode(data as String) as Map<String, dynamic>;
       final messageType = message['MessageType'] as String?;
@@ -271,6 +363,8 @@ class JellyfinWebSocket {
 
       if (_serverLeaving.contains(messageType)) _serverLeftAt = DateTime.now();
 
+      if (messageType == 'KeepAlive') _keepAlivesAnswered = true;
+
       // Handle ForceKeepAlive to set up keep-alive interval
       if (messageType == 'ForceKeepAlive') {
         final timeoutSeconds = message['Data'] as int? ?? 60;
@@ -284,27 +378,46 @@ class JellyfinWebSocket {
     }
   }
 
-  void _handleError(dynamic error) {
+  void _handleError(int generation, Object error) {
+    if (generation != _generation) return;
     log('WebSocket error: $error', expected: _restartExplains);
-    _updateState(WebSocketConnectionState.disconnected);
-    _scheduleReconnect();
+    _dropped();
   }
 
-  void _handleDone() {
+  void _handleDone(int generation) {
+    if (generation != _generation) return;
     log('WebSocket connection closed');
-    _keepAliveTimer?.cancel();
-
-    if (_currentState != WebSocketConnectionState.disconnected) {
-      _updateState(WebSocketConnectionState.disconnected);
-      _scheduleReconnect();
-    }
+    _dropped();
   }
 
   void _setupKeepAlive(int timeoutSeconds) {
     _keepAliveTimer?.cancel();
     // Send keep-alive at half the timeout interval
     final interval = Duration(seconds: (timeoutSeconds * 0.5).round());
-    _keepAliveTimer = Timer.periodic(interval, (_) => _sendKeepAlive());
+    _keepAliveTimer = Timer.periodic(interval, (_) => _keepAliveTick(Duration(seconds: timeoutSeconds)));
+  }
+
+  /// Sends the keep-alive, and looks whether the ones before it were
+  /// answered. A connection whose other end vanished - a router started anew,
+  /// a VPN gone, a night's sleep - counts as connected until the system gives
+  /// up on it, on a television or Linux a quarter of an hour later, and all
+  /// that time nothing the server tells arrives.
+  ///
+  /// Only where the server has answered one on this connection: one that
+  /// never does is not gone, and would be reconnected for ever. And only once
+  /// it has not answered this one either: a reconnect puts a SyncPlay member
+  /// out of its group, and after a sleep the messages may still be on their
+  /// way in.
+  Future<void> _keepAliveTick(Duration timeout) async {
+    final heard = _lastHeard;
+    if (!_keepAlivesAnswered || heard == null || clock.now().difference(heard) < timeout) {
+      _sendKeepAlive();
+      return;
+    }
+    final generation = _generation;
+    if (await answersWithin(_silenceAnswer) || generation != _generation) return;
+    log('WebSocket: nothing heard for ${clock.now().difference(heard).inSeconds}s, reconnecting');
+    await forceReconnect();
   }
 
   void _scheduleReconnect() {

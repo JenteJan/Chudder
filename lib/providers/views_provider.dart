@@ -190,7 +190,21 @@ class ViewsNotifier extends StateNotifier<ViewsModel> {
   /// in flight.
   Future<ViewsModel?>? _inFlight;
 
-  Future<ViewsModel?> fetchViews() => _inFlight ??= _fetchViews().whenComplete(() => _inFlight = null);
+  ///
+  /// Null when the account was switched on the way.
+  Future<ViewsModel?> fetchViews() {
+    final running = _inFlight;
+    if (running != null) return running;
+    late final Future<ViewsModel?> run;
+    run = _fetchViews().whenComplete(() {
+      if (identical(_inFlight, run)) _inFlight = null;
+    });
+    return _inFlight = run;
+  }
+
+  /// Moves on when the account goes: a fetch still under way is that
+  /// account's, and neither its libraries nor its rows are the next one's.
+  int _accountsLeft = 0;
 
   /// The Latest rows the server's [change] can move: those of the libraries
   /// it names, and any holding something it touches. Everything is fetched
@@ -316,6 +330,8 @@ class ViewsNotifier extends StateNotifier<ViewsModel> {
     _followConnectivity();
     if (inOfflineBlip(ref)) return state;
     final changes = _connectivityChanges;
+    final account = _accountsLeft;
+    bool sameAccount() => mounted && account == _accountsLeft;
     final listed = _listed = Completer<List<ViewModel>>();
     try {
       final showAllCollections = ref.read(clientSettingsProvider.select((value) => value.showAllCollectionTypes));
@@ -335,6 +351,10 @@ class ViewsNotifier extends StateNotifier<ViewsModel> {
       // A refusal is not "no libraries": read that way, an error status
       // emptied every Latest row. It fails the fetch and keeps them instead.
       final listedItems = (await api.usersUserIdViewsGet()).bodyOrThrow.items;
+      if (!sameAccount()) {
+        listed.complete(const []);
+        return null;
+      }
       _snapshot.remember(listedItems);
       final createdViews = listedItems?.map((e) => ViewModel.fromBodyDto(e, ref)).where((element) {
         return showAllCollections ? true : enableCollectionTypes.contains(element.collectionType);
@@ -373,6 +393,11 @@ class ViewsNotifier extends StateNotifier<ViewsModel> {
         await ref.read(userProvider.notifier).informationSettled;
       }
 
+      if (!sameAccount()) {
+        if (!listed.isCompleted) listed.complete(const []);
+        return null;
+      }
+
       // Gone offline or back on the way: some of what came back is that
       // "nothing".
       if (changes != _connectivityChanges) {
@@ -397,6 +422,10 @@ class ViewsNotifier extends StateNotifier<ViewsModel> {
       }
       return state;
     } catch (e) {
+      if (!sameAccount()) {
+        if (!listed.isCompleted) listed.complete(const []);
+        return null;
+      }
       if (!listed.isCompleted) listed.complete(state.dashboardViews);
       // Asked for and answered, if only with a failure: what waits for the
       // Latest rows waits no more.
@@ -471,6 +500,9 @@ class ViewsNotifier extends StateNotifier<ViewsModel> {
 
   void clear() {
     _fetches++;
+    _accountsLeft++;
+    _inFlight = null;
+    _listed = null;
     _answered = false;
     _lastFetchAnswered = false;
     state = ViewsModel();

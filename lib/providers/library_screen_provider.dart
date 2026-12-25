@@ -101,7 +101,9 @@ class LibraryScreen extends _$LibraryScreen {
     }
 
     final known = reuseKnownViews ? ref.read(viewsProvider).views : const <ViewModel>[];
-    final views = known.isNotEmpty ? known : (await ref.read(viewsProvider.notifier).fetchViews())?.views ?? [];
+    final views = known.isNotEmpty ? known : (await ref.read(viewsProvider.notifier).fetchViews())?.views;
+    // The account was switched on the way: the next one has its own.
+    if (views == null) return;
     state = state.copyWith(
       views: views.toList(),
     );

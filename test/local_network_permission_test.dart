@@ -1,3 +1,6 @@
+import 'dart:io';
+
+import 'package:clock/clock.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:chudder/util/local_network_permission.dart';
@@ -51,6 +54,61 @@ void main() {
     test('handles a missing address', () async {
       expect(await LocalNetworkPermission.isLocalUrl(null), isFalse);
       expect(await LocalNetworkPermission.isLocalUrl('   '), isFalse);
+    });
+  });
+
+  group('a name that is local at home and public elsewhere', () {
+    const url = 'https://jellyfin.example';
+    late List<InternetAddress> Function() answer;
+    late int lookups;
+
+    setUp(() {
+      lookups = 0;
+      LocalNetworkPermission.networkChanged();
+      LocalNetworkPermission.lookupHost = (_) async {
+        lookups++;
+        return answer();
+      };
+    });
+
+    tearDown(() {
+      LocalNetworkPermission.lookupHost = InternetAddress.lookup;
+      LocalNetworkPermission.networkChanged();
+    });
+
+    test('is asked for again on another network, and only then', () async {
+      answer = () => [InternetAddress('192.168.1.10')];
+      expect(await LocalNetworkPermission.isLocalUrl(url), isTrue);
+      expect(await LocalNetworkPermission.isLocalUrl(url), isTrue);
+      expect(lookups, 1);
+
+      answer = () => [InternetAddress('8.8.8.8')];
+      LocalNetworkPermission.networkChanged();
+      expect(await LocalNetworkPermission.isLocalUrl(url), isFalse);
+      expect(await LocalNetworkPermission.isLocalUrl(url), isFalse);
+      expect(lookups, 2);
+    });
+
+    test('an answer from the network before is not kept for the next one', () async {
+      answer = () => [InternetAddress('192.168.1.10')];
+      final before = LocalNetworkPermission.isLocalUrl(url);
+      LocalNetworkPermission.networkChanged();
+      answer = () => [InternetAddress('8.8.8.8')];
+      await before;
+      expect(await LocalNetworkPermission.isLocalUrl(url), isFalse);
+    });
+
+    test('a lookup that failed holds for a moment, not for the session', () async {
+      var now = DateTime(2026);
+      await withClock(Clock(() => now), () async {
+        answer = () => throw const SocketException('DNS not up yet');
+        expect(await LocalNetworkPermission.isLocalUrl(url), isFalse);
+        answer = () => [InternetAddress('192.168.1.10')];
+        expect(await LocalNetworkPermission.isLocalUrl(url), isFalse);
+        expect(lookups, 1);
+        now = now.add(const Duration(seconds: 16));
+        expect(await LocalNetworkPermission.isLocalUrl(url), isTrue);
+      });
     });
   });
 }
