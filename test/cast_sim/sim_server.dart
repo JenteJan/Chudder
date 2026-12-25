@@ -522,6 +522,7 @@ class TvEngine {
     uri = address;
     wantsPlay = play;
     state = TvState.loading;
+    knowsPlace = play;
     _startClock = start;
     plan = null;
     _pieces = null;
@@ -607,7 +608,14 @@ class TvEngine {
     );
   }
 
+  /// Put on without playing, it knows a moment later at which place it is.
+  bool knowsPlace = true;
+
   void _second() {
+    if (!knowsPlace && state != TvState.loading) {
+      knowsPlace = true;
+      onChange();
+    }
     _stood = state == TvState.paused ? _stood + 1 : 0;
     if (hasScreensaver && _stood >= 600) covered = true;
     if ((stuck || covered) && state == TvState.loading) return;

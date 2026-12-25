@@ -171,7 +171,7 @@ class SimChromecast extends SimDevice implements CastMessageTransport, RestartsR
           'mediaSessionId': _session,
           'playerState': state,
           'idleReason': ?_idle,
-          'currentTime': _theirs ? 40 : tv.clock,
+          'currentTime': _theirs ? 40 : (tv.knowsPlace ? tv.clock : 0),
           if (tv.state != TvState.idle && tv.plan != null) 'videoInfo': {'width': 1920, 'height': 1080},
           if (request == 0 || random.nextBool()) 'media': ?_media,
         },

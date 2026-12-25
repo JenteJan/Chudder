@@ -151,7 +151,7 @@ class LocalMediaProxy {
   Duration pieceLimit = const Duration(seconds: 25);
 
   /// What [fetch] brings, asked for again while the server is away.
-  Future<HttpClientResponse> _patiently(Future<HttpClientResponse> Function() fetch, int request) async {
+  Future<HttpClientResponse> _patiently(Future<HttpClientResponse> Function() fetch) async {
     final until = time.clock.now().add(pieceLimit);
     final secret = _secret;
     bool over() => time.clock.now().isAfter(until) || secret != _secret;
@@ -163,10 +163,20 @@ class LocalMediaProxy {
       } on IOException {
         if (over()) rethrow;
       }
-      if (request == _mediaRequests) _dryAt = null;
-      await Future<void>.delayed(const Duration(milliseconds: 1500));
+      _dryAt = null;
+      _askingAgain++;
+      try {
+        await Future<void>.delayed(const Duration(milliseconds: 1500));
+      } finally {
+        _askingAgain--;
+      }
     }
   }
+
+  /// A piece is being asked for again: the renderer waits for the server, and
+  /// has nothing to be helped with.
+  bool get asksAgain => _askingAgain > 0;
+  int _askingAgain = 0;
 
   Future<void> _servePlaylist(HttpRequest request, {required bool master}) async {
     final response = request.response;
@@ -468,7 +478,7 @@ class LocalMediaProxy {
         return upstreamReq.close();
       }
 
-      final upstreamResp = isPiece ? await _patiently(fetch, mediaRequest) : await fetch();
+      final upstreamResp = isPiece ? await _patiently(fetch) : await fetch();
       answered = upstreamResp.statusCode < 400;
       if (!answered && mediaRequest == _mediaRequests) upstreamBroke = true;
 

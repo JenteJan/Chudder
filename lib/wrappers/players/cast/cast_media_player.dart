@@ -91,6 +91,10 @@ class CastMediaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPl
   /// The kinds of file the device did not play as a playlist.
   final Set<String?> _refusedPlaylists;
 
+  /// The kinds it did play as one: when one of those never begins, that is not
+  /// what is wrong.
+  final Set<String?> _playedPlaylists = {};
+
   /// The next load is no playlist, whatever became of the last.
   bool _asOneStream = false;
 
@@ -489,6 +493,7 @@ class CastMediaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPl
         if (under > const Duration(milliseconds: 200)) {
           _began = true;
           _fresh = false;
+          if (_handed case final handed? when handed.wholeFilm) _playedPlaylists.add(handed.format);
           if (_direct case final url?) route?.markReached(url);
           _detour = null;
           _feed.value = _direct == null ? RemoteFeed.throughApp : RemoteFeed.direct;
@@ -504,8 +509,12 @@ class CastMediaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPl
           _watchedFeed = false;
         }
         _retries.played(_ladder.current?.step, under);
-        _report(status, position, playing: true, buffering: !_began);
-        if (_began && _seekTarget == null && position != null && _standstill.stands(position)) _stoodStill(position);
+        final waits = _proxy.asksAgain && _seekTarget == null;
+        if (waits) _standstill.reset();
+        _report(status, position, playing: true, buffering: !_began || waits);
+        if (!waits && _began && _seekTarget == null && position != null && _standstill.stands(position)) {
+          _stoodStill(position);
+        }
       case CastMediaState.paused:
         _startWatch?.cancel();
         _openWatch?.cancel();
@@ -657,6 +666,9 @@ class CastMediaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPl
   );
 
   bool _beforeSeek(Duration? position) {
+    // Put on without playing, it says it is at the start until it has the place.
+    final starting = !_began && (_handed?.canSeek ?? false) && _startedAt > const Duration(seconds: 10);
+    if (starting && position != null && position < const Duration(seconds: 1)) return true;
     final to = _seekedTo;
     if (to == null || position == null) return false;
     return (position - to).abs() > const Duration(seconds: 10) &&
@@ -690,17 +702,19 @@ class CastMediaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPl
     final tried = _ladder.current;
     _log.info('"$deviceName" does not play this (${tried?.format ?? 'unknown format'}, ${tried?.step.name}): $why');
     final from = _seekTarget ?? (_began ? lastState.position : _askedAt);
+    // It took the stream and never began, without a word of what is wrong with
+    // it: that says nothing about the format until a receiver started anew does
+    // the same.
+    final late = reported == StreamFailure.slow;
+    final stuck = late && _heard && !_proxy.waitsForServer;
+    final known = _playedPlaylists.contains(_handed?.format);
+    if (stuck && known && _handed!.wholeFilm && _restartReceiver(from, why)) return;
     if (_leavesPlaylist(why, from, itself: !_began || reported == StreamFailure.format, reported: reported)) return;
     if (_goesThroughApp(why, from)) {
       // Refused there too, it was the film.
       _ladder.onceMore(reported);
       return;
     }
-    // It took the stream and never began, without a word of what is wrong with
-    // it: that says nothing about the format until a receiver started anew does
-    // the same.
-    final late = reported == StreamFailure.slow;
-    final stuck = late && _heard && !_proxy.waitsForServer;
     if (stuck && _restartReceiver(from, why)) return;
     final onFresh = stuck && _fresh;
     _fresh = false;
@@ -745,7 +759,7 @@ class CastMediaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPl
     _log.info('$why - not as a playlist, but as one stream');
     // Slow with nothing delivered, it was the server.
     final heard = _proxy.playlistGiven && (reported != StreamFailure.slow || _direct != null || _proxy.delivered);
-    if (itself && heard) _refusedPlaylists.add(handed.format);
+    if (itself && heard && !_playedPlaylists.contains(handed.format)) _refusedPlaylists.add(handed.format);
     _asOneStream = true;
     unawaited(loadVideo('', _wantsPlay, startPosition: from));
     return true;
