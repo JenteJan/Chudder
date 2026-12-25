@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:math';
 
 import 'package:chopper/chopper.dart';
 import 'package:http/http.dart' as http;
@@ -458,16 +459,12 @@ class User extends _$User {
       newList.remove(value);
     }
     newList.add(value);
-    userState = state?.copyWith(searchQueryHistory: newList);
+    // The newest are at the end.
+    final kept = newList.sublist(max(0, newList.length - _searchesKept));
+    userState = state?.copyWith(searchQueryHistory: kept);
   }
 
-  void removeSearchQuery(String value) {
-    userState = state?.copyWith(
-      searchQueryHistory: state?.searchQueryHistory ?? []
-        ..remove(value)
-        ..take(50),
-    );
-  }
+  static const _searchesKept = 50;
 
   void clearSearchQuery() {
     userState = state?.copyWith(searchQueryHistory: []);
