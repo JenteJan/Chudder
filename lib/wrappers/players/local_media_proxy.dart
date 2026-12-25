@@ -144,6 +144,30 @@ class LocalMediaProxy {
   /// it plays the picture: up to 4.1 it takes the name.
   static final _avcLevel = RegExp(r'(avc[13]\.[0-9a-f]{4})([0-9a-f]{2})', caseSensitive: false);
 
+  /// How long the server may be away before the renderer hears of it: it gives
+  /// up the whole film over one piece it did not get, with a minute of it still
+  /// to play.
+  @visibleForTesting
+  Duration pieceLimit = const Duration(seconds: 25);
+
+  /// What [fetch] brings, asked for again while the server is away.
+  Future<HttpClientResponse> _patiently(Future<HttpClientResponse> Function() fetch, int request) async {
+    final until = time.clock.now().add(pieceLimit);
+    final secret = _secret;
+    bool over() => time.clock.now().isAfter(until) || secret != _secret;
+    while (true) {
+      try {
+        final response = await fetch();
+        if (response.statusCode < 500 || over()) return response;
+        await response.drain<void>();
+      } on IOException {
+        if (over()) rethrow;
+      }
+      if (request == _mediaRequests) _dryAt = null;
+      await Future<void>.delayed(const Duration(milliseconds: 1500));
+    }
+  }
+
   Future<void> _servePlaylist(HttpRequest request, {required bool master}) async {
     final response = request.response;
     final asks = request.connectionInfo?.remoteAddress.address;
@@ -438,9 +462,13 @@ class LocalMediaProxy {
     }
     var answered = false;
     try {
-      final upstreamReq = await _client.openUrl(request.method, Uri.parse(upstream));
-      if (range != null) upstreamReq.headers.set(HttpHeaders.rangeHeader, range);
-      final upstreamResp = await upstreamReq.close();
+      Future<HttpClientResponse> fetch() async {
+        final upstreamReq = await _client.openUrl(request.method, Uri.parse(upstream));
+        if (range != null) upstreamReq.headers.set(HttpHeaders.rangeHeader, range);
+        return upstreamReq.close();
+      }
+
+      final upstreamResp = isPiece ? await _patiently(fetch, mediaRequest) : await fetch();
       answered = upstreamResp.statusCode < 400;
       if (!answered && mediaRequest == _mediaRequests) upstreamBroke = true;
 

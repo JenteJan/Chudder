@@ -76,9 +76,16 @@ void main() {
   group('the playlist is given', () {
     late HttpServer server;
     late LocalMediaProxy proxy;
+    var failing = 0;
     setUp(() async {
       server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      failing = 0;
       server.listen((request) async {
+        if (failing > 0) {
+          failing--;
+          request.response.statusCode = 503;
+          return request.response.close();
+        }
         request.response.write(
           switch (request.uri.pathSegments.last) {
             'master.m3u8' => '#EXTM3U\nmain.m3u8?ApiKey=k\n',
@@ -132,6 +139,18 @@ void main() {
         final asked = main.resolve('piece?of=${Uri.encodeQueryComponent(other)}');
         expect((await ask('$asked')).$1, 404, reason: other);
       }
+    });
+
+    test('and a piece the server did not have for a moment is asked for again', () async {
+      final url = await hand(fromServer: false);
+      failing = 2;
+      final piece = Uri.parse(url).resolve('piece?of=hls1%2Fmain%2F1.mp4');
+      expect(await ask('$piece'), (200, 'piece of /hls1/main/1.mp4?ApiKey=k'));
+      expect(failing, 0);
+      proxy.pieceLimit = Duration.zero;
+      failing = 2;
+      expect((await ask('$piece')).$1, 503);
+      expect(proxy.upstreamBroke, isTrue);
     });
 
     test('and to nobody else who learned its address', () async {

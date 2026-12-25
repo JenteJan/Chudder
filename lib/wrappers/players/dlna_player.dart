@@ -517,9 +517,9 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPlayer,
         );
     var accepted = await handOver();
     // A television still letting go of the stream before this one refuses the
-    // next (701), for a quarter of a minute after it got stuck; a transcode the server has only just
-    // started can be too slow for its first look at the address (716). Asking
-    // again changes nothing for a file it does not play.
+    // next (701), for a quarter of a minute after it got stuck; a transcode the
+    // server has only just started can be too slow for its first look at the
+    // address (716). Asking again changes nothing for a file it does not play.
     bool busy() => _lastSoapErrors['SetAVTransportURI'] == '701';
     for (var retry = 1;
         accepted == null && !overtaken() && (busy() ? retry <= 9 : retry == 1);
