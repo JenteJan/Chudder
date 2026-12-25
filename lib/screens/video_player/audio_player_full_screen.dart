@@ -76,7 +76,8 @@ class _AudioPlayerFullScreenState extends ConsumerState<AudioPlayerFullScreen> {
     if (newImage == null) return;
     final provider = newImage.imageProvider;
     final newColor = await getDominantColor(provider);
-    if (!mounted) return;
+    // Another song by now: its own cover was asked, and may have answered.
+    if (!mounted || newColor == dominantColor || lastItem?.id != currentItem.id) return;
     setState(() {
       dominantColor = newColor;
     });
@@ -85,7 +86,6 @@ class _AudioPlayerFullScreenState extends ConsumerState<AudioPlayerFullScreen> {
   @override
   void initState() {
     super.initState();
-    fetchAlbumDominantColor();
     _lyricsPositionTimer = Timer.periodic(const Duration(milliseconds: 120), (_) {
       final position = ref.read(videoPlayerProvider).lastState?.position;
       if (position != null) {
@@ -1173,6 +1173,9 @@ class _AudioPlayerControlsState extends ConsumerState<_AudioPlayerControls> {
       children: [
         FladderSlider(
           thumbWidth: widget.wide ? 14 : 12,
+          // As the video's bar: a slide over the pixel a second moves it was
+          // frames drawn for nothing, all through the song.
+          animation: Duration.zero,
           value: _sliderPosition.inMilliseconds.toDouble().clamp(0, playback.duration.inMilliseconds.toDouble()),
           min: 0,
           max: playback.duration.inMilliseconds > 0 ? playback.duration.inMilliseconds.toDouble() : 1,
