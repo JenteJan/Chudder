@@ -184,42 +184,42 @@ dependency_overrides:
   media_kit:
     git:
       url: https://github.com/JenteJan/media-kit.git
-      ref: eb7af0225168a4b7035dc124e0fa61784cace864
+      ref: 09317ead56921fb3fa6441a5424d32fe301b5d29
       path: ./media_kit
   media_kit_video:
     git:
       url: https://github.com/JenteJan/media-kit.git
-      ref: eb7af0225168a4b7035dc124e0fa61784cace864
+      ref: 09317ead56921fb3fa6441a5424d32fe301b5d29
       path: ./media_kit_video
   media_kit_libs_video:
     git:
       url: https://github.com/JenteJan/media-kit.git
-      ref: eb7af0225168a4b7035dc124e0fa61784cace864
+      ref: 09317ead56921fb3fa6441a5424d32fe301b5d29
       path: ./libs/universal/media_kit_libs_video
   media_kit_libs_android_video:
     git:
       url: https://github.com/JenteJan/media-kit.git
-      ref: eb7af0225168a4b7035dc124e0fa61784cace864
+      ref: 09317ead56921fb3fa6441a5424d32fe301b5d29
       path: libs/android/media_kit_libs_android_video
   media_kit_libs_ios_video:
     git:
       url: https://github.com/JenteJan/media-kit.git
-      ref: eb7af0225168a4b7035dc124e0fa61784cace864
+      ref: 09317ead56921fb3fa6441a5424d32fe301b5d29
       path: libs/ios/media_kit_libs_ios_video
   media_kit_libs_macos_video:
     git:
       url: https://github.com/JenteJan/media-kit.git
-      ref: eb7af0225168a4b7035dc124e0fa61784cace864
+      ref: 09317ead56921fb3fa6441a5424d32fe301b5d29
       path: libs/macos/media_kit_libs_macos_video
   media_kit_libs_windows_video:
     git:
       url: https://github.com/JenteJan/media-kit.git
-      ref: eb7af0225168a4b7035dc124e0fa61784cace864
+      ref: 09317ead56921fb3fa6441a5424d32fe301b5d29
       path: libs/windows/media_kit_libs_windows_video
   media_kit_libs_linux:
     git:
       url: https://github.com/JenteJan/media-kit.git
-      ref: eb7af0225168a4b7035dc124e0fa61784cace864
+      ref: 09317ead56921fb3fa6441a5424d32fe301b5d29
       path: libs/linux/media_kit_libs_linux
 
 dev_dependencies:
