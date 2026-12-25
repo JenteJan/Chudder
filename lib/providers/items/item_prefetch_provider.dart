@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:chudder/models/item_base_model.dart';
@@ -16,18 +18,37 @@ import 'package:chudder/providers/items/series_next_up_provider.dart';
 /// One place that knows, per kind of item, what its detail page waits on - a
 /// show waits on its next-up episode, a film on its streams - so a card does
 /// not have to. Every card calls [ItemPrefetch.prefetch] from its hover and
-/// focus, and [ItemBaseModel.navigateTo] calls it again on the way out, so a
-/// card that forgot still gets the request started a transition earlier than
-/// the page could have.
+/// [ItemPrefetch.prefetchOnceResting] from its focus, and
+/// [ItemBaseModel.navigateTo] calls the first again on the way out, so a card
+/// that forgot still gets the request started a transition earlier than the
+/// page could have.
 ///
 /// Anything this does not know about is a no-op; add a case here, not in a
 /// card, when a page gains something worth asking for ahead.
 final itemPrefetchProvider = Provider<ItemPrefetch>(ItemPrefetch.new);
 
 class ItemPrefetch {
-  ItemPrefetch(this.ref);
+  ItemPrefetch(this.ref) {
+    ref.onDispose(() => _rest?.cancel());
+  }
 
   final Ref ref;
+
+  /// Longer than a held arrow key stays on one card.
+  static const restBeforeFetch = Duration(milliseconds: 200);
+
+  Timer? _rest;
+
+  /// [prefetch], once the selection has rested on the card it just came to. A
+  /// walk along a row asked for every page it passed, all of them in front of
+  /// the one it was on its way to.
+  void prefetchOnceResting(ItemBaseModel? item) => onceResting(() => prefetch(item));
+
+  /// The same for a card that knows itself what to fetch.
+  void onceResting(void Function() fetch) {
+    _rest?.cancel();
+    _rest = Timer(restBeforeFetch, fetch);
+  }
 
   void prefetch(ItemBaseModel? item) {
     switch (item) {

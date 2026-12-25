@@ -92,7 +92,7 @@ class PosterListItem extends ConsumerWidget {
               onFocusChanged: (focus) {
                 if (focus) {
                   context.ensureVisible();
-                  ref.read(itemPrefetchProvider).prefetch(poster);
+                  ref.read(itemPrefetchProvider).prefetchOnceResting(poster);
                 }
               },
               onSecondaryTapDown: (details) async {

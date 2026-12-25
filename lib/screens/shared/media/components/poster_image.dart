@@ -210,12 +210,10 @@ class _PosterImageState extends ConsumerState<PosterImage> {
     final showProgress = poster.inProgress && poster.type != FladderItemType.book;
     final isFavourite = poster.userData.isFavourite;
 
-    // Fetched while the pointer is still on the poster, so that pressing it
-    // opens a page that already knows which episode it is about. A show carries
-    // no episode of its own; without this the header waits for a request that
-    // cannot start until the page exists.
-    void prefetchNextUp() => ref.read(itemPrefetchProvider).prefetch(poster);
-
+    // What the page needs is fetched while the pointer or the remote is still
+    // on the poster, so that pressing it opens a page that already knows which
+    // episode it is about. A show carries no episode of its own; without this
+    // the header waits for a request that cannot start until the page exists.
     final button = FocusButton(
       ringOnHover: true,
       borderRadius: radius,
@@ -223,7 +221,7 @@ class _PosterImageState extends ConsumerState<PosterImage> {
       // starts the fetch, and only a change is passed on.
       onHover: (hovering) {
         if (hovering == _hovered) return;
-        if (hovering) prefetchNextUp();
+        if (hovering) ref.read(itemPrefetchProvider).prefetch(poster);
         _hovered = hovering;
         _updateHighlight();
       },
@@ -239,7 +237,7 @@ class _PosterImageState extends ConsumerState<PosterImage> {
         }
       },
       onFocusChanged: (focused) {
-        if (focused) prefetchNextUp();
+        if (focused) ref.read(itemPrefetchProvider).prefetchOnceResting(poster);
         _warmDetailPoster(focused);
         _focused = focused;
         _updateHighlight();

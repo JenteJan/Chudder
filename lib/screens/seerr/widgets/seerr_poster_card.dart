@@ -86,7 +86,6 @@ class _SeerrPosterCardState extends ConsumerState<SeerrPosterCard> {
 
     final baseItemModel = poster.itemBaseModel;
 
-    void prefetchDetails() => ref.read(itemPrefetchProvider).prefetch(baseItemModel);
 
     void openRequestDetails() => openSeerrDetails(context, poster);
 
@@ -119,12 +118,12 @@ class _SeerrPosterCardState extends ConsumerState<SeerrPosterCard> {
       // Same as a library poster: ask for what the page will need while
       // the pointer is still here, so it opens complete.
       onHover: (hovering) {
-        if (hovering) prefetchDetails();
+        if (hovering) ref.read(itemPrefetchProvider).prefetch(baseItemModel);
         _hovered = hovering;
         _updateHighlight();
       },
       onFocusChanged: (focused) {
-        if (focused) prefetchDetails();
+        if (focused) ref.read(itemPrefetchProvider).prefetchOnceResting(baseItemModel);
         _focused = focused;
         _updateHighlight();
         onFocusChanged?.call(focused);
