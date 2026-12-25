@@ -40,6 +40,14 @@ server {
     add_header Referrer-Policy "no-referrer" always;
     add_header Content-Security-Policy "object-src 'none'; base-uri 'self'" always;
 
+    # The app is 14 MB as it is and 4 MB compressed: send the compressed copies
+    # the image was built with. To a proxy in front of this too, which often
+    # asks in HTTP/1.0.
+    gzip_static on;
+    gzip_vary on;
+    gzip_proxied any;
+    gzip_http_version 1.0;
+
     location / {
         root /usr/share/nginx/html;
         index index.html;
@@ -63,6 +71,14 @@ server {
     add_header X-Content-Type-Options "nosniff" always;
     add_header Referrer-Policy "no-referrer" always;
     add_header Content-Security-Policy "object-src 'none'; base-uri 'self'" always;
+
+    # The app is 14 MB as it is and 4 MB compressed: send the compressed copies
+    # the image was built with. To a proxy in front of this too, which often
+    # asks in HTTP/1.0.
+    gzip_static on;
+    gzip_vary on;
+    gzip_proxied any;
+    gzip_http_version 1.0;
 
     # Handle the subpath
     location $WEBPATH {
