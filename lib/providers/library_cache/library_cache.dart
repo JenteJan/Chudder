@@ -834,10 +834,25 @@ class LibraryCache {
 
   /// Every thing of the library, a page at a time. False when it is not kept
   /// after all.
+  ///
+  /// Goes on where an earlier fetch was cut short - the app closed, the
+  /// connection gone - rather than from the start, which on a slow connection
+  /// might never get to the end. What moved in the meantime is put right after
+  /// it, as for any library not opened for a while.
   Future<bool> _fetchWhole(ViewModel view, LibraryList list, String owner, Set<String> types, int epoch) async {
+    final goesOn = !list.complete && list.meta.synced != null && setEquals(list.types, types);
+    if (!goesOn && !list.complete && list.length > 0) {
+      // Of an older fetch, or of other kinds: not the first so many things.
+      final result = await _write(
+        list,
+        LibraryWrite(owner: owner, library: view.id, remove: list._byId.keys.toList()),
+        epoch: epoch,
+      );
+      if (result == null || !_stillWanted(epoch, owner)) return false;
+    }
     final seen = <String>{};
-    DateTime? synced;
-    var start = 0;
+    DateTime? synced = goesOn ? list.meta.synced : null;
+    var start = goesOn ? list.length : 0;
     int? total;
     while (true) {
       await afterPlaybackStart(ref, wanted: () => !_disposed, pause: _pause);
@@ -861,6 +876,9 @@ class LibraryCache {
           body: bytes,
           items: _decoded(response, bytes),
           types: types,
+          // From when the first things are: a fetch that goes on later asks
+          // what changed since.
+          synced: start == 0 && !list.complete ? synced : null,
         ),
         epoch: epoch,
         asked: asked,
@@ -885,16 +903,21 @@ class LibraryCache {
       LibraryWrite(
         owner: owner,
         library: view.id,
-        keepOnly: seen,
+        keepOnly: goesOn ? null : seen,
         complete: true,
         synced: synced,
-        checked: DateTime.now().toUtc(),
+        checked: goesOn ? null : DateTime.now().toUtc(),
       ),
       epoch: epoch,
     );
     if (result == null || !_stillWanted(epoch, owner)) return false;
     await _evict(owner, keep: view.id, epoch: epoch);
-    await _refold(view, list, owner, epoch);
+    if (goesOn) {
+      if (!await _fetchChanged(view, list, owner, epoch)) return false;
+      await _check(view, list, owner, epoch);
+    } else {
+      await _refold(view, list, owner, epoch);
+    }
     return true;
   }
 
@@ -1388,6 +1411,10 @@ class LibraryCache {
   /// Every write asked for so far, done: for the tests.
   @visibleForTesting
   Future<void> get idle => _queue;
+
+  /// Whether a library is being brought up to date: for the tests.
+  @visibleForTesting
+  bool get busy => _syncing.isNotEmpty;
 
   void dispose() {
     _disposed = true;
