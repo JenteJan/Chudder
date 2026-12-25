@@ -9,14 +9,24 @@ import 'package:flutter/material.dart';
 /// opens on hover - left the chip reading Random and the grid in the order
 /// it had, with the next page in the new one.
 ///
-/// Count each run where it starts, with [started] at the top of the
-/// indicator's onRefresh; [show] then waits out a run already going and
-/// starts another. Several asks during one run start one more, not one each.
+/// The indicator's onRefresh goes through [run]; [show] then waits out a run
+/// already going and starts another. Several asks during one run start one
+/// more, not one each.
 class RefreshAgain {
   int _runs = 0;
+  int _ended = 0;
 
-  /// Call first thing in the indicator's onRefresh.
-  void started() => _runs++;
+  bool get running => _runs > _ended;
+
+  /// The indicator's onRefresh, doing [refresh].
+  Future<void> run(Future<void> Function() refresh) async {
+    _runs++;
+    try {
+      await refresh();
+    } finally {
+      _ended++;
+    }
+  }
 
   /// Starts a refresh of [indicator] once no other is running. Returns when
   /// that refresh is done, or as soon as [mounted] says the page has gone.

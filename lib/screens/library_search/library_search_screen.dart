@@ -318,8 +318,10 @@ class _LibrarySearchScreenState extends ConsumerState<LibrarySearchScreen> {
   /// A change to the filters. Answered from the library kept on the device
   /// (see [LibrarySearchNotifier.answersLocally]) the new posters are there
   /// at once, so the server is asked behind them without the pull indicator.
+  /// So it is while a refresh still runs: the indicator is up already, and
+  /// that one's answer is for the filters before.
   Future<void> refreshSearch() async {
-    if (libraryProvider.answersLocally) {
+    if (libraryProvider.answersLocally || (_refreshAgain.running && libraryProvider.wasInitialized)) {
       final refresh = libraryProvider.initRefresh(parentIds: widget.parentId ?? []);
       if (scrollController.hasClients) scrollController.jumpTo(0);
       await refresh;
@@ -878,8 +880,7 @@ class _LibrarySearchScreenState extends ConsumerState<LibrarySearchScreen> {
                         refreshKey: refreshKey,
                         autoFocus: false,
                         contextRefresh: false,
-                        onRefresh: () async {
-                          _refreshAgain.started();
+                        onRefresh: () => _refreshAgain.run(() async {
                           final filter = incomingFilter();
                           if (libraryProvider.mounted) {
                             return libraryProvider.initRefresh(
@@ -887,7 +888,7 @@ class _LibrarySearchScreenState extends ConsumerState<LibrarySearchScreen> {
                               filters: filter,
                             );
                           }
-                        },
+                        }),
                         refreshOnStart: false,
                         liveUpdates: LiveLibraryUpdates(
                           applyNow: (change) {
