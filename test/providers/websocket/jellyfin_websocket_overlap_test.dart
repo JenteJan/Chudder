@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:logging/logging.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
 import 'package:chudder/providers/websocket/jellyfin_websocket.dart';
@@ -143,6 +144,36 @@ void main() {
       socket.revive();
       async.flushMicrotasks();
       expect(channels, hasLength(2));
+    });
+  });
+
+  test('a server that stays away is a warning once, and again after it was back', () {
+    fakeAsync((async) {
+      Logger.root.level = Level.ALL;
+      final warnings = <String>[];
+      final records = Logger('WebSocket').onRecord.listen((record) {
+        if (record.level >= Level.WARNING) warnings.add(record.message);
+      });
+      void fail() {
+        channels.last.handshake.completeError(Exception('refused'));
+        async.elapse(const Duration(seconds: 31));
+      }
+
+      socket.connect();
+      for (var i = 0; i < 5; i++) {
+        fail();
+      }
+      expect(channels.length, greaterThan(5), reason: 'it goes on trying');
+      expect(warnings, hasLength(1));
+
+      channels.last.handshake.complete();
+      async.flushMicrotasks();
+      channels.last.incoming.close();
+      async.elapse(const Duration(seconds: 3));
+      fail();
+      fail();
+      expect(warnings, hasLength(2));
+      records.cancel();
     });
   });
 

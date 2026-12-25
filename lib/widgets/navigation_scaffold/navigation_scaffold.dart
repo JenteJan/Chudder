@@ -113,14 +113,17 @@ class _NavigationScaffoldState extends ConsumerState<NavigationScaffold> {
           !(ref.read(dashboardProvider).hasContinueRows && !ref.read(dashboardProvider).fromSnapshot)) {
         ref.read(dashboardProvider.notifier).refresh().ignore();
       }
-      context.router.addListener(() {
-        _key.currentState?.closeDrawer();
-      });
+      if (mounted) _router = context.router..addListener(_closeDrawer);
     });
   }
 
+  StackRouter? _router;
+
+  void _closeDrawer() => _key.currentState?.closeDrawer();
+
   @override
   void dispose() {
+    _router?.removeListener(_closeDrawer);
     _orphanedPlaybackTimer?.cancel();
     _barShown.dispose();
     super.dispose();

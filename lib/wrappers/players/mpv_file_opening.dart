@@ -56,6 +56,44 @@ class MpvFileOpening {
   }
 }
 
+/// Tells [onArrived], once, that the file being opened has come in: it has a
+/// length, and is not loading.
+///
+/// One per load, and [cancel]led by the next. A load that was replaced left
+/// its own behind, and that one could take a last word about the old file for
+/// the arrival of the new one, which was then not tried again when it hung.
+class FileArrival {
+  FileArrival({
+    required Stream<bool> buffering,
+    required Stream<Duration> duration,
+    required Duration Function() lengthNow,
+    required void Function() onArrived,
+  }) {
+    void arrived() {
+      cancel();
+      onArrived();
+    }
+
+    _heard = [
+      buffering.listen((loading) {
+        if (!loading && lengthNow() > Duration.zero) arrived();
+      }),
+      duration.listen((length) {
+        if (length > Duration.zero) arrived();
+      }),
+    ];
+  }
+
+  List<StreamSubscription<Object>> _heard = const [];
+
+  void cancel() {
+    for (final subscription in _heard) {
+      subscription.cancel();
+    }
+    _heard = const [];
+  }
+}
+
 /// mpv's `playback-restart`: playback (re)started, after an open or a seek.
 const mpvEventPlaybackRestart = 21;
 

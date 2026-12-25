@@ -92,6 +92,16 @@ void main() {
     expect(runs, 1);
   });
 
+  testWidgets('a page that is gone leaves no focus node behind', (tester) async {
+    await pumpPage(tester);
+    await tester.pump(const Duration(seconds: 1));
+    final node = tester
+        .widget<Focus>(find.descendant(of: find.byType(PullToRefresh), matching: find.byType(Focus)).first)
+        .focusNode!;
+    await tester.pumpWidget(const SizedBox());
+    expect(() => node.addListener(() {}), throwsFlutterError);
+  });
+
   testWidgets('a slow first load brings the spinner down late and still runs once', (tester) async {
     loadTime = const Duration(seconds: 1);
     await pumpPage(tester);

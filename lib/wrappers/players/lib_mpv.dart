@@ -577,6 +577,7 @@ class LibMPV extends BasePlayer {
   final Duration _maxRetryDuration = const Duration(minutes: 1);
   final Duration _currentRetryDuration = const Duration(seconds: 5);
   Completer<void>? _loadCompleter;
+  FileArrival? _arrival;
   final List<StreamSubscription> _playerStreamSubs = [];
   double _preferredVolume = 100;
   int _crossfadeGeneration = 0;
@@ -1974,6 +1975,7 @@ class LibMPV extends BasePlayer {
   Future<void> loadVideo(String url, bool play, {Duration startPosition = Duration.zero}) async {
     // Here well before the first line is.
     unawaited(loadSubtitleFont());
+    _arrival?.cancel();
     _loadCompleter = Completer<void>();
     _brokenOff = false;
     _deadStreamWatch?.cancel();
@@ -2125,25 +2127,15 @@ class LibMPV extends BasePlayer {
     );
 
     // Wait for the player to be ready
-    if (_loadCompleter?.isCompleted == false) {
-      StreamSubscription? subBuffering;
-      StreamSubscription? subDuration;
-
-      void onReady() {
-        if (_loadCompleter?.isCompleted == true) return;
-        _finishedLoading();
-        subBuffering?.cancel();
-        subDuration?.cancel();
-      }
-
-      subBuffering = _player?.stream.buffering.listen((event) {
-        if (event == false && (_player?.state.duration ?? Duration.zero) > Duration.zero) {
-          onReady();
-        }
-      });
-      subDuration = _player?.stream.duration.listen((event) {
-        if (event > Duration.zero) onReady();
-      });
+    final opened = _player;
+    if (opened != null && _loadCompleter?.isCompleted == false) {
+      _arrival?.cancel();
+      _arrival = FileArrival(
+        buffering: opened.stream.buffering,
+        duration: opened.stream.duration,
+        lengthNow: () => opened.state.duration,
+        onArrived: _finishedLoading,
+      );
     }
 
     if (startPosition != Duration.zero && kIsWeb) {
