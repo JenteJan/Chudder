@@ -63,6 +63,12 @@ class _LockScreenState extends ConsumerState<LockScreen> with WidgetsBindingObse
     hackyFixForBlackNavbar();
   }
 
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
   void handleLogin(AccountModel user) {
     ref.read(lockScreenActiveProvider.notifier).update((state) => false);
     poppingLockScreen = true;
