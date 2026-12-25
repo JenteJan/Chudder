@@ -1459,15 +1459,37 @@ class VideoPlayerNotifier extends StateNotifier<MediaControlsWrapper> {
   /// Whether what plays is still the queue [growing] is fetching the rest of.
   bool queueGrowsBy(Object growing) => identical(ref.read(playBackModel)?.playbackQueue.growing, growing);
 
+  /// The list last completed, by what fetched it.
+  ({Object growing, List<ItemBaseModel> whole, Set<String> started})? _grown;
+  ProviderSubscription<PlaybackModel?>? _growsAgain;
+
   /// Puts the rest of the [whole] list around the [started] first of it, once
-  /// it is in; see [PlaybackQueueState.growing]. Not in a group started in
-  /// the meantime, whose queue is the server's.
+  /// it is in; see [PlaybackQueueState.growing].
+  ///
+  /// A load under way then - the next pressed, another quality - is still
+  /// making its model from the queue as it was, and puts the short one back
+  /// as it ends: that one is completed too.
   void completeQueue(List<ItemBaseModel> whole, {required Object growing, required Set<String> started}) {
-    final model = ref.read(playBackModel);
-    if (model == null || !queueGrowsBy(growing) || _groupOwnsQueue) return;
+    _grown = (growing: growing, whole: whole, started: started);
+    _growsAgain ??= ref.listen(playBackModel, (_, next) {
+      final growing = next?.playbackQueue.growing;
+      if (growing != null && identical(growing, _grown?.growing)) scheduleMicrotask(_completeGrown);
+    });
+    _completeGrown();
+  }
+
+  void _completeGrown() {
+    final grown = _grown;
+    if (!mounted || grown == null || !queueGrowsBy(grown.growing)) return;
+    // A group's queue is the server's, unless the group is only what played
+    // here: its next is then this one's.
+    if (_groupOwnsQueue && _group.groupQueue.length > 1) return;
+    final model = ref.read(playBackModel)!;
     ref
         .read(playBackModel.notifier)
-        .update((_) => model.updatePlaybackQueue(model.playbackQueue.completedWith(whole, started: started)));
+        .update(
+          (_) => model.updatePlaybackQueue(model.playbackQueue.completedWith(grown.whole, started: grown.started)),
+        );
   }
 
   Future<void> playNextInQueue(List<ItemBaseModel> items) async {

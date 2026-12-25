@@ -235,6 +235,21 @@ void main() {
     });
   });
 
+  testWidgets('a load under way as the rest comes in does not leave the queue short', (tester) async {
+    await withLibrary(tester, 'lib-shows', (s) async {
+      await s.play(shuffle: true);
+      // What a next or another quality is made from, and put back once loaded.
+      final before = s.playing!;
+      expect(s.queue, hasLength(1));
+      await s.r.settle(rounds: 60);
+      expect(s.queue, hasLength(s.episodes.length));
+      s.r.container.read(playBackModel.notifier).state = before;
+      await s.r.settle(rounds: 4);
+      expect(s.queue.first, before.item.id);
+      expect(s.queue, unorderedEquals(s.episodes));
+    });
+  });
+
   testWidgets('the next pressed, one added and one taken out meanwhile all stand', (tester) async {
     await withLibrary(tester, 'lib-movies', (s) async {
       await s.play();
