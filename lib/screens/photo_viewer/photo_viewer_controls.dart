@@ -36,6 +36,9 @@ class PhotoViewerControls extends ConsumerStatefulWidget {
   final ExtendedPageController pageController;
   final int? totalPhotoCount;
   final Function(bool? value)? toggleOverlay;
+
+  /// Whether they are shown, or faded out and only take the keys.
+  final bool visible;
   const PhotoViewerControls({
     required this.padding,
     required this.photo,
@@ -47,6 +50,7 @@ class PhotoViewerControls extends ConsumerStatefulWidget {
     required this.currentIndex,
     this.totalPhotoCount,
     this.toggleOverlay,
+    this.visible = true,
     super.key,
   });
 
@@ -60,8 +64,7 @@ class _PhotoViewerControllsState extends ConsumerState<PhotoViewerControls> with
   double dragUpDelta = 0.0;
 
   final controller = TextEditingController();
-  late final timerController = RestartableTimerController(
-      ref.read(photoViewSettingsProvider).timer, const Duration(milliseconds: 32), onTimeout: () {
+  late final timerController = RestartableTimerController(ref.read(photoViewSettingsProvider).timer, onTimeout: () {
     if (widget.pageController.page == widget.itemCount - 1) {
       widget.pageController.animateToPage(0, duration: const Duration(milliseconds: 250), curve: Curves.easeInOut);
     } else {
@@ -259,6 +262,7 @@ class _PhotoViewerControllsState extends ConsumerState<PhotoViewerControls> with
                               ),
                               ProgressFloatingButton(
                                 controller: timerController,
+                                visible: widget.visible,
                                 onLongPress: (duration) {
                                   if (duration != null) {
                                     ref

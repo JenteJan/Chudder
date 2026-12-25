@@ -39,7 +39,7 @@ final _next = EpisodeModel(
 
 void main() {
   testWidgets('the countdown button is reached and pressed by remote', (tester) async {
-    final timer = RestartableTimerController(const Duration(seconds: 10), const Duration(milliseconds: 32));
+    final timer = RestartableTimerController(const Duration(seconds: 10));
     addTearDown(timer.cancel);
     await pumpDpad(
       tester,
