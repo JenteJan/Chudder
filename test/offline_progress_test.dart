@@ -21,6 +21,7 @@ import 'package:chudder/jellyfin/jellyfin_json_converter.dart';
 import 'package:chudder/jellyfin/jellyfin_open_api.swagger.dart';
 import 'package:chudder/models/account_model.dart';
 import 'package:chudder/models/credentials_model.dart';
+import 'package:chudder/models/items/chapters_model.dart';
 import 'package:chudder/models/items/item_shared_models.dart';
 import 'package:chudder/models/syncing/database_item.dart';
 import 'package:chudder/models/syncing/sync_item.dart';
@@ -234,5 +235,77 @@ void main() {
     await settled();
     expect(server.sent.last, ('a', 900));
     expect(await unsent(app.db), isEmpty);
+  });
+
+  group('a download that is playing', () {
+    test('its place is kept when the app closes before the server has answered', () async {
+      var app = start();
+      await app.db.insertItem(film('a', ticks: 100));
+      await settled();
+      server.held = Completer<void>();
+      unawaited(app.sync.updateItem(film('a', ticks: 900)));
+      await settled();
+      expect(server.sent, [('a', 900)]);
+      await close();
+
+      server.held = null;
+      app = start();
+      expect((await app.db.getItem('a').getSingle()).userData?.playbackPositionTicks, 900);
+      await app.sync.updateSyncStates();
+      await settled();
+      expect(server.sent, [('a', 900), ('a', 900)]);
+      expect(await unsent(app.db), isEmpty);
+    });
+
+    test('offline nothing is asked of the server, and it goes with the connection', () async {
+      final app = start(connection: ConnectionState.offline);
+      await app.db.insertItem(film('a', ticks: 100));
+      for (final ticks in [200, 300, 400]) {
+        await app.sync.updateItem(film('a', ticks: ticks));
+        await settled();
+      }
+      expect(server.sent, isEmpty);
+      expect(await unsent(app.db), {'a'});
+
+      app.connection.now(ConnectionState.wifi);
+      await settled();
+      expect(server.sent, [('a', 400)]);
+      expect(await unsent(app.db), isEmpty);
+    });
+
+    test('an answer that comes late does not put an older place back', () async {
+      final app = start();
+      await app.db.insertItem(film('a', ticks: 100));
+      await settled();
+      final gate = server.held = Completer<void>();
+      final late = app.sync.updateItem(film('a', ticks: 200));
+      await settled();
+      server.held = null;
+      await app.sync.updateItem(film('a', ticks: 300));
+      gate.complete();
+      await late;
+      expect((await app.db.getItem('a').getSingle()).userData?.playbackPositionTicks, 300);
+      expect(await unsent(app.db), isEmpty);
+    });
+
+    test('its progress is heard of once, and brings back neither a removed row nor what came down since', () async {
+      final app = start();
+      await app.db.insertItem(film('a', ticks: 100));
+      final atStart = await app.db.getItem('a').getSingle();
+      await app.db.updateDownload(atStart.copyWith(fChapters: [Chapter(name: 'One', imageUrl: '1.jpg', startPosition: Duration.zero)]));
+      await settled();
+      final heard = <int?>[];
+      final subscription = app.sync.watchItem('a').listen((row) => heard.add(row?.userData?.playbackPositionTicks));
+      await settled();
+      await app.sync.updateItem(atStart.copyWith(userData: film('a', ticks: 900).userData));
+      await settled();
+      expect(heard, [100, 900]);
+      await subscription.cancel();
+      expect((await app.db.getItem('a').getSingle()).fChapters, hasLength(1));
+
+      await app.db.deleteAllItems([atStart]);
+      await app.sync.updateItem(atStart);
+      expect(await app.db.getItem('a').getSingleOrNull(), isNull);
+    });
   });
 }

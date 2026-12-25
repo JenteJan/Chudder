@@ -172,6 +172,19 @@ class AppDatabase extends _$AppDatabase {
     ));
   }
 
+  /// Writes the watched state in [item] and nothing else, marked as not sent
+  /// yet. [quietly] leaves what follows the downloads to hear of it at the
+  /// write that comes after. A row that has gone stays gone.
+  Future<void> updateUserData(SyncedItem item, {bool quietly = false}) async {
+    final row = toDataBaseItem(item);
+    await customUpdate(
+      'UPDATE database_items SET user_data = ?, un_synced_data = 1 WHERE id = ? AND user_id = ? AND path = ?',
+      variables: [Variable(row.userData.value), Variable(item.id), Variable(item.userId), Variable(item.path ?? '')],
+      updates: quietly ? const {} : {databaseItems},
+      updateKind: UpdateKind.update,
+    );
+  }
+
   /// Takes the not-sent mark off the row of [item], whose watched state the
   /// server has now. Not when that has changed since [item] was read: the
   /// change is still to be sent.
