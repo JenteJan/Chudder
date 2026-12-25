@@ -575,6 +575,20 @@ void main() {
       expect(e.loads, loads);
       expect(e.shown, closeTo(1200, 12));
     });
+    for (final paused in [true, false]) {
+      _story(chromecast, 'sent somewhere while it loads${paused ? ', paused' : ''}, it goes there', (e) {
+        if (paused) e.pressPause();
+        while (e.loads == 0) {
+          e.pass(ms(100));
+        }
+        for (final (i, to) in [900, 2500, 4000].indexed) {
+          e.pass(ms(200 + 150 * i));
+          e.seekTo(to.toDouble());
+        }
+        e.settle();
+        expect(e.shown, inInclusiveRange(4000, 4200));
+      });
+    }
     _story(chromecast, 'stuck with the file itself, that goes on too', (e) {
       e.pass(minute * 20);
       e.receiverSticks();
@@ -1080,6 +1094,9 @@ void main() {
           }
           final loads = e.loads;
           e.phone.zone.parent!.run(e.phone.thaw);
+          e.pass(seconds(2));
+          // What was told before the link went only comes in now.
+          if (gone && kind != dlna) e.target = e.shown;
           e.pass(minute * 2);
           // Its own list goes on by itself.
           if (e.kind != receiver) expect((e.film, e.loads), (0, loads));

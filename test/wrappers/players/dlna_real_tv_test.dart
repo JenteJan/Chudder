@@ -92,6 +92,13 @@ void main() {
     expect(ended, 0);
   });
 
+  test('a film left in its first seconds starts without a seek', () async {
+    await cast(FakeDlnaTv(), start: const Duration(seconds: 2));
+    expect(await until(() => player.lastState.playing && !player.lastState.buffering), isTrue);
+    await Future<void>.delayed(const Duration(seconds: 2));
+    expect(tv.seeks, 0);
+  });
+
   test('a TV that says STOPPED on its way to PLAYING keeps its cast', () async {
     await cast(FakeDlnaTv(stoppedBeforePlaying: true));
     await until(() => tv.state == 'PLAYING' && player.lastState.playing);

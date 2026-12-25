@@ -41,6 +41,7 @@ class FakeDlnaTv {
 
   /// How many seeks are still answered with OK and not carried out.
   int ignoredSeeks = 0;
+  int seeks = 0;
 
   /// How long it takes over an address before it answers. A command that comes
   /// in meanwhile is refused and counted in [talkedOver], as webOS does.
@@ -169,6 +170,7 @@ class FakeDlnaTv {
         state = 'PAUSED_PLAYBACK';
         _clock.stop();
       case 'Seek':
+        seeks++;
         if (state != 'PLAYING') return _error(request, 501);
         if (ignoredSeeks > 0) {
           ignoredSeeks--;
