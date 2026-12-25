@@ -361,6 +361,7 @@ class _AudioPlayerFullScreenState extends ConsumerState<AudioPlayerFullScreen> {
                     child: FladderImage(
                       image: artwork,
                       fit: BoxFit.cover,
+                      decodeToLayout: true,
                       placeHolder: const Center(child: Icon(Icons.music_note_rounded, size: 20)),
                       imageErrorBuilder: (context, error, stack) =>
                           const Center(child: Icon(Icons.music_note_rounded, size: 20)),
@@ -499,6 +500,7 @@ class _AudioPlayerFullScreenState extends ConsumerState<AudioPlayerFullScreen> {
                     child: FladderImage(
                       image: item.images?.primary,
                       fit: BoxFit.cover,
+                      decodeToLayout: true,
                       placeHolder: const Center(child: Icon(Icons.music_note_rounded, size: 20)),
                       imageErrorBuilder: (context, error, stack) =>
                           const Center(child: Icon(Icons.music_note_rounded, size: 20)),

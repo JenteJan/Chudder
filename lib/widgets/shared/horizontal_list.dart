@@ -1038,8 +1038,13 @@ FocusNode? _firstFullyVisibleNode(
 }
 
 List<FocusNode> _nodesInRow(FocusNode parentNode) {
-  return parentNode.descendants.where((n) => n.canRequestFocus && isLiveFocusNode(n)).toList()
-    ..sort((a, b) => a.rect.center.dx.compareTo(b.rect.center.dx));
+  // Measured once each: where a card is on screen is worked out through
+  // everything above it, and sorting by it asked at every comparison.
+  final across = {
+    for (final node in parentNode.descendants)
+      if (node.canRequestFocus && isLiveFocusNode(node)) node: node.rect.center.dx,
+  };
+  return across.keys.toList()..sort((a, b) => across[a]!.compareTo(across[b]!));
 }
 
 class HorizontalRailFocus extends WidgetOrderTraversalPolicy {

@@ -1392,24 +1392,31 @@ class JellyService {
   /// The settings-sync record of this account: its profiles, their history
   /// and the memories, as text by key. Null when the server cannot be asked.
   Future<Map<String, Object?>?> getSyncRecord() async {
+    final owner = _syncDocumentOwner;
     final response = await api.displayPreferencesDisplayPreferencesIdGet(
       displayPreferencesId: _settingsSync,
       userId: account?.id ?? "",
       $client: _client,
     );
     if (!response.isSuccessful) return null;
+    if (response.body case final body?) _syncDocument = (of: owner, body: body);
     return Map<String, Object?>.from(response.body?.customPrefs ?? const {});
   }
+
+  /// The document the settings-sync record is kept in, as last read. The
+  /// record is only one field of it, and the rest goes back as it came.
+  ({String of, DisplayPreferencesDto body})? _syncDocument;
+
+  String get _syncDocumentOwner => '${ref.read(serverUrlProvider)} ${account?.id}';
 
   /// Stores [prefs] as the whole settings-sync record: the server replaces
   /// every key with what it is sent, so it is always all of them.
   Future<bool> setSyncRecord(Map<String, String> prefs) async {
-    final current = await api.displayPreferencesDisplayPreferencesIdGet(
-      displayPreferencesId: _settingsSync,
-      userId: account?.id ?? "",
-      $client: _client,
-    );
-    final body = current.body ?? const DisplayPreferencesDto();
+    // Every record written was read first, so the document it goes in is
+    // already here.
+    if (_syncDocument?.of != _syncDocumentOwner) await getSyncRecord();
+    final known = _syncDocument;
+    final body = known != null && known.of == _syncDocumentOwner ? known.body : const DisplayPreferencesDto();
     final response = await api.displayPreferencesDisplayPreferencesIdPost(
       displayPreferencesId: _settingsSync,
       userId: account?.id ?? "",

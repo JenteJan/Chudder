@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:chudder/jellyfin/jellyfin_open_api.enums.swagger.dart';
 import 'package:chudder/models/items/item_shared_models.dart';
+import 'package:chudder/providers/items/item_prefetch_provider.dart';
 import 'package:chudder/providers/items/person_details_prefetch_provider.dart';
 import 'package:chudder/routes/page_transition.dart';
 import 'package:chudder/screens/details_screens/components/detail_poster.dart';
@@ -104,12 +105,16 @@ class _PersonCardState extends State<PersonCard> {
   bool _hovered = false;
   bool _focused = false;
 
-  void _updateHighlight() {
-    _highlight.value = _hovered || _focused;
-    // Pointed at or landed on is usually a moment before it is opened.
-    if (_highlight.value && widget.prefetch) {
-      ProviderScope.containerOf(context, listen: false).read(personDetailsPrefetchProvider).prefetch(widget.person.id);
-    }
+  void _updateHighlight() => _highlight.value = _hovered || _focused;
+
+  /// Pointed at or rested on is usually a moment before it is opened.
+  void _prefetch({required bool onceResting}) {
+    if (!widget.prefetch) return;
+    final container = ProviderScope.containerOf(context, listen: false);
+    // Held on to here: a card scrolled away is gone by the time it is asked.
+    final id = widget.person.id;
+    void fetch() => container.read(personDetailsPrefetchProvider).prefetch(id);
+    onceResting ? container.read(itemPrefetchProvider).onceResting(fetch) : fetch();
   }
 
   @override
@@ -142,10 +147,12 @@ class _PersonCardState extends State<PersonCard> {
                     onHover: (hovering) {
                       _hovered = hovering;
                       _updateHighlight();
+                      if (hovering) _prefetch(onceResting: false);
                     },
                     onFocusChanged: (focused) {
                       _focused = focused;
                       _updateHighlight();
+                      if (focused) _prefetch(onceResting: true);
                     },
                   ),
                 ),

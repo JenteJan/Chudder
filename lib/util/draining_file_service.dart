@@ -22,11 +22,26 @@ import 'package:chudder/util/recyclable_http_client.dart';
 /// opened them all again - a name lookup, a TCP and a TLS handshake each.
 /// On the shared pool the posters ride on the page's connections, those stay
 /// a minute, and a change of network recycles them with the rest.
+///
+/// It also gives up on a picture that never comes. The cache fetches ten at a
+/// time, so ten that hang - a server that went to sleep, wifi that is there
+/// but passes nothing - kept every picture after them waiting. The limits are
+/// on silence, not on the whole: a big picture on a slow line takes its time.
 class DrainingFileService extends FileService {
-  DrainingFileService([FileService? inner])
-    : _inner = inner ?? HttpFileService(httpClient: recyclableHttpClient);
+  DrainingFileService([
+    FileService? inner,
+    this.answerLimit = const Duration(seconds: 60),
+    this.silenceLimit = const Duration(seconds: 30),
+  ]) : _inner = inner ?? HttpFileService(httpClient: recyclableHttpClient);
 
   final FileService _inner;
+
+  /// How long the server may take to begin its answer: long enough to make a
+  /// picture it has not made before, on a slow machine.
+  final Duration answerLimit;
+
+  /// How long an answer under way may bring nothing.
+  final Duration silenceLimit;
 
   /// The answers the cache manager reads, or that come without a body.
   static const Set<int> _read = {
@@ -46,7 +61,22 @@ class DrainingFileService extends FileService {
     String url, {
     Map<String, String>? headers,
   }) async {
-    final response = await _inner.get(url, headers: headers);
+    var givenUp = false;
+    final answer = _inner.get(url, headers: headers).then((response) {
+      // Too late: closed unread, or it would hold its connection.
+      if (givenUp) unawaited(response.content.listen(null, onError: (Object _) {}).cancel());
+      return response;
+    });
+    final response = _LimitedResponse(
+      await answer.timeout(
+        answerLimit,
+        onTimeout: () {
+          givenUp = true;
+          throw TimeoutException('No answer for a picture', answerLimit);
+        },
+      ),
+      silenceLimit,
+    );
     if (!_read.contains(response.statusCode)) {
       // Read to the end and thrown away: the connection goes back to the
       // pool. An error on the way closes it, which is as good.
@@ -54,4 +84,35 @@ class DrainingFileService extends FileService {
     }
     return response;
   }
+}
+
+/// [_response], with an end to how long its body may stay silent.
+class _LimitedResponse implements FileServiceResponse {
+  _LimitedResponse(this._response, this._silenceLimit);
+
+  final FileServiceResponse _response;
+  final Duration _silenceLimit;
+
+  @override
+  Stream<List<int>> get content => _response.content.timeout(
+    _silenceLimit,
+    onTimeout: (sink) => sink
+      ..addError(TimeoutException('A picture stopped coming in', _silenceLimit))
+      ..close(),
+  );
+
+  @override
+  int? get contentLength => _response.contentLength;
+
+  @override
+  int get statusCode => _response.statusCode;
+
+  @override
+  DateTime get validTill => _response.validTill;
+
+  @override
+  String? get eTag => _response.eTag;
+
+  @override
+  String get fileExtension => _response.fileExtension;
 }
