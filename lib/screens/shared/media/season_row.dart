@@ -199,9 +199,8 @@ class _SeasonPosterState extends ConsumerState<SeasonPoster> {
                       },
                       onTap: onTap ??
                           () async {
+                            context.openingFromHere();
                             await season.navigateTo(context, ref: ref, tag: myKey);
-                            if (!context.mounted) return;
-                            context.refreshData();
                           },
                       onLongPress: AdaptiveLayout.inputDeviceOf(context) == InputDevice.touch
                           ? () {

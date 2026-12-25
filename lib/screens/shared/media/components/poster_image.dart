@@ -230,13 +230,12 @@ class _PosterImageState extends ConsumerState<PosterImage> {
       onTap: () async {
         if (onPressed != null) {
           onPressed?.call(() async {
+            context.openingFromHere();
             await poster.navigateTo(context, ref: ref, tag: myKey);
-            context.refreshData();
           }, poster);
         } else {
+          context.openingFromHere();
           await poster.navigateTo(context, ref: ref, tag: myKey);
-          if (!context.mounted) return;
-          context.refreshData();
         }
       },
       onFocusChanged: (focused) {

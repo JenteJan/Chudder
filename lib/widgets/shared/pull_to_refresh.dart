@@ -5,10 +5,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 
+import 'package:clock/clock.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:chudder/providers/connectivity_provider.dart';
+import 'package:chudder/providers/items/page_freshness.dart';
 import 'package:chudder/providers/library_changes_provider.dart';
+import 'package:chudder/providers/user_data_updates_provider.dart';
+import 'package:chudder/providers/while_away.dart';
 import 'package:chudder/theme/button_look.dart';
 import 'package:chudder/util/refresh_state.dart';
 
@@ -99,6 +103,11 @@ extension RefreshIndicatorLoad on GlobalKey<RefreshIndicatorState> {
   }
 }
 
+/// How long a page is shown again before it asks for what changed: clear of
+/// the way back's first frames, and the server knows by then what was marked
+/// just before.
+const Duration _kBackAfter = Duration(milliseconds: 250);
+
 class _PullToRefreshState extends ConsumerState<PullToRefresh> {
   final GlobalKey<RefreshIndicatorState> _refreshIndicatorKey = GlobalKey<RefreshIndicatorState>();
   final FocusNode focusNode = FocusNode();
@@ -121,6 +130,13 @@ class _PullToRefreshState extends ConsumerState<PullToRefresh> {
   /// Whether that refresh waits for the load under way to finish.
   bool _waitingForLoad = false;
   ValueListenable<TickerModeData>? _tickerMode;
+
+  /// What is heard while a page opened from this one is over it.
+  WhileAway? _away;
+  Timer? _backTimer;
+
+  /// When what the page holds was last asked for.
+  DateTime? _askedAt;
 
   /// Whether the page is on screen: not covered by another, not on a tab out
   /// of sight.
@@ -145,7 +161,6 @@ class _PullToRefreshState extends ConsumerState<PullToRefresh> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (widget.liveUpdates == null) return;
     final tickerMode = TickerMode.getValuesNotifier(context);
     if (!identical(tickerMode, _tickerMode)) {
       _tickerMode?.removeListener(_onTickerMode);
@@ -156,7 +171,52 @@ class _PullToRefreshState extends ConsumerState<PullToRefresh> {
   /// Shown again, or hidden. Told while the tree is building, which is no
   /// time to write to providers; a microtask later the frame is done.
   void _onTickerMode() {
-    if (_shown && _owedChange != null) Future.microtask(_refreshOwedChange);
+    _backTimer?.cancel();
+    if (!_shown) return;
+    if (_away != null) {
+      _backTimer = Timer(_kBackAfter, _onBack);
+    } else if (_owedChange != null) {
+      Future.microtask(_refreshOwedChange);
+    }
+  }
+
+  void _onOpening() {
+    _backTimer?.cancel();
+    _away ??= WhileAway(ProviderScope.containerOf(context, listen: false));
+  }
+
+  /// Back from a page opened from this one: refreshed, quietly, if anything
+  /// changed over there that the page has not taken in by itself.
+  Future<void> _onBack() async {
+    final away = _away;
+    if (away == null) return;
+    _away = null;
+    final changed = _changedWhile(away);
+    away.dispose();
+    if (changed) {
+      // The server has the place a film was left at a moment after the player
+      // closed; asked before that it answers with the old one.
+      final stopped = away.marked.isEmpty ? null : ref.read(playbackStoppedProvider);
+      if (stopped != null) await stopped.reported.timeout(const Duration(seconds: 5), onTimeout: () {});
+      if (!mounted) return;
+      if (ref.read(offlineStateProvider)) {
+        await load();
+        return;
+      }
+      _owedChange = const LibraryChange.everything();
+    }
+    _refreshOwedChange();
+  }
+
+  bool _changedWhile(WhileAway away) {
+    final askedAt = _askedAt;
+    if (askedAt == null || clock.now().difference(askedAt) > kPageKeepsFor) return true;
+    if (away.otherwiseChanged || ref.read(offlineStateProvider)) return true;
+    final watched = widget.watched;
+    if (watched == null) return away.marked.isNotEmpty;
+    // What it lists says for itself that it was watched. Anything about the
+    // page's own film or show may change more than that.
+    return !watched.current() || (widget.liveUpdates?.affects(LibraryChange(updated: away.marked)) ?? false);
   }
 
   @override
@@ -164,6 +224,8 @@ class _PullToRefreshState extends ConsumerState<PullToRefresh> {
     _tickerMode?.removeListener(_onTickerMode);
     _indicatorTimer?.cancel();
     _staleTimer?.cancel();
+    _backTimer?.cancel();
+    _away?.dispose();
     super.dispose();
   }
 
@@ -182,8 +244,7 @@ class _PullToRefreshState extends ConsumerState<PullToRefresh> {
   /// already under way rather than joining it: that one asked the server
   /// before the change.
   void _refreshOwed({bool afterLoad = false}) {
-    final live = widget.liveUpdates;
-    if (_owedChange == null || live == null || !mounted || !_shown || _waitingForLoad) return;
+    if (_owedChange == null || !mounted || !_shown || _waitingForLoad) return;
     // Offline the page is made of what is downloaded, and coming back online
     // refreshes it whole anyway (see [build]).
     if (ref.read(offlineStateProvider)) {
@@ -203,7 +264,8 @@ class _PullToRefreshState extends ConsumerState<PullToRefresh> {
     }
     final change = _owedChange!;
     _owedChange = null;
-    final future = live.refresh?.call(change) ?? widget.onRefresh?.call() ?? Future<void>.value();
+    _askedAt = clock.now();
+    final future = widget.liveUpdates?.refresh?.call(change) ?? widget.onRefresh?.call() ?? Future<void>.value();
     // A pull or F5 meanwhile joins this one rather than starting another.
     _load = future;
     future.then<void>((_) {}, onError: (_) {}).whenComplete(() {
@@ -292,6 +354,7 @@ class _PullToRefreshState extends ConsumerState<PullToRefresh> {
       }
     }
     if (!mounted) return;
+    _askedAt = clock.now();
     await widget.onRefresh!();
   }
 
@@ -329,6 +392,7 @@ class _PullToRefreshState extends ConsumerState<PullToRefresh> {
       refreshKey: refreshKey,
       refreshAble: widget.contextRefresh,
       watched: widget.watched,
+      onOpening: _onOpening,
       child: Focus(
         focusNode: focusNode,
         autofocus: true,

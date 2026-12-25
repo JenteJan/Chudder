@@ -19,6 +19,7 @@ import 'package:chudder/providers/auth_provider.dart';
 import 'package:chudder/providers/connectivity_provider.dart';
 import 'package:chudder/providers/service_provider.dart';
 import 'package:chudder/providers/user_provider.dart';
+import 'package:chudder/providers/while_away.dart';
 import 'package:chudder/util/local_network_permission.dart';
 import 'package:chudder/util/optional_resource.dart';
 import 'package:chudder/util/recyclable_http_client.dart';
@@ -165,6 +166,7 @@ class JellyRequest implements Interceptor {
         // offline phone flipped back online 116ms after a probe failed,
         // because a DNS block page returned HTTP). Only the strict probe
         // (200 + PublicSystemInfo payload) moves the state.
+        ref.read(ownChangesProvider).sent(chain.request.method, chain.request.url);
         return response;
       } catch (e) {
         final isConnectionError = _isConnectionError(e);

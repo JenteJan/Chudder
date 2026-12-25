@@ -30,11 +30,16 @@ class RefreshState extends InheritedWidget {
   final bool refreshAble;
   final WatchedRefresh? watched;
 
+  /// Told as something on the page is opened over it; see
+  /// [RefreshContextExtension.openingFromHere].
+  final void Function()? onOpening;
+
   const RefreshState({
     super.key,
     required this.refreshKey,
     this.refreshAble = true,
     this.watched,
+    this.onOpening,
     required super.child,
   });
 
@@ -79,6 +84,15 @@ class RefreshState extends InheritedWidget {
 }
 
 extension RefreshContextExtension on BuildContext {
+  /// Called just before a card opens its page over this one: back on it, this
+  /// page refreshes if anything changed meanwhile, and otherwise stays as it
+  /// is.
+  void openingFromHere() {
+    if (!mounted) return;
+    final state = getInheritedWidgetOfExactType<RefreshState>();
+    if (state != null && state.refreshAble) state.onOpening?.call();
+  }
+
   Future<void> refreshData() async {
     if (!mounted) return;
     await refreshSoon(RefreshState.maybeOf(this));
