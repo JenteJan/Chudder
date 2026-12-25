@@ -1597,6 +1597,9 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
       ladder: _ladderFor(device),
       route: _routes.putIfAbsent(device.id, () => _routeTo(device.id)),
       refusedPlaylists: _refusedPlaylists.putIfAbsent(device.id, () => {}),
+      // It stands in the pieces' addresses, not in what the television tells others.
+      // Without it a converted film shows the wrong place on its bar.
+      sharesSignIn: true,
       subtitleBuilder: _remoteSubtitle,
       media: _remoteMedia,
       knownDuration: () => ref.read(playBackModel)?.item.overview.runTime,
