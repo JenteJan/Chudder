@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:iconsax_plus/iconsax_plus.dart';
 
 import 'package:chudder/models/item_base_model.dart';
+import 'package:chudder/providers/arguments_provider.dart';
 import 'package:chudder/providers/low_memory_provider.dart';
 import 'package:chudder/screens/details_screens/components/overview_header.dart';
 import 'package:chudder/screens/shared/look_style.dart';
@@ -654,7 +655,7 @@ class _FadeOver extends Animation<double> with AnimationWithParentMixin<double> 
 /// own shadow to read against it. A flat wash over its lower half once did
 /// that job and only turned a bright picture grey. Over the words, on a
 /// narrow window, that is [_BannerAmbience]'s job instead, underneath.
-class _BannerPicture extends StatelessWidget {
+class _BannerPicture extends ConsumerWidget {
   const _BannerPicture({required this.item, required this.stacked, this.fadeEnd = 1});
 
   final ItemBaseModel item;
@@ -668,7 +669,12 @@ class _BannerPicture extends StatelessWidget {
   final double fadeEnd;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    // A television short of memory gives up some sharpness here: under half
+    // the memory of the full picture, of which two are kept in a crossfade.
+    final small =
+        ref.watch(argumentsStateProvider.select((value) => value.leanBackMode)) &&
+        ref.watch(lowMemoryProvider.select((value) => value.uses(LowMemoryPart.smallPosters)));
     final layers = AnimatedSwitcher(
       duration: _crossfade,
       switchInCurve: Curves.easeOut,
@@ -685,7 +691,7 @@ class _BannerPicture extends StatelessWidget {
         key: ValueKey(item.id),
         item: item,
         art: WideCardArt.large(item),
-        decodeHeight: 1080,
+        decodeHeight: small ? 720 : 1080,
         // Cut to another shape, keep the top: heads are up there.
         alignment: const Alignment(0, -0.5),
       ),

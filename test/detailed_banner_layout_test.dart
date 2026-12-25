@@ -6,6 +6,7 @@ import 'dart:ui' show PointerDeviceKind;
 import 'package:flutter/material.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:iconsax_plus/iconsax_plus.dart';
 
@@ -15,6 +16,9 @@ import 'package:chudder/models/items/item_shared_models.dart';
 import 'package:chudder/models/items/media_streams_model.dart';
 import 'package:chudder/models/items/movie_model.dart';
 import 'package:chudder/models/items/overview_model.dart';
+import 'package:chudder/models/settings/arguments_model.dart';
+import 'package:chudder/providers/arguments_provider.dart';
+import 'package:chudder/providers/low_memory_provider.dart';
 import 'package:chudder/screens/details_screens/components/overview_header.dart';
 import 'package:chudder/screens/shared/media/components/wide_card_art.dart';
 import 'package:chudder/screens/shared/media/detailed_banner.dart';
@@ -22,6 +26,13 @@ import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout_model.dart';
 import 'package:chudder/util/poster_defaults.dart';
 import 'package:chudder/widgets/navigation_scaffold/components/navigation_body.dart';
+
+class _Memory extends LowMemoryNotifier {
+  _Memory(this.short);
+  final bool short;
+  @override
+  LowMemoryState build() => LowMemoryState(active: short);
+}
 
 MovieModel _movie(String id) => MovieModel(
       originalTitle: id,
@@ -43,7 +54,7 @@ MovieModel _movie(String id) => MovieModel(
       canDelete: null,
     );
 
-Future<List<ItemBaseModel>> _pumpBanner(WidgetTester tester, Size window, {required InputDevice input}) async {
+Future<List<ItemBaseModel>> _pumpBanner(WidgetTester tester, Size window, {required InputDevice input, List<Override> overrides = const []}) async {
   tester.view.physicalSize = window;
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
@@ -58,6 +69,7 @@ Future<List<ItemBaseModel>> _pumpBanner(WidgetTester tester, Size window, {requi
   final selected = <ItemBaseModel>[];
   await tester.pumpWidget(
     ProviderScope(
+      overrides: overrides,
       child: MaterialApp(
         localizationsDelegates: AppLocalizations.localizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
@@ -107,6 +119,17 @@ void main() {
       // And the row the banner stands over is in sight without scrolling.
       final banner = tester.getRect(find.byType(DetailedBanner));
       expect(banner.bottom, lessThanOrEqualTo(window.height));
+    });
+  }
+
+  for (final (tv, short, height) in [(true, true, 720), (true, false, 1080), (false, true, 1080)]) {
+    testWidgets('its picture is $height tall on a ${tv ? 'television' : 'computer'} ${short ? 'short of' : 'with enough'} memory',
+        (tester) async {
+      await _pumpBanner(tester, const Size(1366, 768), input: InputDevice.dPad, overrides: [
+        argumentsStateProvider.overrideWith((ref) => ArgumentsModel(leanBackMode: tv)),
+        lowMemoryProvider.overrideWith(() => _Memory(short)),
+      ]);
+      expect(tester.widget<WideCardImage>(find.byType(WideCardImage).first).decodeHeight, height);
     });
   }
 
