@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 
+import 'package:clock/clock.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:logging/logging.dart';
 
@@ -107,7 +108,16 @@ class LowMemoryNotifier extends Notifier<LowMemoryState> with WidgetsBindingObse
   static const _leaveShare = 0.20;
   static const _leaveBytes = 3 << 29;
 
+  /// A seam for tests, which run on a computer.
+  @visibleForTesting
+  static bool Function() memoryReadable = () => SystemMemory.supported;
+
   Timer? _poll;
+
+  /// Ends a warning where memory cannot be read: there the poll that would
+  /// have seen it over does not run, and the mode stayed on until the app was
+  /// started again.
+  Timer? _warningEnds;
   DateTime? _warnedAt;
   bool _short = false;
   bool _gpuShort = false;
@@ -120,6 +130,7 @@ class LowMemoryNotifier extends Notifier<LowMemoryState> with WidgetsBindingObse
       WidgetsBinding.instance.removeObserver(this);
       GameInFront.notifier.removeListener(_onGameInFront);
       _poll?.cancel();
+      _warningEnds?.cancel();
     });
 
     ref.listen(isVideoPlayerRouteOpenProvider, (_, open) {
@@ -164,7 +175,7 @@ class LowMemoryNotifier extends Notifier<LowMemoryState> with WidgetsBindingObse
       case LowMemoryMode.off:
         return const LowMemoryState();
       case LowMemoryMode.auto:
-        if (SystemMemory.supported) {
+        if (memoryReadable()) {
           _poll = Timer.periodic(_pollEvery, (_) => _check());
           _short = _isShort(SystemMemory.read());
         }
@@ -172,7 +183,7 @@ class LowMemoryNotifier extends Notifier<LowMemoryState> with WidgetsBindingObse
     }
   }
 
-  bool get _warningHolding => _warnedAt != null && DateTime.now().difference(_warnedAt!) < _warningHolds;
+  bool get _warningHolding => _warnedAt != null && clock.now().difference(_warnedAt!) < _warningHolds;
 
   bool _isShort(SystemMemory? memory) {
     if (memory == null) return false;
@@ -190,7 +201,7 @@ class LowMemoryNotifier extends Notifier<LowMemoryState> with WidgetsBindingObse
     final wasShort = _gpuShort;
     _gpuShort = gpu.nearBudget || GameInFront.value;
     if (!_gpuShort) return;
-    _warnedAt = DateTime.now();
+    _warnedAt = clock.now();
     _update();
     if (!wasShort) {
       _releaseImages('GPU memory ${gpu.localUsage >> 20} MB of a ${gpu.localBudget >> 20} MB budget');
@@ -200,7 +211,7 @@ class LowMemoryNotifier extends Notifier<LowMemoryState> with WidgetsBindingObse
   void _onGameInFront() {
     if (!GameInFront.value || _gpuShort) return;
     _gpuShort = true;
-    _warnedAt = DateTime.now();
+    _warnedAt = clock.now();
     _update();
     _releaseImages('a full-screen program in front');
   }
@@ -214,8 +225,12 @@ class LowMemoryNotifier extends Notifier<LowMemoryState> with WidgetsBindingObse
 
   @override
   void didHaveMemoryPressure() {
-    _warnedAt = DateTime.now();
+    _warnedAt = clock.now();
     _update();
+    if (_poll == null) {
+      _warningEnds?.cancel();
+      _warningEnds = Timer(_warningHolds + const Duration(seconds: 1), _update);
+    }
     _releaseImages('system warning');
   }
 
