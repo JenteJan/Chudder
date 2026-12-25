@@ -594,7 +594,7 @@ class LibrarySearchNotifier extends StateNotifier<LibrarySearchModel> {
   /// Which of [ids] the server still has, and the page's filters still keep.
   Future<List<String>> _stillThere(_LocalPaging paging, List<String> ids) async {
     final there = <String>[];
-    for (final some in ids.slices(100)) {
+    for (final some in ids.slices(idsPerRequest)) {
       final asked = _cache.heard;
       final answer = await _fetchByIds(some);
       // No answer is no word of them being gone.
@@ -1300,8 +1300,12 @@ class LibrarySearchNotifier extends StateNotifier<LibrarySearchModel> {
   /// returns them in an order of its own.
   Future<List<ItemBaseModel>> _loadByIds(List<String> ids, {bool? childCount}) async {
     if (ids.isEmpty) return const [];
-    final answer = await _fetchByIds(ids, childCount: childCount);
-    final byId = {for (final item in answer?.items ?? const <ItemBaseModel>[]) item.id: item};
+    // A page can be 500, or everything there is.
+    final answers =
+        await ids.slices(idsPerRequest).mapConcurrent(3, (some) => _fetchByIds(some, childCount: childCount));
+    final byId = {
+      for (final answer in answers) for (final item in answer?.items ?? const <ItemBaseModel>[]) item.id: item,
+    };
     return ids.map((id) => byId[id]).nonNulls.toList();
   }
 

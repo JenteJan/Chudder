@@ -93,6 +93,10 @@ class ServerQueryResult {
   }
 }
 
+/// How many ids go in one request. They are in its address, some 37
+/// characters each, and a server refuses an address over 8 KB.
+const idsPerRequest = 100;
+
 class JellyService {
   JellyService(this.ref, this._api);
 
@@ -1157,11 +1161,43 @@ class JellyService {
     String? playlistId,
     List<String>? ids,
   }) async {
-    return api.playlistsPlaylistIdItemsPost(
-      playlistId: playlistId,
-      ids: ids,
-      userId: account?.id,
+    return _inGroups(
+      ids,
+      (some) => api.playlistsPlaylistIdItemsPost(playlistId: playlistId, ids: some, userId: account?.id),
     );
+  }
+
+  /// [send] for [ids], a group after the other and in their order. The answer
+  /// is the last one, or that of the group that failed: the rest is left then.
+  Future<Response<dynamic>> _inGroups(
+    List<String>? ids,
+    Future<Response<dynamic>> Function(List<String>? some) send,
+  ) async {
+    if (ids == null || ids.length <= idsPerRequest) return send(ids);
+    late Response<dynamic> response;
+    for (final some in ids.slices(idsPerRequest)) {
+      response = await send(some);
+      if (!response.isSuccessful) break;
+    }
+    return response;
+  }
+
+  /// Makes a list of the first of [ids] with [create], and adds the rest to
+  /// it. The answer is that of [create], or of what could not be added.
+  Future<Response<dynamic>> _createWith(
+    List<String>? ids, {
+    required Future<Response<dynamic>> Function(List<String>? some) create,
+    required Future<Response<dynamic>> Function(String id, List<String> rest) add,
+  }) async {
+    if (ids == null || ids.length <= idsPerRequest) return create(ids);
+    final created = await create(ids.sublist(0, idsPerRequest));
+    final id = switch (created.body) {
+      PlaylistCreationResult(:final id) || CollectionCreationResult(:final id) => id,
+      _ => null,
+    };
+    if (!created.isSuccessful || id == null) return created;
+    final added = await add(id, ids.sublist(idsPerRequest));
+    return added.isSuccessful ? created : added;
   }
 
   Future<Response<dynamic>> playlistsPost({
@@ -1169,11 +1205,10 @@ class JellyService {
     List<String>? ids,
     required CreatePlaylistDto? body,
   }) async {
-    return api.playlistsPost(
-      name: name,
-      ids: ids,
-      userId: account?.id,
-      body: body,
+    return _createWith(
+      ids,
+      create: (some) => api.playlistsPost(name: name, ids: some, userId: account?.id, body: body),
+      add: (id, rest) => playlistsPlaylistIdItemsPost(playlistId: id, ids: rest),
     );
   }
 
@@ -1391,12 +1426,16 @@ class JellyService {
       api.itemsItemIdDownloadGet(itemId: itemId);
 
   Future<Response> collectionsCollectionIdItemsPost({required String? collectionId, required List<String>? ids}) =>
-      api.collectionsCollectionIdItemsPost(collectionId: collectionId, ids: ids);
+      _inGroups(ids, (some) => api.collectionsCollectionIdItemsPost(collectionId: collectionId, ids: some));
   Future<Response> collectionsCollectionIdItemsDelete({required String? collectionId, required List<String>? ids}) =>
-      api.collectionsCollectionIdItemsDelete(collectionId: collectionId, ids: ids);
+      _inGroups(ids, (some) => api.collectionsCollectionIdItemsDelete(collectionId: collectionId, ids: some));
 
   Future<Response> collectionsPost({String? name, List<String>? ids, String? parentId, bool? isLocked}) =>
-      api.collectionsPost(name: name, ids: ids, parentId: parentId, isLocked: isLocked);
+      _createWith(
+        ids,
+        create: (some) => api.collectionsPost(name: name, ids: some, parentId: parentId, isLocked: isLocked),
+        add: (id, rest) => collectionsCollectionIdItemsPost(collectionId: id, ids: rest),
+      );
 
   /// The user's libraries. Offline there are none to ask for: answered at
   /// once with an empty list, rather than a request that has to fail first -
@@ -1660,10 +1699,7 @@ class JellyService {
   }
 
   Future<Response> playlistsPlaylistIdItemsDelete({required String? playlistId, List<String>? entryIds}) =>
-      api.playlistsPlaylistIdItemsDelete(
-        playlistId: playlistId,
-        entryIds: entryIds,
-      );
+      _inGroups(entryIds, (some) => api.playlistsPlaylistIdItemsDelete(playlistId: playlistId, entryIds: some));
 
   Future<Response<UserDto>> usersMeGet() => api.usersMeGet();
 

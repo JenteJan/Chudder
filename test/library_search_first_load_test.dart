@@ -33,6 +33,7 @@ import 'package:chudder/providers/connectivity_provider.dart';
 import 'package:chudder/providers/library_changes_provider.dart';
 import 'package:chudder/providers/library_search_provider.dart';
 import 'package:chudder/providers/service_provider.dart';
+import 'package:chudder/providers/settings/client_settings_provider.dart';
 import 'package:chudder/providers/user_data_updates_provider.dart';
 import 'package:chudder/providers/user_provider.dart';
 import 'package:chudder/providers/views_provider.dart';
@@ -449,6 +450,24 @@ void main() {
     expect(t.api.called('itemSummariesGet'), 2, reason: 'one whole-library load per library, for the deal');
     expect(t.api.calls.where((call) => call.name == 'itemsGet').every((call) => call.args[#ids] != null), isTrue,
         reason: 'the posters themselves are only fetched by id, a page at a time');
+  });
+
+  test('a Random page of 500 asks for no more ids at once than an address holds', () async {
+    final t = setUp(known: [movies, shows]);
+    t.container.read(clientSettingsProvider.notifier).update((value) => value.copyWith(libraryPageSize: 500));
+    t.api.contents['movies'] = [for (var i = 0; i < 700; i++) _item('movies', 'm$i')];
+    final run = t.notifier.initRefresh(
+      parentIds: const ['movies'],
+      filters: const LibraryFilterModel(recursive: true, sortingOption: SortingOptions.random),
+    );
+    t.api.filterLists.complete();
+    t.api.libraries.complete();
+    await run;
+
+    expect(t.container.read(librarySearchProvider(const Key('movies'))).posters, hasLength(500));
+    final asked = t.api.calls.map((call) => call.args[#ids] as List<String>?).nonNulls;
+    expect(asked.map((ids) => ids.length), everyElement(lessThanOrEqualTo(idsPerRequest)));
+    expect(asked.expand((ids) => ids).toSet(), hasLength(500));
   });
 
   group('live library updates', () {
