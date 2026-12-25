@@ -375,6 +375,23 @@ void main() {
     expect(receiver.loads, hasLength(1));
   });
 
+  test('a step back and a subtitle picked right after it: the film goes on from the step', () async {
+    const start = Duration(minutes: 20);
+    await cast(null, start: start);
+    expect(await until(() => player.lastState.position > start), isTrue);
+    await player.pause();
+    await Future<void>.delayed(const Duration(milliseconds: 1200));
+    receiver.slowSeeks = true;
+    final place = player.lastState.position - const Duration(seconds: 10);
+    await player.seek(place);
+    // Long enough for the device to say where it was once more.
+    await Future<void>.delayed(const Duration(milliseconds: 1500));
+    expect((player.lastState.position - place).abs(), lessThan(const Duration(seconds: 1)));
+    player.updateTrackSelection(subtitleStreamIndex: 6);
+    await player.loadVideo('', false, startPosition: player.lastState.position);
+    expect((built.last.$2 - place).abs(), lessThan(const Duration(seconds: 1)));
+  });
+
   for (final verdict in [CastVerdict.refuses, CastVerdict.breaks, CastVerdict.noPicture]) {
     test('a file that ${verdict.name} is converted, and the next episode is at once', () async {
       await cast(withTheFile(verdict), start: const Duration(minutes: 20));
