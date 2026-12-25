@@ -62,6 +62,12 @@ class FocuesOutlinedTextFieldState extends ConsumerState<FocusedOutlinedTextFiel
   }
 
   @override
+  void dispose() {
+    focusNode.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     return OutlinedTextField(
       controller: widget.controller,

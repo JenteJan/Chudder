@@ -252,6 +252,7 @@ class _PullToRefreshState extends ConsumerState<PullToRefresh> {
     _staleTimer?.cancel();
     _backTimer?.cancel();
     _away?.dispose();
+    focusNode.dispose();
     super.dispose();
   }
 
