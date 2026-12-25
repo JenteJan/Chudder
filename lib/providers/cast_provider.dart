@@ -60,6 +60,7 @@ import 'package:chudder/wrappers/players/cast/direct_stream.dart';
 import 'package:chudder/wrappers/players/cast/desktop/castv2_channel.dart';
 import 'package:chudder/wrappers/players/cast/matroska_start.dart';
 import 'package:chudder/wrappers/players/cast/handed_out_conversions.dart';
+import 'package:chudder/wrappers/players/cast/receiver_refusals.dart';
 import 'package:chudder/wrappers/players/cast/remote_stream.dart';
 import 'package:chudder/wrappers/players/cast/cast_queue.dart';
 import 'package:chudder/wrappers/players/cast/cast_session_start.dart';
@@ -655,10 +656,46 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
   /// A cast where Jellyfin's receiver has nothing the device plays: the server
   /// decides there what it converts to, and can pick what this device refuses.
   /// Google's receiver gets what this app picks, for as long as this cast lasts.
-  Future<void> _playAnotherWay(RemoteDevice device) async {
+  @visibleForTesting
+  Future<void> playAnotherWay(RemoteDevice device) async {
     if (!mounted || !state.isConnected || state.connectedDeviceId != device.id) return;
     _log.info('Nothing plays on "${device.name}" through the Jellyfin receiver: going on with the one from Google');
+    final receiver = _receiverAppId;
     await connect(device, originals: true);
+    await _rememberOnceItPlays(device, receiver);
+  }
+
+  /// Whether [device] would not play what is open through Jellyfin's receiver
+  /// before, and did through Google's.
+  @visibleForTesting
+  bool refusedBefore(RemoteDevice device) =>
+      device.kind == RemoteDeviceKind.chromecast &&
+      _useJellyfinReceiver &&
+      SettingFields.castOriginalFiles.appliesHere &&
+      ref
+          .read(clientSettingsProvider)
+          .castNoWay
+          .refuses(device.id, _receiverAppId, castKindOf(ref.read(playBackModel)?.mediaStreams));
+
+  /// Only once the film does play the other way was it the film: a network or
+  /// a server that is gone stops both.
+  Future<void> _rememberOnceItPlays(RemoteDevice device, String receiver) async {
+    final model = ref.read(playBackModel);
+    final kind = castKindOf(model?.mediaStreams);
+    if (kind == null) return;
+    var plays = 0;
+    for (var second = 0; second < 90 && plays < 5; second++) {
+      await Future<void>.delayed(const Duration(seconds: 1));
+      if (!mounted || !state.isConnected || state.connectedDeviceId != device.id) return;
+      if (ref.read(playBackModel)?.item.id != model?.item.id) return;
+      final now = ref.read(videoPlayerProvider).lastState;
+      plays = now != null && now.playing && !now.buffering && !now.error ? plays + 1 : 0;
+    }
+    if (plays < 5) return;
+    _log.info('"${device.name}" plays $kind through the receiver from Google: that one first from now on');
+    ref
+        .read(clientSettingsProvider.notifier)
+        .update((settings) => settings.copyWith(castNoWay: settings.castNoWay.refusing(device.id, receiver, kind)));
   }
 
   /// The device last connected to: the list can have lost it since.
@@ -687,6 +724,10 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
       return;
     }
     if (needsFilmFirst(device)) return;
+    if (!originals && refusedBefore(device)) {
+      _log.info('"${device.name}" did not play this kind through the Jellyfin receiver before: the one from Google');
+      originals = true;
+    }
     _pickedDevice = device;
     _log.info('Connecting to ${device.kind.name} device "${device.name}"');
     final cancel = Completer<void>();
@@ -982,7 +1023,7 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
       player.onItemSent = () => _checkReceiverStreamSoon(name);
       final device = _pickedDevice;
       if (SettingFields.castOriginalFiles.appliesHere && device != null && device.id == id) {
-        player.onCannotPlay = (_) => unawaited(_playAnotherWay(device));
+        player.onCannotPlay = (_) => unawaited(playAnotherWay(device));
       }
       // A cast picked up while it plays sends nothing new: ask about it too.
       _checkReceiverStreamSoon(name);
