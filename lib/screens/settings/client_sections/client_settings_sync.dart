@@ -897,7 +897,8 @@ class _SettingsSyncHostState extends ConsumerState<SettingsSyncHost> with Widget
     // Settings when on a profile, and the memories either way.
     await notifier.syncNow();
     if (!mounted || setup.enabled || setup.answeredSetup) return;
-    final record = await notifier.fetchRecord();
+    // The sync has just read it.
+    final record = ref.read(settingsSyncProvider).record ?? await notifier.fetchRecord();
     if (!mounted || record == null) return;
     if (record.profiles.isNotEmpty) {
       await showTvDialog(context: context, builder: (_) => SyncSetupDialog(record: record));
