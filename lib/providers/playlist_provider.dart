@@ -57,7 +57,24 @@ class PlaylistNotifier extends StateNotifier<_PlaylistProviderModel> {
       isLoading: true,
     );
     if (refresh) _forgetMembership();
-    return _init();
+    return _init(again: refresh);
+  }
+
+  /// The listing of the playlists that is under way: the dialog asks for its
+  /// items a moment after the list was made for it.
+  Future<Response<BaseItemDtoQueryResult>>? _listing;
+
+  Future<Response<BaseItemDtoQueryResult>> _list() {
+    late final Future<Response<BaseItemDtoQueryResult>> listing;
+    listing = api.usersUserIdItemsGet(
+      recursive: true,
+      includeItemTypes: [
+        BaseItemKind.playlist,
+      ],
+    ).whenComplete(() {
+      if (_listing == listing) _listing = null;
+    });
+    return _listing = listing;
   }
 
   /// The playlists, and which hold the first item. What each holds comes from
@@ -66,15 +83,12 @@ class PlaylistNotifier extends StateNotifier<_PlaylistProviderModel> {
   /// With no item to look for - the sidebar's list - only the playlists are
   /// asked for. That used to be a request for the items of every playlist at
   /// once, every time the list was built.
-  Future<void> _init() async {
+  ///
+  /// [again]: with a listing of its own, one under way being from before.
+  Future<void> _init({bool again = false}) async {
     final List<PlaylistModel> playlists;
     try {
-      final response = await api.usersUserIdItemsGet(
-        recursive: true,
-        includeItemTypes: [
-          BaseItemKind.playlist,
-        ],
-      );
+      final response = await ((again ? null : _listing) ?? _list());
       if (!mounted) return;
       playlists = response.body?.items?.map((e) => PlaylistModel.fromBaseDto(e, ref)).toList() ?? [];
     } catch (e) {
@@ -158,7 +172,7 @@ class PlaylistNotifier extends StateNotifier<_PlaylistProviderModel> {
       id == null ? cache.invalidate() : await cache.playlistChanged(id);
       if (!mounted) return result;
       _refreshItemPages();
-      await _init();
+      await _init(again: true);
     }
     return result;
   }
