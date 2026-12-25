@@ -231,8 +231,19 @@ class MembershipCache {
     }
   }
 
+  /// Every group of [kind] by id and name, and one more than are looked in
+  /// where there are too many: that is all there is to know of them then.
+  Future<Response<BaseItemDtoQueryResult>> _listing(BaseItemKind kind) => _api.usersUserIdItemsGet(
+        recursive: true,
+        includeItemTypes: [kind],
+        limit: maxLookups + 1,
+        enableImages: false,
+        enableUserData: false,
+        fields: const [],
+      );
+
   Future<Map<String, Set<String>?>?> _loadCollections() async {
-    final response = await _api.usersUserIdItemsGet(recursive: true, includeItemTypes: [BaseItemKind.boxset]);
+    final response = await _listing(BaseItemKind.boxset);
     final boxSets = response.body?.items ?? const <BaseItemDto>[];
     if (boxSets.length > maxLookups) return null;
     _collectionNames = {for (final boxSet in boxSets) boxSet.id ?? '': boxSet.name ?? ''};
@@ -254,7 +265,7 @@ class MembershipCache {
       );
 
   Future<Map<String, Set<String>?>?> _loadPlaylists() async {
-    final response = await _api.usersUserIdItemsGet(recursive: true, includeItemTypes: [BaseItemKind.playlist]);
+    final response = await _listing(BaseItemKind.playlist);
     final playlists = response.body?.items ?? const <BaseItemDto>[];
     if (playlists.length > maxLookups) return null;
     final entries = await _limited(
