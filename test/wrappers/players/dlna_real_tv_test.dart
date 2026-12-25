@@ -213,6 +213,19 @@ void main() {
     expect(ended, 0);
   });
 
+  test('a TV that gets stuck twice in one film is helped twice', () async {
+    await cast(FakeDlnaTv());
+    player.fileActionTimeout = const Duration(seconds: 2);
+    for (var time = 0; time < 2; time++) {
+      expect(await until(() => tv.state == 'PLAYING' && tv.position > const Duration(seconds: 2)), isTrue);
+      await Future<void>.delayed(const Duration(milliseconds: 1500));
+      tv.stuckPlays = 1;
+      await player.loadVideo('', true);
+      expect(await until(() => tv.state == 'PLAYING' && player.lastState.playing, seconds: 12), isTrue, reason: '$time');
+    }
+    expect(ended, 0);
+  }, timeout: const Timeout(Duration(minutes: 2)));
+
   test('a TV that lost the stop while it hung is stopped again, not only asked again', () async {
     await cast(FakeDlnaTv()..ownNames = true);
     expect(await until(() => tv.state == 'PLAYING'), isTrue);

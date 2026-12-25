@@ -295,7 +295,8 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPlayer,
   /// meanwhile is only noted ([_wantsPlay]): the load carries it out.
   bool _handingOver = false;
 
-  /// This item was handed over again already because the renderer hung on it.
+  /// This item was handed over again already because the renderer hung on it,
+  /// and it has not played since.
   bool _gotStuck = false;
   bool _wantsPlay = false;
 
@@ -1491,7 +1492,10 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPlayer,
       // For a transcode the renderer's RelTime is relative to the stream's
       // start position; add it back so the timeline shows the true position.
       position = relTime == null ? null : _streamStartOffset + relTime;
-      if (transportState == 'PLAYING' && relTime != null && relTime > const Duration(seconds: 1)) _ladder.played();
+      if (transportState == 'PLAYING' && relTime != null && relTime > const Duration(seconds: 1)) {
+        _ladder.played();
+        _gotStuck = false;
+      }
       // A transcode reports a bogus (tiny, growing) TrackDuration — use the
       // real duration we know from the item instead of collapsing the
       // timeline. A direct stream's duration is the real file length.
