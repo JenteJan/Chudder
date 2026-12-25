@@ -10,6 +10,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:chudder/jellyfin/jellyfin_open_api.swagger.dart';
+import 'package:chudder/models/settings/arguments_model.dart';
+import 'package:chudder/models/settings/video_player_settings.dart';
+import 'package:chudder/providers/settings/video_player_settings_provider.dart';
 import 'package:chudder/models/item_base_model.dart';
 import 'package:chudder/models/items/media_streams_model.dart';
 import 'package:chudder/models/items/playlist_model.dart';
@@ -246,6 +249,18 @@ void main() {
       await s.r.settle(rounds: 40);
       expect(s.models.queues, isEmpty);
       expect(s.group.queues.single, s.titles);
+    });
+  });
+
+  testWidgets("Android's own player starts with the whole queue, for its Next", (tester) async {
+    addTearDown(() => leanBackMode = false);
+    await withLibrary(tester, 'lib-shows', (s) async {
+      leanBackMode = true;
+      final settings = s.r.container.read(videoPlayerSettingsProvider.notifier);
+      settings.state = settings.state.copyWith(playerOptions: PlayerOptions.nativePlayer);
+      await s.play(shuffle: true);
+      await s.r.settle(rounds: 40);
+      expect(s.models.queues.single, unorderedEquals(s.episodes));
     });
   });
 

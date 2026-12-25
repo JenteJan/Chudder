@@ -783,9 +783,11 @@ PlaybackModel _growing(
 }
 
 /// Whether a queue has to be whole as it starts: a SyncPlay group and a cast
-/// are handed it then.
+/// are handed it then, and Android's own player hears only then what is next.
 bool _queueWholeAtStart(ActionSite site) =>
-    site.read(isSyncPlayActiveProvider) || site.read(videoPlayerProvider).isCasting;
+    site.read(isSyncPlayActiveProvider) ||
+    site.read(videoPlayerProvider).isCasting ||
+    site.read(videoPlayerSettingsProvider).wantedPlayer == PlayerOptions.nativePlayer;
 
 /// The rest of a queue that started with the [started] first of a long list:
 /// [load]ed once the picture moves, and tried a few times, for as long as that
