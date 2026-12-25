@@ -35,6 +35,7 @@ import 'package:chudder/providers/language_index_provider.dart';
 import 'package:chudder/providers/library_changes_provider.dart';
 import 'package:chudder/providers/api_provider.dart';
 import 'package:chudder/providers/connectivity_provider.dart';
+import 'package:chudder/providers/library_filter_lists.dart';
 import 'package:chudder/providers/library_filters_provider.dart';
 import 'package:chudder/providers/library_cache/library_cache.dart';
 import 'package:chudder/providers/library_cache/library_entry.dart';
@@ -1066,18 +1067,18 @@ class LibrarySearchNotifier extends StateNotifier<LibrarySearchModel> {
       if (!disableYearFetching) FilterList.years,
     });
 
-    final List<QueryFilters?> mappedList;
+    final List<List<String>> tagsRaw;
     final List<List<Studio>> studiosRaw;
     final List<List<GenreItems>> genresRaw;
     final List<List<int>> yearsRaw;
     try {
-      final mappedListFuture = Future.wait(itemIds.map((id) => _loadFilters(id)));
+      final tagsFuture = Future.wait(itemIds.map((id) => _loadTags(id)));
       final studiosFuture = Future.wait(itemIds.map((id) => _loadStudios(id)));
       final genresFuture = Future.wait(itemIds.map((id) => _loadGenres(id)));
       final yearsFuture =
           disableYearFetching ? Future.value(<List<int>>[]) : Future.wait(itemIds.map((id) => _loadYears(id)));
 
-      mappedList = await mappedListFuture;
+      tagsRaw = await tagsFuture;
       studiosRaw = await studiosFuture;
       genresRaw = await genresFuture;
       yearsRaw = await yearsFuture;
@@ -1092,8 +1093,8 @@ class LibrarySearchNotifier extends StateNotifier<LibrarySearchModel> {
     final genres = genresRaw.expand((element) => element).toSet().toList();
     final years = yearsRaw.expand((element) => element).toSet().toList();
 
-    final tags = mappedList
-        .expand((element) => element?.tags ?? <String>[])
+    final tags = tagsRaw
+        .expand((element) => element)
         .sorted((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
 
     var tempState = state.copyWith();
@@ -1130,29 +1131,37 @@ class LibrarySearchNotifier extends StateNotifier<LibrarySearchModel> {
     state = tempState;
   }
 
-  Future<QueryFilters?> _loadFilters(String id) async {
-    final response = await api.itemsFilters2Get(parentId: id);
-    return response.body;
-  }
+  LibraryFilterLists get _filterLists => ref.read(libraryFilterListsProvider);
 
-  Future<List<Studio>> _loadStudios(String id) async {
-    // Names are all the chip needs; the default response carries full DTOs
-    // with image and user data for every studio in the library.
-    final response = await api.studiosGet(parentId: id, enableImages: false, enableUserData: false);
-    return response.body?.items?.map((e) => Studio(id: e.id ?? "", name: e.name ?? "")).toList() ?? [];
-  }
+  Future<List<String>> _loadTags(String id) => _filterLists.get(
+        'tags',
+        id,
+        ask: () => api.itemsFilters2Get(parentId: id),
+        read: (body) => body?.tags ?? const <String>[],
+      );
 
-  Future<List<GenreItems>> _loadGenres(String id) async {
-    final response = await api.genresGet(parentId: id);
-    return response.body?.items?.map((e) => GenreItems(id: e.id ?? "", name: e.name ?? "")).toList() ?? [];
-  }
+  Future<List<Studio>> _loadStudios(String id) => _filterLists.get(
+        'studios',
+        id,
+        // Names are all the chip needs; the default response carries full DTOs
+        // with image and user data for every studio in the library.
+        ask: () => api.studiosGet(parentId: id, enableImages: false, enableUserData: false),
+        read: (body) => body?.items?.map((e) => Studio(id: e.id ?? "", name: e.name ?? "")).toList() ?? [],
+      );
 
-  Future<List<int>> _loadYears(String id) async {
-    final response = await api.yearsGet(
-      parentId: id,
-    );
-    return response.body?.items?.map((e) => int.tryParse(e.name.toString())).whereType<int>().toList() ?? [];
-  }
+  Future<List<GenreItems>> _loadGenres(String id) => _filterLists.get(
+        'genres',
+        id,
+        ask: () => api.genresGet(parentId: id),
+        read: (body) => body?.items?.map((e) => GenreItems(id: e.id ?? "", name: e.name ?? "")).toList() ?? [],
+      );
+
+  Future<List<int>> _loadYears(String id) => _filterLists.get(
+        'years',
+        id,
+        ask: () => api.yearsGet(parentId: id),
+        read: (body) => body?.items?.map((e) => int.tryParse(e.name.toString())).whereType<int>().toList() ?? [],
+      );
 
   /// While a search is running the user's sort choice is a tie-breaker at best -
   /// what they asked for is the thing they typed. Only the default sort gets
