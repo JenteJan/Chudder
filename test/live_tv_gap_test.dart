@@ -1,6 +1,8 @@
 // Live TV through a hole in the guide: the programme that ended is let go, and
 // the server is not asked for the whole channel list again every second.
 
+import 'dart:io';
+
 import 'package:chopper/chopper.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -22,6 +24,9 @@ class _Service extends JellyService {
   int channels = 0;
   int programs = 0;
 
+  /// What the guide has for the channel.
+  List<BaseItemDto> guide = const [];
+
   Response<BaseItemDtoQueryResult> _ok(List<BaseItemDto> items) =>
       Response(http.Response('', 200), BaseItemDtoQueryResult(items: items));
 
@@ -40,7 +45,7 @@ class _Service extends JellyService {
     DateTime? maxEndDate,
   }) async {
     programs++;
-    return _ok(const []);
+    return _ok(guide);
   }
 }
 
@@ -87,6 +92,51 @@ void main() {
       clock.elapse(const Duration(minutes: 5));
       expect(service.programs, programs + 1, reason: 'something may have been added to the guide since');
       expect(service.channels, channels, reason: 'the channels are the ones of a moment ago');
+
+      model.stopTracking();
+      container.dispose();
+      clock.flushMicrotasks();
+    });
+  });
+
+  test('paused as a programme ends, the guide is asked once it plays again', () {
+    fakeAsync((clock) {
+      final container = ProviderContainer(overrides: [jellyApiProvider.overrideWith(_Api.new)]);
+      container.listen(jellyApiProvider, (_, _) {});
+      final service = container.read(jellyApiProvider) as _Service;
+      final now = DateTime.now();
+      service.guide = [
+        BaseItemDto(
+          id: 'ending',
+          channelId: 'one',
+          name: 'Ending',
+          startDate: now.subtract(const Duration(hours: 1)),
+          endDate: now.add(const Duration(milliseconds: 500)),
+        ),
+      ];
+      final channel = ChannelModel.fromBaseDto(
+        const BaseItemDto(id: 'one', name: 'One', type: BaseItemKind.tvchannel),
+        null,
+      );
+      final model = TvPlaybackModel(channel: channel, item: channel);
+      container.read(playBackModel.notifier).state = model;
+      container.read(mediaPlaybackProvider.notifier).state = MediaPlaybackModel(playing: false);
+
+      model.startTracking(container.read(Provider<Ref>((ref) => ref)));
+      clock.flushMicrotasks();
+      expect((container.read(playBackModel) as TvPlaybackModel).playingProgram?.id, 'ending');
+      final channels = service.channels;
+      final programs = service.programs;
+
+      // The programmes go by the real clock, the timers by this test's.
+      sleep(const Duration(milliseconds: 600));
+      clock.elapse(const Duration(minutes: 1));
+      expect(service.channels, channels);
+      expect(service.programs, programs);
+
+      container.read(mediaPlaybackProvider.notifier).state = MediaPlaybackModel(playing: true);
+      clock.elapse(const Duration(seconds: 2));
+      expect(service.programs, greaterThan(programs));
 
       model.stopTracking();
       container.dispose();

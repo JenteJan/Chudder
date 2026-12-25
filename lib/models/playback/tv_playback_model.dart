@@ -307,6 +307,12 @@ class TvPlaybackModel extends PlaybackModel {
 
     _refreshTimer = Timer(delay, () {
       _lastScheduledAt = null;
+      // Paused, the programme that ended stays: the tick looks for the one on
+      // air once it plays again, rather than this at every one missed.
+      final model = ref.read(playBackModel);
+      final program = model is TvPlaybackModel ? model.playingProgram : null;
+      final ended = program != null && !program.endDate.isAfter(DateTime.now());
+      if (ended && !ref.read(mediaPlaybackProvider).playing) return;
       _switchProgram(ref);
     });
   }
