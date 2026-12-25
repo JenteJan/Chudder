@@ -69,7 +69,7 @@ Future<({List<String> photos, int total})> _swipe(
 /// Has nothing new at first, then nothing more.
 class _Repeats extends PhotoQueueSource {
   _Repeats()
-    : super(libraryState: LibrarySearchModel(), parentIds: const [], recursive: true, shuffle: true, limit: 10);
+    : super(libraryState: const LibrarySearchModel(), parentIds: const [], recursive: true, shuffle: true, limit: 10);
 
   int asked = 0;
 
