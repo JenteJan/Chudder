@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
@@ -65,4 +66,58 @@ void main() {
       );
     },
   );
+
+  group('a picture that never comes', () {
+    late HttpServer silent;
+    final answers = <HttpResponse>[];
+
+    setUp(() async {
+      answers.clear();
+      silent = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      silent.listen((request) {
+        answers.add(request.response);
+        if (request.uri.path.contains('half')) {
+          request.response
+            ..bufferOutput = false
+            ..contentLength = 100
+            ..write('half');
+        } else if (request.uri.path.contains('slow')) {
+          unawaited(() async {
+            request.response.bufferOutput = false;
+            for (var i = 0; i < 6; i++) {
+              request.response.write('$i');
+              await Future<void>.delayed(const Duration(milliseconds: 100));
+            }
+            await request.response.close();
+          }());
+        }
+      });
+    });
+
+    tearDown(() => silent.close(force: true));
+
+    DrainingFileService service() => DrainingFileService(
+      HttpFileService(),
+      const Duration(milliseconds: 300),
+      const Duration(milliseconds: 300),
+    );
+
+    test('is given up on when the server does not answer', () async {
+      await expectLater(
+        service().get('http://127.0.0.1:${silent.port}/never'),
+        throwsA(isA<TimeoutException>()),
+      );
+    });
+
+    test('is given up on when it stops halfway', () async {
+      final response = await service().get('http://127.0.0.1:${silent.port}/half');
+      await expectLater(response.content.drain<void>(), throwsA(isA<TimeoutException>()));
+    });
+
+    test('is waited for as long as it keeps coming', () async {
+      final response = await service().get('http://127.0.0.1:${silent.port}/slow');
+      final bytes = await response.content.expand((chunk) => chunk).toList();
+      expect(String.fromCharCodes(bytes), '012345');
+    });
+  });
 }
