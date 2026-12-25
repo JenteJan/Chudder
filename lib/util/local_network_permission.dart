@@ -1,9 +1,10 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart' show kIsWeb, visibleForTesting;
 import 'package:flutter/services.dart';
 
+import 'package:clock/clock.dart';
 import 'package:logging/logging.dart';
 
 final _log = Logger('LocalNetwork');
@@ -43,8 +44,23 @@ class LocalNetworkPermission {
   /// one dialog instead of racing (native rejects a second request outright).
   static Future<bool>? _pending;
 
-  /// Locality verdict per host, since it costs a DNS lookup to reach.
-  static final Map<String, bool> _hostIsLocal = {};
+  /// Locality verdict per host, since it costs a DNS lookup to reach. A
+  /// verdict that is only the lack of an answer goes after [_unresolvedHolds].
+  static Map<String, ({bool local, DateTime? until})> _hostIsLocal = {};
+
+  /// How long a name that did not resolve counts as remote without asking
+  /// again: DNS is often not up yet when the first question goes out, and the
+  /// app asks before every request.
+  static const _unresolvedHolds = Duration(seconds: 15);
+
+  /// Asks DNS. A seam for tests.
+  @visibleForTesting
+  static Future<List<InternetAddress>> Function(String host) lookupHost = InternetAddress.lookup;
+
+  /// Forgets which hosts are local. To be called when the network may be
+  /// another: the same name leads to the LAN at home and to the internet
+  /// anywhere else.
+  static void networkChanged() => _hostIsLocal = {};
 
   /// Requests the permission if this platform needs it. For callers that are
   /// about to touch the local network no matter what the server address is —
@@ -119,9 +135,14 @@ class LocalNetworkPermission {
   static Future<bool> isLocalUrl(String? url) async {
     final host = _hostOf(url);
     if (host == null) return false;
-    final cached = _hostIsLocal[host];
-    if (cached != null) return cached;
-    return _hostIsLocal[host] = await _isLocalHost(host);
+    // An answer that comes in after a change of network belongs to the old
+    // one, and lands in the old map.
+    final verdicts = _hostIsLocal;
+    final cached = verdicts[host];
+    if (cached != null && (cached.until == null || clock.now().isBefore(cached.until!))) return cached.local;
+    final local = await _isLocalHost(host);
+    verdicts[host] = (local: local ?? false, until: local == null ? clock.now().add(_unresolvedHolds) : null);
+    return local ?? false;
   }
 
   static String? _hostOf(String? url) {
@@ -134,7 +155,8 @@ class LocalNetworkPermission {
     return host == null || host.isEmpty ? null : host.toLowerCase();
   }
 
-  static Future<bool> _isLocalHost(String host) async {
+  /// Null when the name could not be resolved.
+  static Future<bool?> _isLocalHost(String host) async {
     if (host == 'localhost') return true;
     // `.local` resolves over mDNS, which is local-network traffic itself, so
     // the lookup below would fail before it could tell us anything.
@@ -146,13 +168,13 @@ class LocalNetworkPermission {
     try {
       // DNS itself isn't gated, so this still answers while the permission is
       // missing — including for names a LAN resolver maps to private IPs.
-      final addresses = await InternetAddress.lookup(host).timeout(const Duration(seconds: 2));
+      final addresses = await lookupHost(host).timeout(const Duration(seconds: 2));
       return addresses.any(_isPrivateAddress);
     } catch (error) {
       // Unresolvable: assume remote rather than prompting for a host we can't
       // place — a name that only exists on the LAN would have resolved.
       _log.fine('Could not resolve $host to decide local-network use: $error');
-      return false;
+      return null;
     }
   }
 

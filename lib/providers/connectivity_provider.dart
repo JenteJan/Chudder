@@ -300,6 +300,7 @@ class ConnectivityStatus extends _$ConnectivityStatus {
         recycleConnections();
       }
       _openGrace();
+      LocalNetworkPermission.networkChanged();
       // Whether the local address answers is a property of the network,
       // not of the account: ask again from the new one.
       _refreshLocalConnection(force: true);
@@ -343,6 +344,7 @@ class ConnectivityStatus extends _$ConnectivityStatus {
     // Not the requests under way: the screen being returned to has often sent
     // its own by now, and they are on connections opened a moment ago.
     retireConnections();
+    LocalNetworkPermission.networkChanged();
     _openGrace();
     checkConnectivity();
     _restartRecoveryChecks();
@@ -467,8 +469,8 @@ class ConnectivityStatus extends _$ConnectivityStatus {
     final localConnection =
         localUrl != null && localUrl?.isNotEmpty == true ? await fetchSystemInfoDynamic(normalizeUrl(localUrl!)) : null;
     if (!ref.mounted) return;
-    final correctServerResponse =
-        localConnection?.id == ref.read(userProvider.select((value) => value?.credentials.serverId));
+    final correctServerResponse = localConnection != null &&
+        localConnection.id == ref.read(userProvider.select((value) => value?.credentials.serverId));
     ref.read(localConnectionAvailableProvider.notifier).update((state) => correctServerResponse);
   }
 

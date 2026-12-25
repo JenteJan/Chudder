@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -7,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:chudder/providers/api_provider.dart';
 import 'package:chudder/providers/connectivity_provider.dart';
 import 'package:chudder/screens/home_screen.dart';
+import 'package:chudder/util/local_network_permission.dart';
 
 /// The reachability verdicts around the moments that used to put a working
 /// phone offline: coming back from the background, changing network, and a
@@ -164,6 +166,41 @@ void main() {
     serverAnswers = true;
     await tester.pump(const Duration(seconds: 3));
     expect(offline(container), isFalse);
+
+    await finish(tester, container);
+  });
+
+  testWidgets('the server is placed at home or away again on another network and after the background', (tester) async {
+    var address = '192.168.1.10';
+    LocalNetworkPermission.networkChanged();
+    LocalNetworkPermission.lookupHost = (_) async => [InternetAddress(address)];
+    addTearDown(() {
+      LocalNetworkPermission.lookupHost = InternetAddress.lookup;
+      LocalNetworkPermission.networkChanged();
+    });
+    osReading = [ConnectivityResult.wifi];
+    final container = start();
+    await settleOnline(tester);
+    osEvents.add([ConnectivityResult.wifi]);
+    await tester.pump();
+    Future<bool> atHome() => container.read(serverOnLocalNetworkProvider)();
+    expect(await atHome(), isTrue);
+
+    // Another wifi: the system says there is no network in between.
+    osEvents.add([ConnectivityResult.none]);
+    await tester.pump();
+    address = '8.8.8.8';
+    osEvents.add([ConnectivityResult.wifi]);
+    await tester.pump();
+    expect(await atHome(), isFalse);
+
+    // Moved while in the background, with nothing said about it.
+    final notifier = container.read(connectivityStatusProvider.notifier);
+    notifier.onBackgrounded();
+    address = '192.168.1.10';
+    notifier.onResumed();
+    await tester.pump();
+    expect(await atHome(), isTrue);
 
     await finish(tester, container);
   });
