@@ -5,6 +5,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart' hide ConnectionState;
 import 'package:flutter/scheduler.dart';
+import 'package:flutter/services.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -17,6 +18,11 @@ class _Online extends ConnectivityStatus {
   ConnectionState build() => ConnectionState.wifi;
 
   void go(ConnectionState to) => state = to;
+
+  static int refreshesAsked = 0;
+
+  @override
+  void refreshAsked() => refreshesAsked++;
 }
 
 /// Pumps frame after frame: an animation only counts from its first frame.
@@ -127,6 +133,22 @@ void main() {
     await _pumpFor(tester, const Duration(seconds: 2));
     expect(runs, 1);
     expect(_spinner, findsNothing);
+  });
+
+  testWidgets('a pull and F5 have what still waits for an answer asked for again', (tester) async {
+    loadTime = const Duration(seconds: 1);
+    await pumpPage(tester, refreshOnStart: false);
+    _Online.refreshesAsked = 0;
+
+    await tester.fling(find.byType(ListView), const Offset(0, 400), 1000);
+    await _pumpFor(tester, const Duration(milliseconds: 500));
+    expect(_spinner, findsOneWidget);
+    expect(_Online.refreshesAsked, 1);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.f5);
+    expect(_Online.refreshesAsked, 2, reason: 'also while the indicator is down');
+    await _pumpFor(tester, const Duration(seconds: 2));
+    expect(runs, 1);
   });
 
   testWidgets('a show() during the first load joins it', (tester) async {

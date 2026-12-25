@@ -88,6 +88,9 @@ class ConnectivityStatus extends _$ConnectivityStatus {
     reachabilityProbe.reset(abortInFlight: false);
   };
 
+  @visibleForTesting
+  static void Function() askAgain = recyclableHttpClient.askAgain;
+
   /// Runs only while offline. Nothing else brings the app back on its own: it
   /// stops talking to the server once it thinks it is offline, so waiting for
   /// a request to succeed means waiting for the user to try something, and a
@@ -393,6 +396,10 @@ class ConnectivityStatus extends _$ConnectivityStatus {
   void reportConnectionFailure() {
     checkConnectivity();
   }
+
+  /// A page is refreshed. That often joins what is under way already, whose
+  /// requests may be waiting on a connection that is gone.
+  void refreshAsked() => askAgain();
 
   void _openGrace() {
     _graceTimer?.cancel();
