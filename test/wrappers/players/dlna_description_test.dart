@@ -60,4 +60,25 @@ void main() {
     expect(upnpTag('<Volumes>9</Volumes>', 'Volume'), isNull);
     expect(unescapeXml('&amp;lt; &#233; &#xe9;'), '&lt; é é');
   });
+
+  for (final half in [false, true]) {
+    test('a device that ${half ? 'stops halfway its answer' : 'never answers'} does not hold up the scan', () async {
+      final server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+      final open = <Socket>[];
+      server.listen((socket) {
+        open.add(socket);
+        socket.listen((_) {
+          if (half) socket.write('HTTP/1.1 200 OK\r\nContent-Length: 500\r\n\r\n<root>');
+        }, onError: (_) {});
+      });
+      final client = HttpClient();
+      final asked = DlnaDiscovery.describe('http://127.0.0.1:${server.port}/dev/desc.xml', client);
+      expect(await asked.timeout(DlnaDiscovery.answerLimit * 2), isNull);
+      client.close(force: true);
+      for (final socket in open) {
+        socket.destroy();
+      }
+      await server.close();
+    });
+  }
 }

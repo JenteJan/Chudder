@@ -159,7 +159,7 @@ class DlnaDiscovery {
     _log.info('DLNA scan: $responses SSDP reply packet(s), ${locations.length} unique location(s)');
     // Most have resolved by now; this only waits for the late ones.
     final renderers = await Future.wait(describes);
-    client.close();
+    client.close(force: true);
     final result = renderers.whereType<DlnaRenderer>().toList();
     _log.info('DLNA scan finished: ${result.length} renderer(s) — ${result.map((r) => r.name).toList()}');
     return result;
@@ -193,9 +193,8 @@ class DlnaDiscovery {
     try {
       final uri = Uri.parse(location);
       final request = await client.getUrl(uri);
-      final response = await request.close();
       // A name in another encoding than it claims must not hide the device.
-      final body = await response.transform(const Utf8Decoder(allowMalformed: true)).join();
+      final body = await _answer(request);
 
       final urlBase = upnpTag(body, 'URLBase');
       final givenName = upnpTag(body, 'friendlyName');
@@ -275,6 +274,20 @@ class DlnaDiscovery {
     }
   }
 
+  /// How long a device gets for one answer. Without an end to it, one that
+  /// accepts and then says nothing kept the scan going, and with that every
+  /// later one from starting.
+  static const answerLimit = Duration(seconds: 5);
+
+  static Future<String> _answer(HttpClientRequest request) {
+    Future<String> read() async =>
+        (await request.close()).transform(const Utf8Decoder(allowMalformed: true)).join();
+    return read().timeout(answerLimit, onTimeout: () {
+      request.abort();
+      throw TimeoutException('no answer', answerLimit);
+    });
+  }
+
   /// Asks the renderer's ConnectionManager which formats it can play. A sink
   /// without any video entries is an audio-only renderer (e.g. Sonos). Fails
   /// open: a flaky/absent reply must not hide a capable TV.
@@ -288,8 +301,7 @@ class DlnaDiscovery {
           's:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/">'
           '<s:Body><u:GetProtocolInfo xmlns:u="urn:schemas-upnp-org:service:ConnectionManager:1"/></s:Body>'
           '</s:Envelope>');
-      final response = await request.close();
-      final body = await response.transform(utf8.decoder).join();
+      final body = await _answer(request);
       final sink = upnpTag(body, 'Sink') ?? '';
       if (sink.isEmpty) return true;
       // Entries are `protocol:network:contentFormat:additionalInfo`. Only
