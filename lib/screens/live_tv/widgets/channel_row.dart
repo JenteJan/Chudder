@@ -274,26 +274,40 @@ class _ProgramCellState extends State<_ProgramCell> {
   /// once the guide has moved on past its start.
   double _indent = 0;
 
+  /// Whether the cell has come within a screen of the view, and is built in
+  /// full from then on. A row holds sixteen hours of cells and shows an hour
+  /// or two: the far ones are only a stop for the remote, in their place.
+  bool _near = false;
+  double _screen = 0;
+
+  /// The cell's stop, the same one before and after it is built in full.
+  final FocusNode _node = FocusNode();
+  bool _selected = false;
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    _screen = MediaQuery.sizeOf(context).width;
     final position = Scrollable.maybeOf(context, axis: Axis.horizontal)?.position;
     if (position != _position) {
       _position?.removeListener(_follow);
       _position = position?..addListener(_follow);
       _follow();
     }
+    _near = _near || widget.autofocus || _isNear;
   }
 
   @override
   void didUpdateWidget(_ProgramCell oldWidget) {
     super.didUpdateWidget(oldWidget);
+    _near = _near || widget.autofocus;
     if (oldWidget.cellStart != widget.cellStart || oldWidget.cellWidth != widget.cellWidth) _follow();
   }
 
   @override
   void dispose() {
     _position?.removeListener(_follow);
+    _node.dispose();
     super.dispose();
   }
 
@@ -302,18 +316,44 @@ class _ProgramCellState extends State<_ProgramCell> {
   /// So is a cell that has gone by: its words stop at [_furthest], where they
   /// used to be moved on, unseen, with every pixel of the scroll.
   void _follow() {
-    final position = _position;
-    final offset = position == null || !position.hasPixels ? 0.0 : position.pixels;
+    if (!_near && _isNear && mounted) setState(() => _near = true);
+    final offset = _offset;
     final indent = (offset - widget.cellStart).clamp(0.0, _furthest(widget.cellWidth)).roundToDouble();
     if (indent != _indent && mounted) setState(() => _indent = indent);
   }
+
+  double get _offset {
+    final position = _position;
+    return position == null || !position.hasPixels ? 0.0 : position.pixels;
+  }
+
+  /// Within a screen of the view, on either side: filled in before it shows.
+  bool get _isNear =>
+      widget.cellStart < _offset + _screen * 2 && widget.cellStart + widget.cellWidth > _offset - _screen;
 
   /// How far in the words of a cell [width] wide may go: while there is room
   /// for them before its end.
   static double _furthest(double width) => math.max(0.0, width - 72);
 
+  void _onFocusChanged(bool focus) {
+    _selected = focus;
+    final lights = ButtonLookData.of(context).focusMark == FocusMark.light;
+    if (lights && focus != _focused) setState(() => _focused = focus);
+    if (focus && !_near) {
+      // Past a programme of hours the next one is still a bare stop. Built in
+      // full, the stop leaves the tree for a moment and drops the selection,
+      // so it is taken again within the same frame.
+      setState(() => _near = true);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _selected) _node.requestFocus();
+      });
+    }
+    if (focus) widget.onFocused();
+  }
+
   @override
   Widget build(BuildContext context) {
+    if (!_near) return Focus(focusNode: _node, onFocusChange: _onFocusChanged, child: const SizedBox.expand());
     final program = widget.program;
     final metrics = widget.metrics;
     final l10n = context.localized;
@@ -322,16 +362,14 @@ class _ProgramCellState extends State<_ProgramCell> {
     final image = program.images?.primary;
     final lights = ButtonLookData.of(context).focusMark == FocusMark.light;
     return FocusButton(
+      focusNode: _node,
       onTap: widget.onTap,
       onLongPress: widget.onLongPress,
       autoFocus: widget.autofocus,
       borderRadius: lookCardRadius(context),
       // Spotlight lights the cell itself (below); the others keep their mark.
       visualizeFocus: !lights,
-      onFocusChanged: (focus) {
-        if (lights && focus != _focused) setState(() => _focused = focus);
-        if (focus) widget.onFocused();
-      },
+      onFocusChanged: _onFocusChanged,
       child: _CellSurface(
         tone: widget.tone,
         lit: lights && _focused,
