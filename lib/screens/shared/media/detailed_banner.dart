@@ -3,6 +3,7 @@ import 'dart:ui' show ImageFilter, lerpDouble;
 import 'package:flutter/foundation.dart' show ValueListenable;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:iconsax_plus/iconsax_plus.dart';
@@ -250,6 +251,7 @@ class _DetailedBannerState extends ConsumerState<DetailedBanner> {
   void dispose() {
     _timer?.cancel();
     _settling?.cancel();
+    _awaited?.removeListener(_onScrolled);
     _tickerMode?.removeListener(_onTickerMode);
     appInUse.removeListener(_syncTimer);
     _previews.session.removeListener(_syncTimer);
@@ -311,7 +313,37 @@ class _DetailedBannerState extends ConsumerState<DetailedBanner> {
     _timer = null;
     if (!mounted) return;
     if (_rotation.length < 2 || _held) return _syncTimer();
+    final position = context.findAncestorStateOfType<ScrollableState>()?.position;
+    if (position != null && _isAbove(position)) {
+      _awaited?.removeListener(_onScrolled);
+      _awaited = position..addListener(_onScrolled);
+      return;
+    }
     _step(1);
+  }
+
+  /// The page's place while the banner is scrolled off its top and waits to be
+  /// seen again: a turn is a picture the width of the screen to decode.
+  ScrollPosition? _awaited;
+
+  /// Whether the page at [position] is past the banner. Worked out from the
+  /// page's layout, not from where the banner is drawn: that is a frame behind
+  /// when a scroll is heard.
+  bool _isAbove(ScrollPosition position) {
+    final box = context.findRenderObject();
+    if (box is! RenderBox || !box.attached || !box.hasSize || !position.hasPixels) return false;
+    final viewport = RenderAbstractViewport.maybeOf(box);
+    if (viewport == null) return false;
+    return position.pixels >= viewport.getOffsetToReveal(box, 0).offset + box.size.height;
+  }
+
+  void _onScrolled() {
+    final position = _awaited;
+    if (position == null || _isAbove(position)) return;
+    position.removeListener(_onScrolled);
+    _awaited = null;
+    _shown.reset();
+    _syncTimer(restart: true);
   }
 
   /// How long the selection rests on a card before the banner turns to it.
