@@ -62,11 +62,14 @@ class _BackgroundImageState extends ConsumerState<BackgroundImage> {
 
         if (itemId != null && itemId != _fetchedItemId) {
           _fetchedItemId = itemId;
-          final apiResponse = await ref.read(jellyApiProvider).usersUserIdItemsItemIdGet(itemId: itemId);
+          newImage = _ownBackdrop(randomItem, itemId);
+          if (newImage == null) {
+            final apiResponse = await ref.read(jellyApiProvider).usersUserIdItemsItemIdGet(itemId: itemId);
 
-          newImage = apiResponse.body?.parentBaseModel.getPosters?.randomBackDrop ??
-              apiResponse.body?.getPosters?.randomBackDrop ??
-              apiResponse.body?.getPosters?.primary;
+            newImage = apiResponse.body?.parentBaseModel.getPosters?.randomBackDrop ??
+                apiResponse.body?.getPosters?.randomBackDrop ??
+                apiResponse.body?.getPosters?.primary;
+          }
         }
       }
 
@@ -74,6 +77,16 @@ class _BackgroundImageState extends ConsumerState<BackgroundImage> {
         ref.read(_backgroundImageProvider.notifier).state = newImage;
       }
     });
+  }
+
+  /// The backdrop the list already has of a film or a show, whose own it is.
+  /// What else can be picked may have its parent's, which the list does not
+  /// always say.
+  ImageData? _ownBackdrop(ItemBaseModel? item, String wantedId) {
+    if (item == null || item.id != wantedId) return null;
+    if (item.type != FladderItemType.movie && item.type != FladderItemType.series) return null;
+    final images = item.images;
+    return images?.backDrop?.isNotEmpty == true ? images?.randomBackDrop : null;
   }
 
   /// The picture on screen, and how many there have been.
