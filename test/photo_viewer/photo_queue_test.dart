@@ -124,7 +124,7 @@ void main() {
       final server = ShufflingServer(Random(1), {
         'photos': [for (var i = 0; i < 300; i++) BaseItemDto(id: '$i', name: '$i', type: BaseItemKind.photo)],
       });
-      final page = await _source(['photos'], shuffle: shuffle).fetchPhotos(server.container.read);
+      final page = await _source(const ["photos"], shuffle: shuffle).fetchPhotos(server.container.read);
       expect(page.items.length, 100);
       expect(page.totalCount, 300);
       expect(server.asked, hasLength(1));

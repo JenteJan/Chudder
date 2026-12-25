@@ -384,6 +384,16 @@ extension ArtistModelAddToQueue on ArtistModel? {
 /// there and over whatever is showing after.
 void _unableToPlay(ActionSite site) => site.snack(site.l10n.unableToPlayMedia);
 
+/// What [op] came to; null when it was cancelled, or failed.
+Future<T?> _outcome<T>(CancelableOperation<T?> op) async {
+  try {
+    return await op.valueOrCancellation(null);
+  } catch (error) {
+    _playbackLog.info('play: could not be set up: $error');
+    return null;
+  }
+}
+
 /// Puts [queue] after what plays now, and says so.
 Future<void> _addToQueue(ActionSite site, List<ItemBaseModel> queue) async {
   if (queue.isEmpty) return _unableToPlay(site);
@@ -750,6 +760,25 @@ Future<bool> _oncePlays(ProviderContainer container, bool Function(PlaybackModel
   return playing.future.timeout(const Duration(seconds: 30), onTimeout: () => false).whenComplete(subscription.close);
 }
 
+/// [model] with a queue that is the [started] first of a long list, of which
+/// [load] fetches the whole once it plays; see [_completeQueue].
+PlaybackModel _growing(
+  ActionSite site,
+  PlaybackModel model,
+  List<ItemBaseModel> started, {
+  required Future<List<ItemBaseModel>> Function() load,
+  void Function(List<ItemBaseModel> whole)? onWhole,
+}) {
+  final growing = Object();
+  unawaited(_completeQueue(site.container, growing: growing, started: started, load: load, onWhole: onWhole));
+  return model.updatePlaybackQueue(model.playbackQueue.copyWith(growing: growing));
+}
+
+/// Whether a queue has to be whole as it starts: a SyncPlay group and a cast
+/// are handed it then.
+bool _queueWholeAtStart(ActionSite site) =>
+    site.read(isSyncPlayActiveProvider) || site.read(videoPlayerProvider).isCasting;
+
 /// The rest of a queue that started with the [started] first of a long list:
 /// [load]ed once the picture moves, and tried a few times, for as long as that
 /// queue plays. [onWhole] hears of the whole of it.
@@ -1100,8 +1129,7 @@ extension ItemBaseModelsBooleans on List<ItemBaseModel> {
     }
 
     final op = CancelableOperation.fromFuture(Future(() async {
-      final wholeFirst = site.read(isSyncPlayActiveProvider) || site.read(videoPlayerProvider).isCasting;
-      final opening = wholeFirst ? null : await list.opening(startId);
+      final opening = _queueWholeAtStart(site) ? null : await list.opening(startId);
       final expandedList = opening ?? await list.whole();
       final startAt = shuffle || opening != null ? 0 : _indexOfStart(expandedList, startId);
 
@@ -1137,15 +1165,7 @@ extension ItemBaseModelsBooleans on List<ItemBaseModel> {
 
       if (model != null && opening != null) {
         grows = true;
-        final growing = Object();
-        model = model.updatePlaybackQueue(model.playbackQueue.copyWith(growing: growing));
-        unawaited(_completeQueue(
-          site.container,
-          growing: growing,
-          started: opening,
-          load: () => list.whole(after: opening),
-          onWhole: remember,
-        ));
+        model = _growing(site, model, opening, load: () => list.whole(after: opening), onWhole: remember);
       }
 
       return (model, expandedList);
@@ -1154,7 +1174,7 @@ extension ItemBaseModelsBooleans on List<ItemBaseModel> {
     // Shuffled, what plays first is not known until the list is in.
     final early = _showVideoLoading(site, op, shuffle ? null : elementAtOrNull(_indexOfStart(this, startId)));
 
-    final result = await op.valueOrCancellation(null);
+    final result = await _outcome(op);
     if (op.isCanceled || result == null) {
       _videoStartFailed(site, op, early,
           why: '[playLibraryItems]: aggregated playback result was null (items=$length)');

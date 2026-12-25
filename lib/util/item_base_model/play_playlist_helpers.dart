@@ -3,6 +3,9 @@ part of 'play_item_helpers.dart';
 const _playlistAudioInitialQueueLimit = 5;
 const _playlistAudioRefillLimit = 100;
 
+/// How many of a playlist's items say what it holds, and what it starts with.
+const _playlistPreview = 50;
+
 extension PlaylistModelPlayback on PlaylistModel? {
   Future<void> play(
     BuildContext context,
@@ -18,11 +21,12 @@ extension PlaylistModelPlayback on PlaylistModel? {
     site.read(playbackOriginProvider.notifier).state =
         LanguageScope(id: playlist.id, name: playlist.name, kind: LanguageScopeKind.playlist);
 
-    await site.read(videoPlayerProvider.notifier).init();
-
     final op = CancelableOperation.fromFuture(Future(() async {
-      final previewItems = await _fetchPlaylistItems(playlist.id, site.read, maxItems: 50);
-      final previewClassification = _classifyPlaylistItems(previewItems);
+      final (_, preview) = await (
+        site.read(videoPlayerProvider.notifier).init(),
+        _fetchPlaylistItems(playlist.id, site.read, maxItems: _playlistPreview),
+      ).wait;
+      final previewClassification = _classifyPlaylistItems(preview.items);
 
       if (!previewClassification.hasAny) return null;
 
@@ -63,25 +67,20 @@ extension PlaylistModelPlayback on PlaylistModel? {
         return (classification: null, model: model, queue: initialQueue, isAudio: true, photos: <PhotoModel>[]);
       }
 
-      final fullItems = await _fetchPlaylistItems(playlist.id, site.read);
-      final full = _classifyPlaylistItems(fullItems);
-
       if (previewClassification.hasPlayable) {
-        if (full.playable.isEmpty) return null;
-        final model = await site.read(playbackModelHelper).createPlaybackModel(
-              site.context,
-              full.playable.firstOrNull,
-              libraryQueue: full.playable,
-            );
-        return (classification: null, model: model, queue: full.playable, isAudio: false, photos: <PhotoModel>[]);
+        final started = await _startPlaylistVideos(site, playlist.id, preview);
+        if (started == null) return null;
+        final (model, queue) = started;
+        return (classification: null, model: model, queue: queue, isAudio: false, photos: <PhotoModel>[]);
       }
 
+      final full = _classifyPlaylistItems(await _restOfPlaylist(playlist.id, site.read, preview));
       return (classification: null, model: null, queue: <ItemBaseModel>[], isAudio: false, photos: full.gallery);
     }));
 
     _showLoadingIndicator(site.context, playlist, op);
 
-    final result = await op.valueOrCancellation(null);
+    final result = await _outcome(op);
 
     // Not known to be a video until it is in: the card, not the player page.
     if (op.isCanceled) return;
@@ -163,25 +162,47 @@ Future<void> _playPlaylistMusic(ActionSite site, String playlistId) async {
   await site.read(videoPlayerProvider.notifier).loadAudioPlaybackItem(model, queue, currentIndex, actualStartPosition);
 }
 
-Future<void> _playPlaylistVideos(ActionSite site, String playlistId) async {
-  await site.read(videoPlayerProvider.notifier).init();
+/// [first], the items a playlist was read as far as, and all that come after.
+Future<List<ItemBaseModel>> _restOfPlaylist(String playlistId, ProviderReader read, _PlaylistItems first) async =>
+    first.all
+        ? first.items
+        : [...first.items, ...(await _fetchPlaylistItems(playlistId, read, from: first.items.length)).items];
 
+/// Starts a playlist's videos with those among its [first] items; the rest of
+/// the queue follows once they play.
+Future<(PlaybackModel, List<ItemBaseModel>)?> _startPlaylistVideos(
+  ActionSite site,
+  String playlistId,
+  _PlaylistItems first,
+) async {
+  final read = site.container.read;
+  Future<List<ItemBaseModel>> whole() async =>
+      _classifyPlaylistItems(await _restOfPlaylist(playlistId, read, first)).playable;
+
+  final opening = _classifyPlaylistItems(first.items).playable;
+  final grows = !first.all && opening.isNotEmpty && !_queueWholeAtStart(site);
+  final queue = grows ? opening : await whole();
+  final model = await site.read(playbackModelHelper).createPlaybackModel(
+        site.context,
+        queue.firstOrNull,
+        libraryQueue: queue,
+      );
+  if (model == null) return null;
+  return (grows ? _growing(site, model, opening, load: whole) : model, queue);
+}
+
+Future<void> _playPlaylistVideos(ActionSite site, String playlistId) async {
   final op = CancelableOperation.fromFuture(Future(() async {
-    final items = await _fetchPlaylistItems(playlistId, site.read);
-    final classified = _classifyPlaylistItems(items);
-    if (classified.playable.isEmpty) return null;
-    final model = await site.read(playbackModelHelper).createPlaybackModel(
-          site.context,
-          classified.playable.firstOrNull,
-          libraryQueue: classified.playable,
-        );
-    if (model == null) return null;
-    return (model, classified.playable);
+    final (_, first) = await (
+      site.read(videoPlayerProvider.notifier).init(),
+      _fetchPlaylistItems(playlistId, site.read, maxItems: _playlistPreview),
+    ).wait;
+    return _startPlaylistVideos(site, playlistId, first);
   }));
 
   final early = _showVideoLoading(site, op, null);
 
-  final result = await op.valueOrCancellation(null);
+  final result = await _outcome(op);
 
   if (op.isCanceled || result == null) {
     _videoStartFailed(site, op, early, why: '[_playPlaylistVideos]: nothing to play in playlist=$playlistId');
@@ -195,7 +216,7 @@ Future<void> _playPlaylistVideos(ActionSite site, String playlistId) async {
 Future<void> _playPlaylistGallery(ActionSite site, StackRouter router, String playlistId) async {
   final op = CancelableOperation.fromFuture(Future(() async {
     final items = await _fetchPlaylistItems(playlistId, site.read);
-    return _classifyPlaylistItems(items).gallery;
+    return _classifyPlaylistItems(items.items).gallery;
   }));
 
   _showLoadingIndicator(site.context, null, op);
@@ -235,14 +256,22 @@ _PlaylistClassification _classifyPlaylistItems(List<ItemBaseModel> items) {
   );
 }
 
-Future<List<ItemBaseModel>> _fetchPlaylistItems(String playlistId, ProviderReader read, {int? maxItems}) async {
+/// A playlist's items, and whether they are [all] it has from there on.
+typedef _PlaylistItems = ({List<ItemBaseModel> items, bool all});
+
+Future<_PlaylistItems> _fetchPlaylistItems(
+  String playlistId,
+  ProviderReader read, {
+  int? maxItems,
+  int from = 0,
+}) async {
   const pageSize = 100;
-  var startIndex = 0;
+  var startIndex = from;
   final items = <ItemBaseModel>[];
 
   while (true) {
     final remaining = maxItems != null ? maxItems - items.length : pageSize;
-    if (remaining <= 0) break;
+    if (remaining <= 0) return (items: items, all: false);
 
     final requestLimit = min(pageSize, remaining);
     final response = await read(jellyApiProvider).playlistsPlaylistIdItemsGet(
@@ -271,5 +300,5 @@ Future<List<ItemBaseModel>> _fetchPlaylistItems(String playlistId, ProviderReade
     }
   }
 
-  return items;
+  return (items: items, all: true);
 }

@@ -12,6 +12,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:chudder/jellyfin/jellyfin_open_api.swagger.dart';
 import 'package:chudder/models/item_base_model.dart';
 import 'package:chudder/models/items/media_streams_model.dart';
+import 'package:chudder/models/items/playlist_model.dart';
 import 'package:chudder/models/media_playback_model.dart';
 import 'package:chudder/models/playback/direct_playback_model.dart';
 import 'package:chudder/models/playback/playback_model.dart';
@@ -22,7 +23,9 @@ import 'package:chudder/providers/video_player_provider.dart';
 import 'package:chudder/routes/auto_router.gr.dart';
 import 'package:chudder/screens/library_search/library_search_screen.dart';
 import 'package:chudder/theme/button_look.dart';
+import 'package:chudder/util/item_base_model/play_item_helpers.dart';
 import 'package:chudder/widgets/navigation_scaffold/components/floating_video_window.dart';
+import 'package:chudder/widgets/shared/look_panel.dart';
 import 'package:chudder/wrappers/media_control_wrapper.dart';
 
 import 'harness/screen_app.dart';
@@ -64,6 +67,9 @@ class _Player extends VideoPlayerNotifier {
   _Player(super.ref) {
     state = _Wrapper(ref: ref);
   }
+
+  @override
+  Future<void> init() async {}
 
   @override
   Future<bool> loadPlaybackItem(
@@ -134,6 +140,23 @@ class _Scene {
     await r.settle(rounds: 8);
   }
 
+  /// Plays a playlist of [ids].
+  Future<void> playPlaylist(List<String> ids) async {
+    r.cat.playlists['list'] = ids;
+    final page = r.tester.element(find.byType(LibrarySearchScreen).first);
+    final list = PlaylistModel.fromBaseDto(
+      const BaseItemDto(id: 'list', name: 'List', type: BaseItemKind.playlist),
+      null,
+    );
+    unawaited(list.play(page, page as WidgetRef));
+    await r.settle(rounds: 8);
+  }
+
+  List<(int?, int?)> get playlistPages => [
+    for (final (name, args) in r.cat.requests)
+      if (name == 'playlistsPlaylistIdItemsGet') (args[#startIndex] as int?, args[#limit] as int?),
+  ];
+
   PlaybackModel? get playing => r.container.read(playBackModel);
   List<String> get queue => [for (final item in playing!.queue) item.id];
 
@@ -197,7 +220,8 @@ void main() {
       r.cat.requests.clear();
       final scene = _Scene(r, library, models, group);
       r.cat.responseDelay = (name, args) =>
-          args[#limit] == null && args[#parentId] == library ||
+          (args[#startIndex] as int? ?? 0) > 0 && name == 'playlistsPlaylistIdItemsGet' ||
+              args[#limit] == null && args[#parentId] == library ||
               name == 'showsSeriesIdEpisodesGet' && scene.asksForEpisodes > 0
           ? const Duration(seconds: 3)
           : null;
@@ -314,6 +338,47 @@ void main() {
       await s.r.settle(rounds: 40);
       expect(s.models.queues, isEmpty);
       expect(s.group.queues.single, s.titles);
+    });
+  });
+
+  testWidgets('a playlist of videos plays from its first page, and asks for no page twice', (tester) async {
+    await withLibrary(tester, 'lib-movies', (s) async {
+      final films = [for (var i = 0; i < 90; i++) 'zz-$i'];
+      await s.playPlaylist(films);
+      expect(s.playing?.item.id, films.first);
+      expect(s.queue, films.take(50));
+      await s.r.settle(rounds: 40);
+      expect(s.queue, films);
+      expect(s.playlistPages, [(0, 50), (50, 100)]);
+    });
+  });
+
+  testWidgets('a short playlist is one request', (tester) async {
+    await withLibrary(tester, 'lib-movies', (s) async {
+      await s.playPlaylist(['zz-3', 'zz-1', 'zz-2']);
+      expect(s.queue, ['zz-3', 'zz-1', 'zz-2']);
+      await s.r.settle(rounds: 40);
+      expect(s.queue, ['zz-3', 'zz-1', 'zz-2']);
+      expect(s.playlistPages, hasLength(1));
+    });
+  });
+
+  testWidgets('a playlist played in a group has its whole queue as it starts', (tester) async {
+    await withLibrary(tester, 'lib-movies', inGroup: true, (s) async {
+      final films = [for (var i = 0; i < 90; i++) 'zz-$i'];
+      await s.playPlaylist(films);
+      await s.r.settle(rounds: 40);
+      expect(s.models.queues.single, films, reason: 'in a group the queue is whole as it starts');
+    });
+  });
+
+  testWidgets('a playlist that cannot be read says so, and leaves no loader behind', (tester) async {
+    await withLibrary(tester, 'lib-movies', (s) async {
+      s.r.cat.fails = (name, args) => name == 'playlistsPlaylistIdItemsGet';
+      await s.playPlaylist(['zz-1']);
+      await s.r.settle(rounds: 20);
+      expect(find.byType(LookDialog), findsNothing);
+      expect(s.playing, isNull);
     });
   });
 }
