@@ -332,14 +332,13 @@ class JellyService {
           );
         }
 
-        final children = await ref.read(syncProvider.notifier).getNestedChildren(parentItems);
+        final children = await ref.read(syncProvider.notifier).getNestedChildrenOf([parentItems]);
 
-        syncedItems = [parentItems, ...children];
+        syncedItems = [parentItems, ...children.single];
       } else {
         final allItems = ref.read(syncProvider).items;
 
-        for (var item in allItems) {
-          final nestedChildren = await ref.read(syncProvider.notifier).getNestedChildren(item);
+        for (final nestedChildren in await ref.read(syncProvider.notifier).getNestedChildrenOf(allItems)) {
           syncedItems.addAll(nestedChildren);
         }
 
@@ -360,8 +359,6 @@ class JellyService {
       final actualItems = syncedItems.nonNulls.toList();
 
       final filteredItems = actualItems.where((element) {
-        final type = element.data?.type;
-
         if (parentId != null && (element.id == parentId || element.itemModel?.id == parentId)) {
           return false;
         }
@@ -369,6 +366,7 @@ class JellyService {
         if (excludeItemIds != null && excludeItemIds.contains(element.id)) return false;
 
         if (includeItemTypes != null && includeItemTypes.isNotEmpty) {
+          final type = element.listingData?.type;
           if (type == null || !includeItemTypes.contains(type)) return false;
         }
 
@@ -416,7 +414,11 @@ class JellyService {
       if (sortBy?.contains(ItemSortBy.random) == true) {
         filteredItems.shuffle();
       } else {
-        filteredItems.sort((a, b) => _sortSyncedItems(a.data, b.data, sortBy, sortOrder));
+        final sortedBy = Map<SyncedItem, BaseItemDto?>.identity();
+        for (final item in filteredItems) {
+          sortedBy[item] = item.listingData;
+        }
+        filteredItems.sort((a, b) => _sortSyncedItems(sortedBy[a], sortedBy[b], sortBy, sortOrder));
       }
 
       final baseItems = filteredItems.map((e) => e.itemModel).nonNulls.toList();

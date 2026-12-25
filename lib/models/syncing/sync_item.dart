@@ -135,6 +135,25 @@ abstract class SyncedItem with _$SyncedItem {
     return dto.copyWith(userData: UserData.toDto(userData), path: videoFile.existsSync() ? videoFile.path : '');
   }
 
+  /// [data] as far as a list is narrowed and sorted by it, without going to
+  /// the disk: it was read for [itemModel] already.
+  BaseItemDto? get listingData {
+    final listing = itemModel == null ? null : _decoded[id]?.listing;
+    return listing == null ? data : listing.copyWith(userData: UserData.toDto(userData));
+  }
+
+  static BaseItemDto _listingOf(BaseItemDto dto) => BaseItemDto(
+        type: dto.type,
+        name: dto.name,
+        sortName: dto.sortName,
+        premiereDate: dto.premiereDate,
+        dateCreated: dto.dateCreated,
+        communityRating: dto.communityRating,
+        criticRating: dto.criticRating,
+        runTimeTicks: dto.runTimeTicks,
+        productionYear: dto.productionYear,
+      );
+
   static BaseItemDto _applyOverlay(BaseItemDto dto, Map<String, dynamic> overlay) {
     final container = overlay['container'] as String?;
     final mediaSources = overlay['mediaSources'] as List<dynamic>?;
@@ -202,7 +221,7 @@ abstract class SyncedItem with _$SyncedItem {
   /// a hundred episode cards, each watching its own row, used to read and
   /// decode a hundred files on the UI isolate every time a download made
   /// progress. Two stats per row now, and a decode only when a file changed.
-  static final Map<String, ({_FilesStamp stamp, ItemBaseModel model})> _decoded = {};
+  static final Map<String, ({_FilesStamp stamp, ItemBaseModel model, BaseItemDto listing})> _decoded = {};
 
   /// Reads and decodes the files of [rows] away from the screen's thread, and
   /// makes their models a few at a time, for the conversions that follow to
@@ -220,7 +239,8 @@ abstract class SyncedItem with _$SyncedItem {
     final read = await compute(_readFolders, folders.keys.toList());
     for (final some in read.entries.slices(8)) {
       for (final MapEntry(key: folder, value: (:stamp, :dto)) in some) {
-        _decoded[folders[folder]!] = (stamp: stamp, model: ItemBaseModel.fromBaseDto(dto, ref));
+        _decoded[folders[folder]!] =
+            (stamp: stamp, model: ItemBaseModel.fromBaseDto(dto, ref), listing: _listingOf(dto));
       }
       // Whatever is waiting - a frame, a key - goes in between.
       await Future<void>.delayed(Duration.zero);
@@ -236,8 +256,9 @@ abstract class SyncedItem with _$SyncedItem {
     if (cached != null && cached.stamp == stamp) {
       itemModel = cached.model;
     } else {
-      itemModel = ItemBaseModel.fromBaseDto(_readDto("$path", stamp), ref);
-      _decoded[id] = (stamp: stamp, model: itemModel);
+      final dto = _readDto("$path", stamp);
+      itemModel = ItemBaseModel.fromBaseDto(dto, ref);
+      _decoded[id] = (stamp: stamp, model: itemModel, listing: _listingOf(dto));
     }
     return itemModel.copyWith(
       images: images,
