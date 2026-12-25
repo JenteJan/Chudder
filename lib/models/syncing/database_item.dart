@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:developer';
 import 'dart:io';
 
 import 'package:drift/drift.dart';
@@ -53,6 +54,23 @@ class AppDatabase extends _$AppDatabase {
 
   @override
   int get schemaVersion => 1;
+
+  /// The tables as they are, with an index for finding what is under a show,
+  /// an album or a season: each such question read every row there is.
+  ///
+  /// Not a new schema version: an older version of the app opens the same file
+  /// as before, and one without the index is only slower.
+  @override
+  MigrationStrategy get migration => MigrationStrategy(beforeOpen: (_) async {
+        try {
+          await customStatement(
+            'CREATE INDEX IF NOT EXISTS database_items_parent ON database_items (user_id, parent_id)',
+          );
+        } catch (e) {
+          // A full disk, for one: the downloads open without it.
+          log('No index on the downloads: $e');
+        }
+      });
 
   Future<void> clearDatabase() async {
     final dbPath = await getApplicationSupportDirectory();
