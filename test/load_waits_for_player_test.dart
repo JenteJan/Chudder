@@ -4,22 +4,34 @@
 import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:chudder/models/playback/playback_model.dart';
+import 'package:chudder/models/syncplay/syncplay_models.dart';
 import 'package:chudder/providers/shared_provider.dart';
+import 'package:chudder/providers/syncplay/syncplay_provider.dart';
 import 'package:chudder/providers/video_player_provider.dart';
+import 'package:chudder/src/video_player_helper.g.dart' show SyncPlayCommandType;
 import 'package:chudder/wrappers/media_control_wrapper.dart';
 
 import 'helpers/fake_subtitle_player.dart';
 import 'helpers/fake_subtitle_servers.dart';
+import 'widgets/syncplay/syncplay_fakes.dart';
 
 class _Wrapper extends MediaControlsWrapper {
   _Wrapper({required super.ref});
 
   final setUp = Completer<void>();
   final did = <String>[];
+  int commandsTold = 0;
+
+  @override
+  bool get isNativePlayerActive => true;
+
+  @override
+  Future<void> updateSyncPlayCommandState(bool processing, SyncPlayCommandType commandType) async => commandsTold++;
 
   @override
   Future<void> init() async {
@@ -47,12 +59,18 @@ class _Notifier extends VideoPlayerNotifier {
   }
 }
 
+class _Group extends FixedSyncPlay {
+  _Group() : super(inGroup());
+
+  void command(SyncPlayCommand command) => state = inGroup(command: command);
+}
+
 final _ref = Provider<Ref>((ref) => ref);
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  Future<(ProviderContainer, _Wrapper, PlaybackModel)> start() async {
+  Future<(ProviderContainer, _Wrapper, PlaybackModel)> start({List<Override> more = const []}) async {
     SharedPreferences.setMockInitialValues({});
     final film = FakeVideo.movie(itemId: 'film', title: 'Film', folder: '/films/Film', baseName: 'Film');
     final servers = FakeSubtitleServers([film]);
@@ -61,6 +79,7 @@ void main() {
         ...servers.overrides(),
         sharedPreferencesProvider.overrideWithValue(await SharedPreferences.getInstance()),
         videoPlayerProvider.overrideWith(_Notifier.new),
+        ...more,
       ],
     );
     addTearDown(container.dispose);
@@ -88,5 +107,17 @@ void main() {
     wrapper.setUp.completeError(StateError('no player'));
     await loading;
     expect(wrapper.did, ['load']);
+  });
+
+  test("a group's command is told to Android's own player once, however often it was set up", () async {
+    final group = _Group();
+    final (container, wrapper, _) = await start(more: [syncPlayProvider.overrideWith(() => group)]);
+    wrapper.setUp.complete();
+    for (var i = 0; i < 3; i++) {
+      await container.read(videoPlayerProvider.notifier).init();
+    }
+    group.command(SyncPlayCommand.pause);
+    await pumpEventQueue();
+    expect(wrapper.commandsTold, 1);
   });
 }

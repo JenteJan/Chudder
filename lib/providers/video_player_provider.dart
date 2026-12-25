@@ -717,14 +717,18 @@ class VideoPlayerNotifier extends StateNotifier<MediaControlsWrapper> {
     }
   }
 
-  /// Set up listener to forward SyncPlay command state to native player
+  ProviderSubscription<SyncPlayState>? _syncPlayStateListener;
+
+  /// Set up listener to forward SyncPlay command state to native player. Once:
+  /// every [init] comes by here, and each one more told that player again.
   void _setupSyncPlayStateListener() {
+    if (_syncPlayStateListener != null) return;
     // Through the container, not `ref.listen`: that would make this provider
     // depend on SyncPlay, and SyncPlay's controller reads this provider back -
     // a loop that Riverpod's debug check reported as an unhandled
     // CircularDependencyError on every position tick. A container listener
     // registers no dependency; the subscription is closed with the provider.
-    final subscription = ref.container.listen<SyncPlayState>(
+    final subscription = _syncPlayStateListener = ref.container.listen<SyncPlayState>(
       syncPlayProvider,
       (previous, next) {
         // Only forward to native player if it's active
