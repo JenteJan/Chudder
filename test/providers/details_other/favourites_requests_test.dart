@@ -94,6 +94,36 @@ void main() {
       await done;
     });
 
+    test('a library of many songs is asked once more, for everything that is not a song', () async {
+      final scoped = favouritesContainer([view('v1')]);
+      addTearDown(scoped.dispose);
+
+      final done = scoped.read(favouritesProvider.notifier).fetchFavourites();
+      await settle();
+      service.query(kind: BaseItemKind.boxset).completer.complete(queryResult([]));
+      service.named('personsGet').first.completer.complete(okResponse<List<ItemBaseModel>>([]));
+      service.query(where: (call) => call.arg<String>('parentId') == 'v1').completer.complete(
+            queryResult([
+              fakeItem('early', BaseItemKind.musicalbum),
+              for (var i = 0; i < 134; i++) fakeItem('song$i', BaseItemKind.audio),
+            ], total: 500),
+          );
+      await settle();
+
+      final asked = service.named('itemsGet').where((call) => call.arg<String>('parentId') == 'v1').toList();
+      expect(asked, hasLength(2));
+      expect(asked.last.arg<List<BaseItemKind>>('includeItemTypes'), hasLength(8));
+      expect(asked.last.arg<List<BaseItemKind>>('includeItemTypes'), isNot(contains(BaseItemKind.audio)));
+      asked.last.completer.complete(
+        queryResult([fakeItem('early', BaseItemKind.musicalbum), fakeItem('late', BaseItemKind.musicalbum)]),
+      );
+      await done;
+
+      final favourites = scoped.read(favouritesProvider).favourites;
+      expect(favourites[FladderItemType.musicAlbum]!.map((e) => e.id), ['early', 'late']);
+      expect(favourites[FladderItemType.audio]!.map((e) => e.id), [for (var i = 0; i < 15; i++) 'song$i']);
+    });
+
     test('grouping keeps each kind in server order, fifteen at most, kinds in page order', () {
       final items = [
         for (var i = 0; i < 20; i++) fakeItem('a$i', BaseItemKind.audio),

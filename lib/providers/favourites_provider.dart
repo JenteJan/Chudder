@@ -138,19 +138,38 @@ class FavouritesNotifier extends StateNotifier<FavouritesModel> {
   /// This used to be a request per kind per library - nine for every library
   /// at once, all racing for connections to the same server. One request per
   /// library brings back the same answer whenever the library has no more
-  /// favourites than nine full rows would hold, which is nearly always; a
-  /// library that has more goes back to asking kind by kind, so no row is cut
-  /// short by another kind that sorts ahead of it.
+  /// favourites than nine full rows would hold, which is nearly always. In a
+  /// library that has more - of songs, usually - the kinds that filled their
+  /// row have it, each in the server's order; the others may have been cut
+  /// short by those, and are asked for again without them.
   Future<List<ItemBaseModel>?> _loadLibrary({ViewModel? viewModel}) async {
-    final response = await _favouritesQuery(viewModel?.id, _kinds, limit: _perKind * _kinds.length);
-    final result = response.body;
-    final total = result?.totalRecordCount;
-    if (result != null && total != null && total <= result.items.length) {
-      return groupFavouritesByKind(result.items);
+    final found = <ItemBaseModel>[];
+    var kinds = _kinds;
+    while (kinds.isNotEmpty) {
+      final result = (await _favouritesQuery(viewModel?.id, kinds, limit: _perKind * kinds.length)).body;
+      final items = result?.items ?? const <ItemBaseModel>[];
+      final total = result?.totalRecordCount;
+      if (result != null && total != null && total <= items.length) {
+        found.addAll(items);
+        break;
+      }
+      final full = {
+        for (final (index, type) in _kindTypes.indexed)
+          if (kinds.contains(_kinds[index]) && items.where((item) => item.type == type).length >= _perKind) type,
+      };
+      if (full.isEmpty) {
+        // No answer, or one that does not say how much there is.
+        final results = await Future.wait(kinds.map((kind) => fetchTypes(viewModel?.id, [kind])));
+        found.addAll(results.expand((list) => list));
+        break;
+      }
+      found.addAll(items.where((item) => full.contains(item.type)));
+      kinds = [
+        for (final (index, kind) in _kinds.indexed)
+          if (kinds.contains(kind) && !full.contains(_kindTypes[index])) kind,
+      ];
     }
-    final futures = _kinds.map((kind) => fetchTypes(viewModel?.id, [kind])).toList();
-    final results = await Future.wait(futures);
-    return results.expand((list) => list).toList();
+    return groupFavouritesByKind(found);
   }
 
   /// [items] in the order a request per kind would have returned them: kind
