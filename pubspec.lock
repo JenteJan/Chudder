@@ -891,10 +891,9 @@ packages:
   iconsax_plus:
     dependency: "direct main"
     description:
-      name: iconsax_plus
-      sha256: e9e51b0652a1d3ceea5fedbfc2c1bb4ad432c2ceb7be7de2e30caf085678933c
-      url: "https://pub.dev"
-    source: hosted
+      path: "packages/iconsax_plus"
+      relative: true
+    source: path
     version: "1.0.0"
   image:
     dependency: transitive

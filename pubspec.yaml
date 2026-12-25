@@ -160,6 +160,12 @@ dependency_overrides:
   # upstream leaked two icons each time the play/pause button changed.
   windows_taskbar:
     path: packages/windows_taskbar
+  # iconsax_plus 1.0.0 with its three classes marked as icon providers, as
+  # Flutter's own Icons is: the web build only leaves out the icons nobody uses
+  # of a class that is, and sent all 2,700 of them, 1.3 MB, before the first
+  # frame.
+  iconsax_plus:
+    path: packages/iconsax_plus
   # flutter_chrome_cast 2.0.0 with iOS 16 in its Swift package and podspec, which
   # the google-cast-sdk it resolves to requires (branch ios16 of the fork).
   flutter_chrome_cast:
