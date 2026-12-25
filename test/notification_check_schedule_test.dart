@@ -4,6 +4,7 @@
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:workmanager/workmanager.dart' show Workmanager;
 // ignore: depend_on_referenced_packages
 import 'package:workmanager_platform_interface/workmanager_platform_interface.dart';
 
@@ -35,6 +36,8 @@ class _FakeWorkmanager extends WorkmanagerPlatform {
 
 void main() {
   test('a start updates the planned check instead of starting it over', () async {
+    // Made first: on a Mac it puts the platform's own in place.
+    Workmanager();
     final fake = _FakeWorkmanager();
     WorkmanagerPlatform.instance = fake;
     final container = ProviderContainer();
