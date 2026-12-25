@@ -838,6 +838,7 @@ class JellyService {
       enableResumable: enableResumable,
       enableRewatching: false,
       disableFirstEpisode: false,
+      enableTotalRecordCount: false,
       nextUpDateCutoff: nextUpDateCutoff,
       enableImageTypes: enableImageTypes,
       enableUserData: enableUserData,
@@ -1139,6 +1140,7 @@ class JellyService {
     List<BaseItemKind>? includeItemTypes,
     bool? enableUserData,
     bool? enableImages,
+    int? imageTypeLimit,
     bool? enableTotalRecordCount,
     List<ItemFields>? fields,
   }) async {
@@ -1154,6 +1156,7 @@ class JellyService {
       limit: limit,
       enableUserData: enableUserData,
       enableImages: enableImages,
+      imageTypeLimit: imageTypeLimit,
       enableTotalRecordCount: enableTotalRecordCount,
     );
   }

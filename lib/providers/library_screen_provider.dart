@@ -594,6 +594,8 @@ class LibraryScreen extends _$LibraryScreen {
       sortBy: [ItemSortBy.datelastcontentadded, ItemSortBy.datecreated, ItemSortBy.sortname],
       sortOrder: [SortOrder.descending],
       limit: kRowItemLimit,
+      imageTypeLimit: 1,
+      enableTotalRecordCount: false,
       includeItemTypes: viewModel.collectionType.itemKinds.expand((e) => e.dtoKind).toList(),
     );
 

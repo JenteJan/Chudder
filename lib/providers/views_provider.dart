@@ -162,6 +162,8 @@ class ViewsNotifier extends StateNotifier<ViewsModel> {
       try {
         final response = await api.itemsGet(
           ids: seriesToFetch.toList(),
+          imageTypeLimit: 1,
+          enableTotalRecordCount: false,
           fields: [
             ItemFields.parentid,
             ItemFields.primaryimageaspectratio,
