@@ -52,6 +52,7 @@ class ArtworkSizes {
   const ArtworkSizes({
     required this.posterFill,
     required this.backdropWidth,
+    this.backdropQuality = 90,
   });
 
   /// The short side of a poster or head shot. The largest one drawn is the
@@ -60,6 +61,10 @@ class ArtworkSizes {
 
   /// A backdrop's 16:9 box. Nothing draws one wider than the screen it is on.
   final int backdropWidth;
+
+  /// Lower on a phone or tablet, whose backdrops are small and mostly under a
+  /// fade, and which may be paying for them: about a fifth fewer bytes.
+  final int backdropQuality;
 
   Size get poster => Size(posterFill.toDouble(), posterFill.toDouble());
 
@@ -91,7 +96,13 @@ class ArtworkSizes {
     // [kLeanBackDecodeHeight]), so it never needs more than the smallest.
     final posterFill = leanBack ? 400 : ((320 * devicePixelRatio / 50).ceil() * 50).clamp(400, 600);
     final backdropWidth = !leanBack && longestScreenSide > 2560 ? 3840 : 1920;
-    return ArtworkSizes(posterFill: posterFill, backdropWidth: backdropWidth);
+    final handheld =
+        !leanBack && (defaultTargetPlatform == TargetPlatform.android || defaultTargetPlatform == TargetPlatform.iOS);
+    return ArtworkSizes(
+      posterFill: posterFill,
+      backdropWidth: backdropWidth,
+      backdropQuality: handheld ? 85 : 90,
+    );
   }
 
   /// For the screens this device has. The largest of them, so that moving the
@@ -332,6 +343,7 @@ class ImagesData {
                         backdrop,
                         maxHeight: backDropBox.height.toInt(),
                         maxWidth: backDropBox.width.toInt(),
+                        quality: sizes.backdropQuality,
                       ),
                 key: "${itemid}_backdrop_${index}_$backdrop",
                 hash: item.imageBlurHashes?.backdrop?[backdrop] ?? "",
@@ -437,6 +449,7 @@ class ImagesData {
                   backdrop,
                   maxHeight: backDropBox.height.toInt(),
                   maxWidth: backDropBox.width.toInt(),
+                  quality: sizes.backdropQuality,
                 ),
                 key: "${itemId}_backdrop_${index}_$backdrop",
                 hash: item.imageBlurHashes?.backdrop?[backdrop] ?? "",

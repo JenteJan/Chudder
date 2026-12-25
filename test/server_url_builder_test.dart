@@ -223,7 +223,7 @@ void main() {
                               'tag': tag,
                               'fillHeight': '${sizes.backdrop.height.toInt()}',
                               'fillWidth': '${sizes.backdrop.width.toInt()}',
-                              'quality': '90',
+                              'quality': '${sizes.backdropQuality}',
                             },
                     ),
                   );

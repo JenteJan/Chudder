@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -44,6 +45,16 @@ void main() {
       final tv = ArtworkSizes.forScreen(devicePixelRatio: 2, longestScreenSide: 3840, leanBack: true);
       expect(tv.posterFill, 400);
       expect(tv.backdrop, const Size(1920, 1080));
+    });
+
+    test('backdrops are lighter on a phone only', () {
+      ArtworkSizes at({bool leanBack = false}) =>
+          ArtworkSizes.forScreen(devicePixelRatio: 2.6, longestScreenSide: 2400, leanBack: leanBack);
+      expect(at().backdropQuality, 85);
+      expect(at(leanBack: true).backdropQuality, 90);
+      debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      expect(at().backdropQuality, 90);
     });
 
     test('a logo is bounded by the widest header at this pixel ratio, 700 logical pixels', () {
