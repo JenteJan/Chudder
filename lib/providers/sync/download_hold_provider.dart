@@ -105,8 +105,8 @@ class DownloadHoldRunner {
       final sample = await ref.read(networkSamplerProvider)(clock.now());
       if (_timer == null) return;
       final before = _holding;
-      if (sample == null) {
-        // Not mpv here: nothing to judge by.
+      if (sample == null || _hasTheRest(sample.cachedAhead)) {
+        // Not mpv here, so nothing to judge by; or nothing left to fetch.
         _hold = null;
       } else {
         (_hold ??= DownloadHold()).observe(sample);
@@ -122,6 +122,14 @@ class DownloadHoldRunner {
     } finally {
       _busy = false;
     }
+  }
+
+  /// Whether what is in hand is all there is up to the end, which only gets
+  /// less from there.
+  bool _hasTheRest(Duration ahead) {
+    final playback = ref.read(mediaPlaybackProvider);
+    return playback.duration > Duration.zero &&
+        playback.position + ahead >= playback.duration - const Duration(seconds: 3);
   }
 
   Future<void> _pause({required bool startsToo}) async {

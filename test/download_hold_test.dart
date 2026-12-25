@@ -284,6 +284,22 @@ void main() {
     });
   });
 
+  test('the last of a film running out of itself holds nothing back', () {
+    evening([_download('a')], (evening) {
+      evening.play(_film);
+      final playback = evening.container.read(mediaPlaybackProvider.notifier);
+      for (var left = 14; left > 0; left--) {
+        evening.ahead = left.toDouble();
+        playback.state = playback.state.copyWith(
+          duration: const Duration(minutes: 40),
+          position: const Duration(minutes: 40) - Duration(seconds: left),
+        );
+        evening.seconds(1);
+      }
+      expect(evening.downloader.paused, isEmpty);
+    });
+  });
+
   test('casting, or another player, holds nothing back', () {
     evening([_download('a')], (evening) {
       evening.play(_film);
