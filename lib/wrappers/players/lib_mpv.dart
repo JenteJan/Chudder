@@ -35,6 +35,7 @@ import 'package:chudder/wrappers/players/airplay_output.dart';
 import 'package:chudder/wrappers/players/video_surface.dart';
 import 'package:chudder/providers/settings/subtitle_settings_provider.dart';
 import 'package:chudder/screens/video_player/video_player_route.dart';
+import 'package:chudder/util/subtitle_font.dart';
 import 'package:chudder/util/subtitle_position_calculator.dart';
 import 'package:chudder/util/subtitle_track_selection.dart';
 import 'package:chudder/wrappers/players/audio_output.dart';
@@ -1971,6 +1972,8 @@ class LibMPV extends BasePlayer {
 
   @override
   Future<void> loadVideo(String url, bool play, {Duration startPosition = Duration.zero}) async {
+    // Here well before the first line is.
+    unawaited(loadSubtitleFont());
     _loadCompleter = Completer<void>();
     _brokenOff = false;
     _deadStreamWatch?.cancel();

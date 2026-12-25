@@ -11,6 +11,7 @@ import 'package:chudder/providers/settings/subtitle_settings_provider.dart';
 import 'package:chudder/providers/settings/video_player_settings_provider.dart';
 import 'package:chudder/screens/video_player/components/subtitle_lift.dart';
 import 'package:chudder/util/color_extensions.dart';
+import 'package:chudder/util/subtitle_font.dart';
 import 'package:chudder/util/subtitle_position_calculator.dart';
 
 class SubtitleSettingsModel {
@@ -93,7 +94,7 @@ class SubtitleSettingsModel {
       height: 1.4,
       fontSize: fontSize,
       fontWeight: fontWeight,
-      fontFamily: 'OpenSans',
+      fontFamily: subtitleFontFamily,
       letterSpacing: 0.0,
       wordSpacing: 0.0,
       color: color,
@@ -190,6 +191,7 @@ class SubtitleText extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    loadSubtitleFont();
     final cameraArea = ref.watch(videoPlayerSettingsProvider.select((value) => value.usesCameraArea));
     final fontSize = ref.read(subtitleSettingsProvider.select((value) => value.fontSize));
 

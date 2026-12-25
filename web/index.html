@@ -72,7 +72,31 @@
       }
     };
   </script>
-  <script src="https://www.gstatic.com/cv/js/sender/v1/cast_sender.js?loadCastFramework=1"></script>
+  <!-- async: the page, and with it the app, waited for this script. -->
+  <script async src="https://www.gstatic.com/cv/js/sender/v1/cast_sender.js?loadCastFramework=1"></script>
+
+  <!--
+    The engine downloads every font the app lists before its first frame. The
+    subtitles' own, half a megabyte in each of two files, is taken off that
+    list; the app fetches it when a film opens (lib/util/subtitle_font.dart).
+    If anything here fails, the list is used as it is.
+  -->
+  <script>
+    (function () {
+      var fetchFile = window.fetch;
+      window.fetch = async function (resource) {
+        var response = await fetchFile.apply(window, arguments);
+        if (!/(^|\/)FontManifest\.json(\?|$)/.test(String((resource && resource.url) || resource))) return response;
+        window.fetch = fetchFile;
+        try {
+          var fonts = await response.clone().json();
+          return new Response(JSON.stringify(fonts.filter(function (font) { return font.family !== 'OpenSans'; })));
+        } catch (_) {
+          return response;
+        }
+      };
+    })();
+  </script>
 </head>
 <body>
   <script src="flutter_bootstrap.js" async></script>
