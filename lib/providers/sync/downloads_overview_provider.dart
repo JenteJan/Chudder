@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:collection/collection.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -73,23 +75,55 @@ class DownloadsOverview {
   bool isOf(String? userId) => entries.every((entry) => entry.root.userId == userId);
 }
 
+/// How long the overview rests after it was worked out, however much changes.
+const _overviewRest = Duration(milliseconds: 500);
+
 /// Everything the Downloads tab lists, worked out from the database and the
 /// files on disk. Recomputed when the roots change or a download changes
 /// state - not on every progress tick, which the queue rows follow by
 /// themselves.
 ///
+/// A change after a quiet moment shows at once. A season being prepared is a
+/// write for every file, hundreds in a burst: those are taken together. A
+/// download that is added or removed waits for nothing.
+///
 /// Kept once worked out, so the tab opens on what it showed last and goes over
 /// it again behind that; nothing is worked out while nobody is looking.
 final downloadsOverviewProvider = FutureProvider<DownloadsOverview>((ref) async {
-  final roots = ref.watch(syncProvider.select((value) => value.items));
-  // A download finishing or failing changes what is on the device.
-  ref.watch(downloadQueueProvider.select((queue) {
-    final keys = queue.entries.map((entry) => '${entry.key}:${entry.value.status.name}').toList()..sort();
-    return keys.join(',');
-  }));
-  final notifier = ref.read(syncProvider.notifier);
+  var resting = true;
+  var changed = false;
+  void again() => resting ? changed = true : ref.invalidateSelf();
 
-  final shown = roots.where((root) => !root.markedForDelete).toList();
+  ref.listen(syncProvider.select((value) => value.items), (_, _) => again());
+  ref.listen(
+    syncProvider.select((value) => _shown(value.items).map((root) => root.id).join(',')),
+    (_, _) => ref.invalidateSelf(),
+  );
+  // A download finishing or failing changes what is on the device.
+  ref.listen(
+    downloadQueueProvider.select((queue) {
+      final keys = queue.entries.map((entry) => '${entry.key}:${entry.value.status.name}').toList()..sort();
+      return keys.join(',');
+    }),
+    (_, _) => again(),
+  );
+
+  try {
+    return await _workOut(ref.read(syncProvider.notifier), _shown(ref.read(syncProvider).items).toList());
+  } finally {
+    if (ref.mounted) {
+      final rest = Timer(_overviewRest, () {
+        resting = false;
+        if (changed) ref.invalidateSelf();
+      });
+      ref.onDispose(rest.cancel);
+    }
+  }
+});
+
+Iterable<SyncedItem> _shown(List<SyncedItem> roots) => roots.where((root) => !root.markedForDelete);
+
+Future<DownloadsOverview> _workOut(SyncNotifier notifier, List<SyncedItem> shown) async {
   final children = await notifier.getNestedChildrenOf(shown);
   final filesOf = [
     for (final (index, root) in shown.indexed)
@@ -141,7 +175,7 @@ final downloadsOverviewProvider = FutureProvider<DownloadsOverview>((ref) async 
     labels: labels,
     pendingUserData: await notifier.pendingUserDataCount(),
   );
-});
+}
 
 /// Files in the order they are watched or listened to in: episodes by season
 /// and episode, specials last; tracks by album (oldest first), disc and track
