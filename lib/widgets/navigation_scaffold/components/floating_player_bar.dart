@@ -1,4 +1,3 @@
-import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
 
@@ -8,6 +7,7 @@ import 'package:iconsax_plus/iconsax_plus.dart';
 import 'package:chudder/models/items/audio_model.dart';
 import 'package:chudder/models/media_playback_model.dart';
 import 'package:chudder/providers/every_copy.dart';
+import 'package:chudder/providers/low_memory_provider.dart';
 import 'package:chudder/providers/user_provider.dart';
 import 'package:chudder/providers/video_player_provider.dart';
 import 'package:chudder/screens/shared/fladder_notification_overlay.dart';
@@ -19,6 +19,7 @@ import 'package:chudder/widgets/shared/modal_dim.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/widgets/navigation_scaffold/components/music_player_bar_content.dart';
+import 'package:chudder/widgets/navigation_scaffold/components/playback_chrome_actions.dart';
 import 'package:chudder/widgets/navigation_scaffold/components/shared/player_bar_shared.dart';
 import 'package:chudder/widgets/navigation_scaffold/components/shared/full_screen_player_launcher.dart';
 import 'package:chudder/widgets/navigation_scaffold/components/video_player_bar_content.dart';
@@ -109,6 +110,7 @@ class _CurrentlyPlayingBarState extends ConsumerState<FloatingPlayerBar> with Fu
         direction: DismissDirection.up,
         child: _PlayerBarSurface(
           frosted: !showsVideo,
+          seeThrough: !ref.watch(lowMemoryProvider.select((value) => value.uses(LowMemoryPart.chromeBlur))),
           height: floatingPlayerHeight(context),
           onLongPress: () => FladderSnack.show(context.localized.playerBarSwipeHint, context: context),
           // The bar itself runs the width of the page, under the side bar
@@ -160,12 +162,17 @@ class _PlayerBarSurface extends StatelessWidget {
     required this.sideBarWidth,
     required this.onLongPress,
     required this.frosted,
+    required this.seeThrough,
     required this.child,
   });
 
   /// Glass frosts the page under the bar - unless a video plays in it: the
   /// blur ran again with every frame of it, the whole time.
   final bool frosted;
+
+  /// Off while [ChromeFrost] does not blur: words over a sharp page would
+  /// not be readable.
+  final bool seeThrough;
 
   final double height;
   final double sideBarWidth;
@@ -191,7 +198,7 @@ class _PlayerBarSurface extends StatelessWidget {
         // Glass is the frosted panel's own see-through fill over a blur of
         // the page (added below); the opaque grey it had read as no glass.
         color: glass
-            ? (frosted ? LookPanel.fillFor(look.look, colors) : LookPanel.solidPaneFor(colors))
+            ? (frosted && seeThrough ? LookPanel.fillFor(look.look, colors) : LookPanel.solidPaneFor(colors))
             : colors.surfaceContainerLow,
         borderRadius: radius,
         border: glass && look.secondaryBorder != null ? Border.all(color: look.secondaryBorder!) : null,
@@ -220,10 +227,7 @@ class _PlayerBarSurface extends StatelessWidget {
       // blur itself is redone with every frame that changes under or in it.
       surface = ClipRRect(
         borderRadius: radius,
-        child: BackdropFilter.grouped(
-          filter: ImageFilter.blur(sigmaX: LookPanel.blurSigma, sigmaY: LookPanel.blurSigma),
-          child: RepaintBoundary(child: surface),
-        ),
+        child: ChromeFrost(child: RepaintBoundary(child: surface)),
       );
     }
     // The long press is a finger's hint about the swipes; it is no stop for

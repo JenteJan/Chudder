@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:chudder/widgets/shared/anchored_surface.dart';
+import 'package:chudder/providers/low_memory_provider.dart';
 import 'package:chudder/providers/router_provider.dart';
 import 'package:chudder/providers/settings/client_settings_provider.dart';
 import 'package:chudder/providers/video_player_provider.dart';
@@ -188,11 +189,24 @@ class _ChromeOverArtState extends ConsumerState<ChromeOverArt> {
 Widget frostChrome(BuildContext context, Widget child, {BorderRadius? radius}) {
   final look = ButtonLookData.of(context);
   if (look.look != ButtonLook.glass || !look.blur || !LookPanelBlur.of(context)) return child;
-  final frosted = BackdropFilter.grouped(
+  final frosted = ChromeFrost(child: child);
+  return radius == null ? ClipOval(child: frosted) : ClipRRect(borderRadius: radius, child: frosted);
+}
+
+/// The live blur of what is always on screen: off while memory is short (see
+/// [LowMemoryPart.chromeBlur]), with the same widgets, so a button keeps the
+/// remote's focus.
+class ChromeFrost extends ConsumerWidget {
+  const ChromeFrost({required this.child, super.key});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) => BackdropFilter.grouped(
+    enabled: !ref.watch(lowMemoryProvider.select((value) => value.uses(LowMemoryPart.chromeBlur))),
     filter: ImageFilter.blur(sigmaX: LookPanel.blurSigma, sigmaY: LookPanel.blurSigma),
     child: child,
   );
-  return radius == null ? ClipOval(child: frosted) : ClipRRect(borderRadius: radius, child: frosted);
 }
 
 ButtonStyle chromeButtonStyle(BuildContext context) {
