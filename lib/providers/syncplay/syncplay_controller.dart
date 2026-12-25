@@ -28,6 +28,7 @@ import 'package:chudder/providers/websocket/jellyfin_websocket.dart';
 import 'package:chudder/providers/websocket/jellyfin_websocket_provider.dart';
 import 'package:chudder/providers/user_provider.dart';
 import 'package:chudder/providers/video_player_provider.dart';
+import 'package:chudder/util/list_extensions.dart';
 import 'package:chudder/l10n/generated/app_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -1435,11 +1436,19 @@ class SyncPlayController {
     return group.missingFrom(known.keys).isEmpty ? group.ordered(known) : null;
   }
 
-  /// Fetches [ids] - the group's items this player has never seen - and puts
-  /// the group's queue in the player once they are here.
-  Future<void> _fillGroupQueue(Set<String> ids) async {
+  /// The group's items being fetched, so a change to the queue meanwhile
+  /// asks only for what is new in it.
+  final Set<String> _groupItemsAsked = {};
+
+  /// Fetches those of [missing] - the group's items this player has never
+  /// seen - that are not on their way already, and puts the group's queue in
+  /// the player once they are here.
+  Future<void> _fillGroupQueue(Set<String> missing) async {
+    final ids = missing.difference(_groupItemsAsked);
+    if (ids.isEmpty) return;
+    _groupItemsAsked.addAll(ids);
     try {
-      for (final chunk in ids.toList().slices(80)) {
+      await ids.slices(80).mapConcurrent(3, (chunk) async {
         final response = await _ref.read(jellyApiProvider).itemsGet(
           ids: chunk,
           fields: const [ItemFields.primaryimageaspectratio, ItemFields.parentid, ItemFields.providerids],
@@ -1447,11 +1456,13 @@ class SyncPlayController {
         for (final item in response.body?.items ?? const <ItemBaseModel>[]) {
           _groupItems[item.id] = item;
         }
-      }
+      });
       log('SyncPlay: queue: fetched ${ids.length} of the group\'s items');
       _followGroupQueue();
     } catch (e) {
       log('SyncPlay: queue: could not fetch the group\'s items: $e');
+    } finally {
+      _groupItemsAsked.removeAll(ids);
     }
   }
 
