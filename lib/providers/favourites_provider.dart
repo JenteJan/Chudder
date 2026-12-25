@@ -26,6 +26,10 @@ class FavouritesNotifier extends StateNotifier<FavouritesModel> {
     // cached answer is wrong the moment the server is gone.
     ref.listen(connectivityStatusProvider, (previous, next) {
       if (previous == next) return;
+      // Wifi for mobile is the same server with the same favourites - unless
+      // the change cut off the asking.
+      final wasOffline = previous == ConnectionState.offline;
+      if (previous != null && wasOffline == (next == ConnectionState.offline) && _answered) return;
       state = state.copyWith(loading: false);
       fetchFavourites();
     });
@@ -35,10 +39,15 @@ class FavouritesNotifier extends StateNotifier<FavouritesModel> {
 
   late final api = ref.read(jellyApiProvider);
 
+  /// Whether the last asking came back whole.
+  bool _answered = false;
+
   Future<void> fetchFavourites() async {
     try {
       if (state.loading) return;
 
+      _answered = false;
+      _unanswered = false;
       state = state.copyWith(loading: true);
       if (!state.loaded && state.favourites.isEmpty) _showLastTimes().ignore();
       // Two separate rows of the page; neither waits for the other.
@@ -46,10 +55,14 @@ class FavouritesNotifier extends StateNotifier<FavouritesModel> {
         _fetchMoviesAndSeries(),
         _fetchPeople(),
       ]);
+      _answered = !_unanswered;
     } finally {
       state = state.copyWith(loading: false, loaded: true);
     }
   }
+
+  /// Whether a part of what is being asked for did not come.
+  bool _unanswered = false;
 
   /// Last session's favourites until the server has answered, which is the
   /// one time the page has nothing of its own to show meanwhile.
@@ -214,6 +227,7 @@ class FavouritesNotifier extends StateNotifier<FavouritesModel> {
     final body = response.body;
     if (body == null) {
       _sent = null;
+      _unanswered = true;
     } else {
       for (final item in body.sources) {
         if (item.id case final itemId?) _sent?[itemId] = item;
@@ -236,6 +250,7 @@ class FavouritesNotifier extends StateNotifier<FavouritesModel> {
       limit: 20,
       isFavorite: true,
     );
+    if (response.body == null) _unanswered = true;
     state = state.copyWith(people: response.body ?? []);
     return response;
   }
@@ -245,6 +260,7 @@ class FavouritesNotifier extends StateNotifier<FavouritesModel> {
   }
 
   void clear() {
+    _answered = false;
     state = FavouritesModel();
   }
 }

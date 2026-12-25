@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
@@ -27,8 +28,9 @@ Future<void> showTranscodeSettingsPopup({
   Function(bool always)? onAlways,
 
   /// What is about to be downloaded, so each choice can say what it will
-  /// take up. Without it the sizes are per hour.
-  DownloadScope? scope,
+  /// take up. Without it the sizes are per hour, as they are for as long as
+  /// one that has to be asked for is on its way.
+  FutureOr<DownloadScope?> scope,
 }) async {
   await showAnchoredDialog(
     context: context,
@@ -63,7 +65,7 @@ class TranscodeSettingsPopup extends StatefulWidget {
   final Function? onClosed;
   final bool showAlwaysOption;
   final Function(bool always)? onAlways;
-  final DownloadScope? scope;
+  final FutureOr<DownloadScope?> scope;
   const TranscodeSettingsPopup({
     required this.current,
     required this.onChanged,
@@ -82,6 +84,36 @@ class _TranscodeSettingsPopupState extends State<TranscodeSettingsPopup> {
   late TranscodeDownloadModel currentModel = widget.current;
   late DownloadQualityPreset preset = DownloadQualityPreset.of(widget.current);
   bool alwaysUseThese = false;
+  DownloadScope? scope;
+
+  /// Whether the scope comes in while the dialog is open.
+  late final bool scopeComesLater;
+
+  @override
+  void initState() {
+    super.initState();
+    final given = widget.scope;
+    scopeComesLater = given is Future<DownloadScope?>;
+    if (given is Future<DownloadScope?>) {
+      given.then((value) {
+        if (mounted && value != null) setState(() => scope = value);
+      }, onError: (_) {});
+    } else {
+      scope = given;
+    }
+  }
+
+  /// A text the scope changes. With room for the longest it can become, so
+  /// nothing under the pointer moves when the sizes come in.
+  Widget text(String value, {required String longest, TextStyle? style}) {
+    if (!scopeComesLater) return Text(value, style: style);
+    return Stack(
+      children: [
+        ExcludeSemantics(child: Opacity(opacity: 0, child: Text(longest, style: style))),
+        Text(value, style: style),
+      ],
+    );
+  }
 
   void choose(DownloadQualityPreset value) {
     setState(() {
@@ -94,13 +126,16 @@ class _TranscodeSettingsPopupState extends State<TranscodeSettingsPopup> {
     });
   }
 
+  String describe(BuildContext context, DownloadQualityPreset value, String? size) =>
+      [value.description(context), ?size].join('  ·  ');
+
   /// What a choice comes to, in the words the list shows under its name.
   String? sizeFor(BuildContext context, DownloadQualityPreset value) {
-    final runtime = widget.scope?.runtime;
+    final runtime = scope?.runtime;
     final perHour = runtime == null || runtime <= Duration.zero;
     final span = perHour ? const Duration(hours: 1) : runtime;
     final int? bytes = switch (value) {
-      DownloadQualityPreset.original => perHour ? null : widget.scope?.originalBytes,
+      DownloadQualityPreset.original => perHour ? null : scope?.originalBytes,
       DownloadQualityPreset.custom => currentModel.maxBitrate.bitRate != null
           ? estimateDownloadBytes(span, currentModel.maxBitrate.bitRate!)
           : null,
@@ -116,6 +151,7 @@ class _TranscodeSettingsPopupState extends State<TranscodeSettingsPopup> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final recommended = DownloadQualityPreset.recommended(phone: _isHandheld);
+    final longestSize = context.localized.downloadQualityPerHour('000.00 GB');
     return ConstrainedBox(
       constraints: const BoxConstraints(maxWidth: 440),
       child: Column(
@@ -131,10 +167,12 @@ class _TranscodeSettingsPopupState extends State<TranscodeSettingsPopup> {
               children: [
                 Text(context.localized.downloadQualityTitle, style: LookPanel.titleStyle(context)),
                 // What the sizes below are for, so "~4 GB" has a meaning.
-                Text(
-                  widget.scope != null
-                      ? context.localized.downloadQualityScope(widget.scope!.count, _runtimeLabel(widget.scope!.runtime))
-                      : context.localized.downloadQualityScopePerHour,
+                text(
+                  switch (scope) {
+                    final scope? => context.localized.downloadQualityScope(scope.count, _runtimeLabel(scope.runtime)),
+                    null => context.localized.downloadQualityScopePerHour,
+                  },
+                  longest: context.localized.downloadQualityScope(9999, '9999h 59m'),
                   style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant),
                 ),
               ],
@@ -174,8 +212,13 @@ class _TranscodeSettingsPopupState extends State<TranscodeSettingsPopup> {
                               ),
                           ],
                         ),
-                        subtitle: Text(
-                          [value.description(context), ?size].join('  ·  '),
+                        subtitle: text(
+                          describe(context, value, size),
+                          longest: describe(
+                            context,
+                            value,
+                            value == DownloadQualityPreset.custom && size == null ? null : longestSize,
+                          ),
                         ),
                       );
                     }).toList(),

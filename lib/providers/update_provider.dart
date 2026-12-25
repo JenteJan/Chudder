@@ -1,7 +1,9 @@
 import 'dart:async';
+import 'dart:developer';
 
 import 'package:flutter/foundation.dart';
 
+import 'package:clock/clock.dart';
 import 'package:collection/collection.dart';
 import 'package:freezed_annotation/freezed_annotation.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
@@ -30,7 +32,11 @@ final hasNewUpdateProvider = Provider<bool>((ref) {
 class Update extends _$Update {
   final updateChecker = UpdateChecker();
 
+  /// How long what was answered is good for.
+  static const _every = Duration(hours: 12);
+
   Timer? _timer;
+  DateTime? _answered;
 
   @override
   UpdatesModel build() {
@@ -38,24 +44,11 @@ class Update extends _$Update {
         clientSettingsProvider.select((value) => value.checkForUpdates), (previous, next) => toggleUpdateChecker(next));
     final checkForUpdates = ref.read(clientSettingsProvider.select((value) => value.checkForUpdates));
 
-    if (!checkForUpdates) {
-      _timer?.cancel();
-      return UpdatesModel();
-    }
-
-    ref.onDispose(() {
-      _timer?.cancel();
-    });
-
-    _timer?.cancel();
-
-    _timer = Timer.periodic(const Duration(minutes: 30), (timer) {
-      _fetchLatest();
-    });
+    ref.onDispose(() => _timer?.cancel());
 
     // Half a minute in. This is a call to GitHub that used to go out on the
     // first frame, beside the requests the dashboard was waiting on.
-    Timer(const Duration(seconds: 30), _fetchLatest);
+    if (checkForUpdates) _timer = Timer(const Duration(seconds: 30), _check);
 
     return UpdatesModel();
   }
@@ -63,19 +56,32 @@ class Update extends _$Update {
   void toggleUpdateChecker(bool checkForUpdates) {
     _timer?.cancel();
     if (checkForUpdates) {
-      _timer = Timer.periodic(const Duration(minutes: 30), (timer) {
-        _fetchLatest();
-      });
-      _fetchLatest();
+      _answered = null;
+      _check();
     }
   }
 
-  Future<List<ReleaseInfo>> _fetchLatest() async {
-    final latest = await updateChecker.fetchRecentReleases();
-    state = UpdatesModel(
-      lastRelease: latest,
-    );
-    return latest;
+  /// Looks at the clock every half hour rather than waiting out [_every],
+  /// which a computer that sleeps would stretch to days. A check that failed
+  /// is made again at the next look.
+  void _check() {
+    _timer?.cancel();
+    _timer = Timer.periodic(const Duration(minutes: 30), (_) => _fetchIfDue());
+    _fetchIfDue();
+  }
+
+  Future<void> _fetchIfDue() async {
+    final answered = _answered;
+    if (answered != null && clock.now().difference(answered).abs() < _every) return;
+    try {
+      final latest = await updateChecker.fetchRecentReleases();
+      // Nothing is GitHub refusing: what was known stays.
+      if (latest.isEmpty || !ref.mounted) return;
+      _answered = clock.now();
+      state = UpdatesModel(lastRelease: latest);
+    } catch (e) {
+      log('Checking for updates failed: $e');
+    }
   }
 }
 

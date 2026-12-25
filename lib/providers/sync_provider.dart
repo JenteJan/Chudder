@@ -767,6 +767,9 @@ class SyncNotifier extends StateNotifier<SyncSettingsModel> {
     return await _db.getItem(id).getSingleOrNull();
   }
 
+  /// Every row in short, for the marks on the cards.
+  Stream<List<DownloadRow>> watchRows() => _db.getRows.watch();
+
   Stream<SyncedItem?> watchItem(String id) => _db.getItem(id).watchSingleOrNull();
 
   Future<SyncedItem?> getParentItem(String id) async => await _db.getParent(id).getSingleOrNull();
@@ -963,9 +966,7 @@ class SyncNotifier extends StateNotifier<SyncSettingsModel> {
       AudioModel _ || AlbumModel _ || ArtistModel _ || PlaylistModel _ => true,
       _ => false,
     };
-    final scope = isMusic ? null : await _downloadScope(item);
-    if (!context.mounted) return null;
-    return _askQuality(context, isMusic: isMusic, scope: scope);
+    return _askQuality(context, isMusic: isMusic, scope: isMusic ? null : _downloadScope(item));
   }
 
   /// The quality for downloads started from the Downloads tab, where the
@@ -992,7 +993,7 @@ class SyncNotifier extends StateNotifier<SyncSettingsModel> {
   Future<DownloadQualityChoice?> _askQuality(
     BuildContext context, {
     required bool isMusic,
-    DownloadScope? scope,
+    FutureOr<DownloadScope?> scope,
   }) async {
     final settings = ref.read(clientSettingsProvider.notifier);
 
@@ -1042,7 +1043,8 @@ class SyncNotifier extends StateNotifier<SyncSettingsModel> {
   /// What a download of [item] would take in: how long it all runs, how
   /// many files, and what the originals weigh - so the quality dialog can
   /// price each choice for this download rather than per hour. For a season
-  /// or a show, the episodes not on the device yet.
+  /// or a show, the episodes not on the device yet. The dialog is open
+  /// meanwhile, so a long show on a slow connection gets the time it takes.
   Future<DownloadScope?> _downloadScope(ItemBaseModel item) async {
     try {
       List<BaseItemDto> items;
@@ -1057,20 +1059,19 @@ class SyncNotifier extends StateNotifier<SyncSettingsModel> {
                 enableImages: false,
                 enableUserData: false,
               )
-              .timeout(const Duration(seconds: 6));
+              .timeout(const Duration(seconds: 60));
           items = response.body?.items ?? const [];
         case MovieModel _ || EpisodeModel _:
-          final response = await api.usersUserIdItemsItemIdGetBaseItem(itemId: item.id).timeout(const Duration(seconds: 6));
+          final response = await api.usersUserIdItemsItemIdGetBaseItem(itemId: item.id).timeout(const Duration(seconds: 60));
           items = [if (response.body != null) response.body!];
         default:
           return null;
       }
-      final missing = <BaseItemDto>[];
-      for (final dto in items) {
-        final synced = await getSyncedItem(dto.id);
-        if (synced != null && synced.videoFile.existsSync()) continue;
-        missing.add(dto);
-      }
+      final ids = {for (final dto in items) dto.id};
+      final files = (await _db.getRows.get()).where((row) => row.path != null && ids.contains(row.id)).toList();
+      final sizes = await fileSizesOf([for (final file in files) file.path!]);
+      final here = {for (final (index, file) in files.indexed) if (sizes[index] != null) file.id};
+      final missing = items.where((dto) => !here.contains(dto.id)).toList();
       if (missing.isEmpty) return null;
       final ticks = missing.fold<int>(0, (sum, dto) => sum + (dto.runTimeTicks ?? 0));
       final bytes = missing.fold<int>(0, (sum, dto) => sum + (dto.mediaSources?.firstOrNull?.size ?? 0));

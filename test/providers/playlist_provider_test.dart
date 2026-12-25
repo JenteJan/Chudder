@@ -100,6 +100,24 @@ void main() {
     expect(container.read(playlistProvider).isLoading, isFalse);
   });
 
+  test('the dialog opening asks for the playlists once, its refresh again', () async {
+    Iterable<FakeCall> listings() => service.named('usersUserIdItemsGet').where(
+          (call) => call.arg<List<BaseItemKind>>('includeItemTypes')?.contains(BaseItemKind.playlist) ?? false,
+        );
+    container.listen(playlistProvider, (_, _) {});
+    final notifier = container.read(playlistProvider.notifier);
+    final opened = notifier.setItems([fakeItem('song', BaseItemKind.audio)]);
+    expect(listings(), hasLength(1));
+    // One from before the refresh does not know what it is asked to find.
+    final refreshed = notifier.setItems([fakeItem('song', BaseItemKind.audio)], refresh: true);
+    expect(listings(), hasLength(2));
+    await answerAll(4);
+    await opened;
+    await refreshed;
+    expect(membership()['list3'], isTrue);
+    expect(container.read(playlistProvider).isLoading, isFalse);
+  });
+
   test('the dialog opened again takes what is known; its refresh asks again', () async {
     container.listen(playlistProvider, (_, _) {});
     final notifier = container.read(playlistProvider.notifier);

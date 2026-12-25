@@ -53,7 +53,6 @@ class NextUpEpisode extends ConsumerWidget {
                     showLabel: false,
                     onTap: () => nextEpisode.navigateTo(context),
 onPlay: () => nextEpisode.play(context, ref),
-                    actions: const [],
                     onFocusChanged: (value) {
                       if (value) {
                         context.ensureVisible();
@@ -81,7 +80,6 @@ onPlay: () => nextEpisode.play(context, ref),
                       showLabel: false,
                       onTap: () => nextEpisode.navigateTo(context),
 onPlay: () => nextEpisode.play(context, ref),
-                      actions: const [],
                       onFocusChanged: (value) {
                         if (value) {
                           context.ensureVisible();

@@ -37,6 +37,7 @@ class _StudioDetailScreenState extends ConsumerState<StudioDetailScreen> {
   /// every build, the backdrop changed - and faded in again - each time
   /// another part of the page arrived.
   final int _backdropPick = Random().nextInt(1 << 20);
+  ItemBaseModel? _backdropLender;
 
   @override
   Widget build(BuildContext context) {
@@ -44,6 +45,7 @@ class _StudioDetailScreenState extends ConsumerState<StudioDetailScreen> {
     final studio = details.studio ?? widget.item;
     final isPhone = AdaptiveLayout.viewSizeOf(context) == ViewSize.phone;
     final works = [...details.movies, ...details.series];
+    if (works.isNotEmpty) _backdropLender ??= works[_backdropPick % works.length];
 
     return DetailScaffold(
       label: studio.name,
@@ -53,9 +55,7 @@ class _StudioDetailScreenState extends ConsumerState<StudioDetailScreen> {
       // what it made.
       backDrops: studio.images?.backDrop?.isNotEmpty == true
           ? studio.images
-          : works.isEmpty
-              ? null
-              : works[_backdropPick % works.length].images,
+          : _backdropLender?.images,
       content: (context, padding) => Column(
         mainAxisSize: MainAxisSize.max,
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -69,8 +69,8 @@ class _StudioDetailScreenState extends ConsumerState<StudioDetailScreen> {
               studio: studio,
               logoUrl: details.logoUrl,
               isPhone: isPhone,
-              movieCount: details.movies.length,
-              seriesCount: details.series.length,
+              movieCount: details.movieCount,
+              seriesCount: details.seriesCount,
             ),
           ),
         ],
@@ -83,7 +83,7 @@ class _StudioDetailScreenState extends ConsumerState<StudioDetailScreen> {
           SliverPadding(
             padding: padding,
             sliver: SliverPosterGrid(
-              name: context.localized.mediaTypeMovie(details.movies.length),
+              name: context.localized.mediaTypeMovie(details.movieCount),
               posters: details.movies,
             ),
           ),
@@ -91,7 +91,7 @@ class _StudioDetailScreenState extends ConsumerState<StudioDetailScreen> {
           SliverPadding(
             padding: padding,
             sliver: SliverPosterGrid(
-              name: context.localized.mediaTypeSeries(details.series.length),
+              name: context.localized.mediaTypeSeries(details.seriesCount),
               posters: details.series,
             ),
           ),

@@ -182,7 +182,7 @@ extension ItemBaseModelExtensions on ItemBaseModel {
         syncAble &&
         (canDownload ?? false);
     final downloadUrl = ref.read(userProvider.notifier).createDownloadUrl(this);
-    final syncedItemFuture = ref.read(syncProvider.notifier).getSyncedItem(id);
+    late final syncedItemFuture = ref.read(syncProvider.notifier).getSyncedItem(id);
     final hasSeerrData = overview.seerrUrl?.isNotEmpty == true;
     final showMarkAs = switch (this) {
       AlbumModel() => false,
@@ -475,7 +475,7 @@ extension ItemBaseModelExtensions on ItemBaseModel {
               builder: (context, snapshot) {
                 final syncedItem = snapshot.data;
                 if (syncedItem != null) {
-                  return IgnorePointer(child: SyncButton(item: this, syncedItem: syncedItem));
+                  return IgnorePointer(child: SyncButton(item: this));
                 }
                 return const Icon(IconsaxPlusLinear.import);
               },

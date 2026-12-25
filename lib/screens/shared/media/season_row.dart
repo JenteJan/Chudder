@@ -3,7 +3,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:chudder/models/items/season_model.dart';
-import 'package:chudder/providers/sync/sync_provider_helpers.dart';
 import 'package:chudder/screens/details_screens/components/item_toggle_buttons.dart';
 import 'package:chudder/screens/shared/media/poster_row.dart';
 import 'package:chudder/screens/syncing/sync_button.dart';
@@ -217,18 +216,7 @@ class _SeasonPosterState extends ConsumerState<SeasonPoster> {
                             mainAxisAlignment: MainAxisAlignment.end,
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              ref.watch(syncedItemProvider(season)).when(
-                                    error: (error, stackTrace) => const SizedBox.shrink(),
-                                    data: (syncedItem) {
-                                      if (syncedItem == null) {
-                                        return const SizedBox.shrink();
-                                      }
-                                      return StatusCard(
-                                        child: SyncButton(item: season, syncedItem: syncedItem),
-                                      );
-                                    },
-                                    loading: () => const SizedBox.shrink(),
-                                  ),
+                              SyncButton(item: season, frame: (badge) => StatusCard(child: badge)),
                               if (season.userData.unPlayedItemCount != 0)
                                 StatusCard(
                                   color: Theme.of(context).colorScheme.primary,

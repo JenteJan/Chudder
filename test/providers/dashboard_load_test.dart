@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:collection';
 import 'dart:io';
 
 import 'package:chopper/chopper.dart';
@@ -31,6 +32,28 @@ import 'package:chudder/providers/shared_provider.dart';
 import 'package:chudder/providers/user_data_updates_provider.dart';
 import 'package:chudder/providers/user_provider.dart';
 import 'package:chudder/providers/views_provider.dart';
+
+final _refProvider = Provider<Ref>((ref) => ref);
+
+/// Counts how often what is in it is looked at.
+class _Counted extends ListBase<ItemBaseModel> {
+  _Counted(this._items);
+  final List<ItemBaseModel> _items;
+  int reads = 0;
+
+  @override
+  int get length => _items.length;
+  @override
+  set length(int value) => _items.length = value;
+  @override
+  ItemBaseModel operator [](int index) {
+    reads++;
+    return _items[index];
+  }
+
+  @override
+  void operator []=(int index, ItemBaseModel value) => _items[index] = value;
+}
 
 /// Every request the home dashboard sends, in the order it went out, each held
 /// until the test answers it.
@@ -1183,6 +1206,26 @@ void main() {
           film.userData.copyWith(lastPlayed: DateTime.now().toUtc(), progress: 0, played: true),
         );
     expect(row(), ['episode']);
+  });
+
+  test('a whole long show marked at once goes over the row once, not once for every episode', () {
+    final notifier = container.read(dashboardProvider.notifier);
+    ItemBaseModel item(String id) => ItemBaseModel.fromBaseDto(
+          BaseItemDto(id: id, name: id, type: BaseItemKind.episode, seriesId: 'show'),
+          container.read(_refProvider),
+        );
+    final nextUp = _Counted([item('next')]);
+    // ignore: invalid_use_of_protected_member
+    notifier.state = notifier.state.copyWith(resumeVideo: [item('0')], nextUp: nextUp);
+    nextUp.reads = 0;
+
+    final played = UserData(played: true, lastPlayed: DateTime.utc(2026, 12, 3));
+    // ignore: invalid_use_of_protected_member
+    container.read(userDataUpdatesProvider.notifier).state = UserDataUpdate({
+      for (var i = 0; i < 1000; i++) '$i': played,
+    });
+    expect(container.read(dashboardProvider).continueWatching.map((item) => item.id), ['next']);
+    expect(nextUp.reads, lessThan(50));
   });
 
   // The episode after the one just finished is the server's to name, and it

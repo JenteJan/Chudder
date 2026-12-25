@@ -1,14 +1,28 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/legacy.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:chudder/jellyfin/jellyfin_open_api.swagger.dart';
 import 'package:chudder/models/item_base_model.dart';
+import 'package:chudder/models/syncing/sync_settings_model.dart';
 import 'package:chudder/models/view_model.dart';
 import 'package:chudder/models/views_model.dart';
+import 'package:chudder/providers/connectivity_provider.dart';
 import 'package:chudder/providers/favourites_provider.dart';
+import 'package:chudder/providers/sync_provider.dart';
 import 'package:chudder/providers/views_provider.dart';
 
 import 'fake_jelly_service.dart';
+
+class _NoDownloads extends StateNotifier<SyncSettingsModel> implements SyncNotifier {
+  _NoDownloads() : super(SyncSettingsModel());
+
+  @override
+  Future<List<ItemBaseModel>> allDownloadedItems({Set<FladderItemType>? types}) async => const [];
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
 
 void main() {
   late FakeJellyService service;
@@ -68,6 +82,47 @@ void main() {
       final favourites = scoped.read(favouritesProvider).favourites;
       // Rows in the order the per-kind requests used to give them.
       expect(favourites.keys, [FladderItemType.movie, FladderItemType.series]);
+    });
+
+    test('another network is not asked again, being without one and back is, and so is one that cut the asking off',
+        () async {
+      final scoped = fakeContainer(service, [
+        viewsProvider.overrideWith(ViewsNotifier.new),
+        syncProvider.overrideWith((ref) => _NoDownloads()),
+      ]);
+      addTearDown(scoped.dispose);
+      final page = scoped.listen(favouritesProvider, (_, _) {});
+      addTearDown(page.close);
+      void network(ConnectionState now) =>
+          // ignore: invalid_use_of_protected_member
+          scoped.read(connectivityStatusProvider.notifier).state = now;
+      int asked() => service.named('personsGet').length;
+      Future<void> answer() async {
+        await settle();
+        service.named('itemsGet').last.completer.complete(queryResult([]));
+        service.named('personsGet').last.completer.complete(okResponse<List<ItemBaseModel>>([]));
+        await settle();
+      }
+
+      scoped.read(favouritesProvider.notifier).fetchFavourites().ignore();
+      await settle();
+      expect(asked(), 1);
+      network(ConnectionState.mobile);
+      await settle();
+      expect(asked(), 2, reason: 'cut off by the change');
+      await answer();
+
+      network(ConnectionState.wifi);
+      network(ConnectionState.ethernet);
+      network(ConnectionState.mobile);
+      await settle();
+      expect(asked(), 2);
+
+      network(ConnectionState.offline);
+      await settle();
+      network(ConnectionState.wifi);
+      await answer();
+      expect(asked(), 3);
     });
 
     test('a library with more favourites than one request holds is asked kind by kind', () async {

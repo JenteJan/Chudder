@@ -26,14 +26,25 @@ class StudioDetails {
     this.studio,
     this.movies = const [],
     this.series = const [],
+    int? movieCount,
+    int? seriesCount,
     this.discoverMovies = const [],
     this.logoUrl,
     this.loading = true,
-  });
+  })  : _movieCount = movieCount,
+        _seriesCount = seriesCount;
 
   final ItemBaseModel? studio;
   final List<MovieModel> movies;
   final List<SeriesModel> series;
+
+  final int? _movieCount;
+  final int? _seriesCount;
+
+  /// How many the library has, which is more than [movies] while the rest of
+  /// a big studio is still coming.
+  int get movieCount => _movieCount ?? movies.length;
+  int get seriesCount => _seriesCount ?? series.length;
 
   /// Films by this studio that the server does not have.
   final List<SeerrDashboardPosterModel> discoverMovies;
@@ -50,6 +61,8 @@ class StudioDetails {
     ItemBaseModel? studio,
     List<MovieModel>? movies,
     List<SeriesModel>? series,
+    int? movieCount,
+    int? seriesCount,
     List<SeerrDashboardPosterModel>? discoverMovies,
     String? logoUrl,
     bool? loading,
@@ -58,6 +71,8 @@ class StudioDetails {
         studio: studio ?? this.studio,
         movies: movies ?? this.movies,
         series: series ?? this.series,
+        movieCount: movieCount ?? _movieCount,
+        seriesCount: seriesCount ?? _seriesCount,
         discoverMovies: discoverMovies ?? this.discoverMovies,
         logoUrl: logoUrl ?? this.logoUrl,
         loading: loading ?? this.loading,
@@ -89,29 +104,55 @@ class StudioDetailsNotifier extends StateNotifier<StudioDetails> {
     // whatever the row it was tapped from happened to hold. What of theirs is
     // in the library is asked for by the studio's id, so it goes out at the
     // same time rather than after.
-    final rows = Future.wait([
-      _itemsOfType(BaseItemKind.movie),
-      _itemsOfType(BaseItemKind.series),
+    final newest = Future.wait([
+      _itemsOfType(BaseItemKind.movie, limit: _firstWorks),
+      _itemsOfType(BaseItemKind.series, limit: _firstWorks),
     ])
       ..ignore();
+    final rows = newest.then((results) => Future.wait([
+          _andTheRest(BaseItemKind.movie, results.first),
+          _andTheRest(BaseItemKind.series, results.last),
+        ]))
+      ..ignore();
+    void show(List<ServerQueryResult> results) {
+      if (!mounted) return;
+      state = state.copyWith(
+        movies: results.first.items.whereType<MovieModel>().toList(),
+        series: results.last.items.whereType<SeriesModel>().toList(),
+        movieCount: results.first.totalRecordCount,
+        seriesCount: results.last.totalRecordCount,
+        loading: false,
+      );
+    }
+
+    // What Seerr has goes by the name alone, which the row it was tapped from
+    // mostly knew.
+    final early = state.studio?.name.isNotEmpty == true ? _findMissing() : null;
 
     final studio = await api.usersUserIdItemsItemIdGet(itemId: studioId);
     if (!mounted) return;
     if (studio.isSuccessful && studio.body != null) {
       state = state.copyWith(studio: studio.bodyOrThrow);
     }
+    final missing = early ?? _findMissing();
 
     await Future.wait([
-      rows.then((results) {
-        if (!mounted) return;
-        state = state.copyWith(
-          movies: results.first.whereType<MovieModel>().toList(),
-          series: results.last.whereType<SeriesModel>().toList(),
-          loading: false,
-        );
+      newest.then((results) {
+        // Shown before: the whole of it stays until the whole is in again.
+        if (mounted && state.movies.isEmpty && state.series.isEmpty) show(results);
       }),
-      // Both only need the studio: its artwork, then its name.
-      _fetchRemoteLogo().then((_) => mounted ? _fetchFromSeerr() : null),
+      rows.then(show),
+      missing.then((found) async {
+        if (found == null) return;
+        final films = await found.films;
+        if (mounted) state = state.copyWith(discoverMovies: films);
+      }),
+      // Only a logo the server cannot name itself is Seerr's: one put up
+      // before the server had answered would be swapped for another.
+      _fetchRemoteLogo().then((_) async {
+        final logo = (await missing)?.logoUrl;
+        if (mounted && state.logoUrl == null && logo != null) state = state.copyWith(logoUrl: logo);
+      }),
     ]);
     if (mounted && state.studio != null) ref.read(shownDetailsProvider).keepStudio(studioId, state);
   }
@@ -134,7 +175,19 @@ class StudioDetailsNotifier extends StateNotifier<StudioDetails> {
     state = state.copyWith(logoUrl: url);
   }
 
-  Future<List<ItemBaseModel>> _itemsOfType(BaseItemKind type) async {
+  /// How many of the newest films and shows are asked for first: more than a
+  /// screen of them, where a major studio has a thousand.
+  static const _firstWorks = 100;
+
+  Future<ServerQueryResult> _andTheRest(BaseItemKind type, ServerQueryResult newest) async {
+    final items = newest.items;
+    final all = items.length < _firstWorks || items.length >= (newest.totalRecordCount ?? items.length + 1)
+        ? items
+        : [...items, ...(await _itemsOfType(type, startIndex: items.length)).items];
+    return ServerQueryResult(items: all, totalRecordCount: all.length);
+  }
+
+  Future<ServerQueryResult> _itemsOfType(BaseItemKind type, {int? startIndex, int? limit}) async {
     final response = await api.itemsGet(
       studioIds: [studioId],
       recursive: true,
@@ -142,50 +195,55 @@ class StudioDetailsNotifier extends StateNotifier<StudioDetails> {
       sortOrder: [SortOrder.descending],
       fields: [ItemFields.primaryimageaspectratio],
       includeItemTypes: [type],
+      startIndex: startIndex,
+      limit: limit,
     );
-    return response.body?.items ?? [];
+    return response.body ?? ServerQueryResult(items: const []);
   }
 
   /// TMDB knows studios by company id, and Jellyfin does not record one, so the
   /// name is the only way across. An exact match is required rather than the
   /// first hit: searching "A24" also returns companies that merely contain it.
-  Future<void> _fetchFromSeerr() async {
+  ///
+  /// Null without one; the company's films come after its logo is known.
+  Future<({String? logoUrl, Future<List<SeerrDashboardPosterModel>> films})?> _findMissing() async {
     final name = state.studio?.name;
-    if (name == null || name.isEmpty) return;
-    if (ref.read(userProvider)?.seerrCredentials?.isConfigured != true) return;
+    if (name == null || name.isEmpty) return null;
+    if (ref.read(userProvider)?.seerrCredentials?.isConfigured != true) return null;
 
     final SeerrCompany company;
     try {
       final response = await seerrApi.searchCompany(query: name);
       final companies = response.body?.results ?? const <SeerrCompany>[];
-      if (companies.isEmpty) return;
+      if (companies.isEmpty) return null;
       company = companies.firstWhere(
         (candidate) => candidate.name.toLowerCase() == name.toLowerCase(),
         orElse: () => companies.first,
       );
     } catch (_) {
-      return;
+      return null;
     }
+    return (logoUrl: company.logoUrl, films: _missingFilmsOf(company));
+  }
 
-    // Only if the server could not name one itself.
-    if (state.logoUrl == null && company.logoUrl != null) {
-      state = state.copyWith(logoUrl: company.logoUrl);
-    }
-
-    final missing = <SeerrDashboardPosterModel>[];
-    final seen = <String>{};
-    for (var page = 1; page <= _discoverPages; page++) {
-      final List<SeerrDiscoverItem> items;
+  Future<List<SeerrDashboardPosterModel>> _missingFilmsOf(SeerrCompany company) async {
+    Future<List<SeerrDiscoverItem>> discover(int page) async {
       try {
         final response = await seerrApi.discoverMovies(
           studio: company.id,
           page: page,
           sortBy: 'popularity.desc',
         );
-        items = response.body?.results ?? const [];
+        return response.body?.results ?? const [];
       } catch (_) {
-        break;
+        return const [];
       }
+    }
+
+    final missing = <SeerrDashboardPosterModel>[];
+    final seen = <String>{};
+    final pages = await Future.wait([for (var page = 1; page <= _discoverPages; page++) discover(page)]);
+    for (final items in pages) {
       if (items.isEmpty) break;
 
       for (final item in items) {
@@ -197,7 +255,6 @@ class StudioDetailsNotifier extends StateNotifier<StudioDetails> {
       }
     }
 
-    if (!mounted) return;
-    state = state.copyWith(discoverMovies: missing);
+    return missing;
   }
 }

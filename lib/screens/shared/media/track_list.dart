@@ -8,7 +8,6 @@ import 'package:iconsax_plus/iconsax_plus.dart';
 import 'package:chudder/screens/shared/chudder_icon.dart';
 import 'package:chudder/models/items/audio_model.dart';
 import 'package:chudder/models/library_search/library_search_options.dart';
-import 'package:chudder/providers/sync/sync_provider_helpers.dart';
 import 'package:chudder/screens/syncing/sync_button.dart';
 import 'package:chudder/theme.dart';
 import 'package:chudder/theme/button_look.dart';
@@ -337,7 +336,7 @@ class _TrackListState extends ConsumerState<TrackList> {
                           _TrackListItem(
                             index: widget.showAlbum ? index + 1 : track.trackNumber ?? index + 1,
                             track: track,
-                            actions: _buildTrackActions(context, track),
+                            actions: () => _buildTrackActions(context, track),
                             onTap: _selectionEnabled ? (_) => _handleTrackTap(track, index) : widget.onTrackTap,
                             onTrackPlayTap: widget.onTrackPlayTap,
                             onArtistTap: widget.onTrackArtistTap,
@@ -426,7 +425,9 @@ class _TrackListState extends ConsumerState<TrackList> {
 class _TrackListItem extends ConsumerStatefulWidget {
   final int index;
   final AudioModel track;
-  final List<ItemAction> actions;
+
+  /// What the track's menu offers, made when it is opened.
+  final List<ItemAction> Function() actions;
   final TrackTapCallback? onTap;
   final TrackArtistTapCallback? onArtistTap;
   final TrackSecondaryTapCallback? onSecondaryTap;
@@ -465,7 +466,7 @@ class _TrackListItemState extends ConsumerState<_TrackListItem> {
     await showLookMenu(
       context: context,
       anchor: SurfaceAnchor.point(globalPosition),
-      items: widget.actions.popupMenuItems(useIcons: true),
+      items: widget.actions().popupMenuItems(useIcons: true),
     );
   }
 
@@ -529,11 +530,7 @@ class _TrackListItemState extends ConsumerState<_TrackListItem> {
                 }
               },
               onSecondaryTapDown: (details) async {
-                if (widget.actions.isNotEmpty) {
-                  await _showContextMenu(details.globalPosition);
-                  return;
-                }
-                widget.onSecondaryTap?.call(widget.track, details);
+                await _showContextMenu(details.globalPosition);
               },
               onFocusChanged: (focus) {
                 if (focus) {
@@ -650,19 +647,10 @@ class _TrackListItemState extends ConsumerState<_TrackListItem> {
                         const SizedBox(width: _trackCellSpacing),
                         SizedBox(
                           width: _TrackColumn.sync.width,
-                          child: ref.watch(syncedItemProvider(widget.track)).when(
-                                error: (error, stackTrace) => const SizedBox.shrink(),
-                                data: (syncedItem) {
-                                  if (syncedItem == null) {
-                                    return const SizedBox.shrink();
-                                  }
-                                  return Align(
-                                    alignment: Alignment.centerRight,
-                                    child: SyncButton(item: widget.track, syncedItem: syncedItem),
-                                  );
-                                },
-                                loading: () => const SizedBox.shrink(),
-                              ),
+                          child: SyncButton(
+                            item: widget.track,
+                            frame: (badge) => Align(alignment: Alignment.centerRight, child: badge),
+                          ),
                         ),
                       ],
                       const SizedBox(width: _trackCellSpacing),
@@ -683,7 +671,7 @@ class _TrackListItemState extends ConsumerState<_TrackListItem> {
                           child: LookMenuButton(
                             role: LookRole.plain,
                             size: 40,
-                            items: (context) => widget.actions,
+                            items: (context) => widget.actions(),
                           ),
                         ),
                       ],

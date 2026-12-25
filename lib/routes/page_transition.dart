@@ -134,14 +134,15 @@ Widget appPageTransition(
     ).pageTransitionsTheme.buildTransitions<dynamic>(route, context, animation, secondaryAnimation, child);
   }
 
-  return SlideTransition(
-    position: Tween<Offset>(
-      begin: const Offset(1, 0),
-      end: Offset.zero,
-    ).animate(CurvedAnimation(parent: animation, curve: Curves.easeOutCubic, reverseCurve: Curves.easeInCubic)),
-    child: child,
-  );
+  // Built again for every frame, so nothing here may listen to [animation]
+  // for longer than that: a CurvedAnimation does until the page is gone.
+  final closing = animation.status == AnimationStatus.reverse;
+  return SlideTransition(position: animation.drive(closing ? _slideOut : _slideIn), child: child);
 }
+
+final Animatable<Offset> _slide = Tween<Offset>(begin: const Offset(1, 0), end: Offset.zero);
+final Animatable<Offset> _slideIn = _slide.chain(CurveTween(curve: Curves.easeOutCubic));
+final Animatable<Offset> _slideOut = _slide.chain(CurveTween(curve: Curves.easeInCubic));
 
 /// Whether each page opened in place, as it was when first built. See
 /// [_inPlaceTransition].

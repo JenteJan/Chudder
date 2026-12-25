@@ -3,8 +3,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:chudder/models/items/special_feature_model.dart';
-import 'package:chudder/models/syncing/sync_item.dart';
-import 'package:chudder/providers/sync/sync_provider_helpers.dart';
 import 'package:chudder/screens/details_screens/components/item_toggle_buttons.dart';
 import 'package:chudder/screens/syncing/sync_button.dart';
 import 'package:chudder/screens/shared/look_style.dart';
@@ -63,7 +61,7 @@ class SpecialFeaturesRow extends ConsumerWidget {
             specialFeature,
             actions: specialFeature.generateActions(context, ref, exclude: {ItemActions.details}),
           ),
-          actions: specialFeature.generateActions(context, ref, exclude: {ItemActions.details}),
+          actions: () => specialFeature.generateActions(context, ref, exclude: {ItemActions.details}),
         );
       },
     );
@@ -76,7 +74,9 @@ class SpecialFeaturePoster extends ConsumerWidget {
   final Function()? onTap;
   final Function()? onLongPress;
   final bool blur;
-  final List<ItemAction> actions;
+
+  /// What the card's menu offers, made when it is opened.
+  final List<ItemAction> Function() actions;
   final Function(bool value)? onFocusChanged;
   final Object? heroTag;
 
@@ -98,7 +98,6 @@ class SpecialFeaturePoster extends ConsumerWidget {
       height: double.infinity,
       child: const Icon(Icons.local_movies_outlined),
     );
-    final syncedDetails = ref.watch(syncedItemProvider(specialFeature));
     return AspectRatio(
       aspectRatio: 1.76,
       child: Column(
@@ -113,7 +112,7 @@ class SpecialFeaturePoster extends ConsumerWidget {
               onLongPress: onLongPress,
               onFocusChanged: onFocusChanged,
               onSecondaryTapDown: (details) async {
-                await showItemActionsSheet(context, ref, specialFeature, actions: actions);
+                await showItemActionsSheet(context, ref, specialFeature, actions: actions());
               },
               child: Hero(
                 tag: heroTag ?? UniqueKey(),
@@ -136,18 +135,7 @@ class SpecialFeaturePoster extends ConsumerWidget {
                   child: Row(
                     mainAxisAlignment: MainAxisAlignment.end,
                     children: [
-                      switch (syncedDetails) {
-                        AsyncValue<SyncedItem?>(:final value) => Builder(
-                            builder: (context) {
-                              if (value == null) {
-                                return const SizedBox.shrink();
-                              }
-                              return StatusCard(
-                                child: SyncButton(item: specialFeature, syncedItem: value),
-                              );
-                            },
-                          ),
-                      },
+                      SyncButton(item: specialFeature, frame: (badge) => StatusCard(child: badge)),
                       if (specialFeature.userData.isFavourite)
                         const StatusCard(
                           color: kFavouriteRed,
@@ -176,12 +164,12 @@ class SpecialFeaturePoster extends ConsumerWidget {
                   ),
               ],
               focusedOverlays: [
-                if (AdaptiveLayout.inputDeviceOf(context) == InputDevice.pointer && actions.isNotEmpty)
+                if (AdaptiveLayout.inputDeviceOf(context) == InputDevice.pointer)
                   ExcludeFocus(
                     child: Align(
                       alignment: Alignment.bottomRight,
                       child: CardHoverOptions(
-                        onPressed: () => showItemActionsSheet(context, ref, specialFeature, actions: actions),
+                        onPressed: () => showItemActionsSheet(context, ref, specialFeature, actions: actions()),
                       ),
                     ),
                   ),

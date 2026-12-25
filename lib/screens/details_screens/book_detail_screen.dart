@@ -51,9 +51,35 @@ class _BookDetailScreenState extends ConsumerState<BookDetailScreen> {
   StateNotifierProvider<BookDetailsProviderNotifier, BookProviderModel> get provider =>
       bookDetailsProvider(widget.item.id);
 
+  Widget _chapter(BuildContext context, BookProviderModel details, BookModel chapter) {
+    final current = chapter == details.nextUp;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 2),
+      child: Opacity(
+        opacity: chapter.userData.played ? 0.65 : 1,
+        child: Card(
+          color: current ? Theme.of(context).colorScheme.surfaceContainerHighest : null,
+          child: PosterListItem(
+            poster: chapter,
+            onPressed: (action, item) => showItemActionsSheet(
+              context,
+              ref,
+              item,
+              actions: item.generateActions(
+                context,
+                ref,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final details = ref.watch(provider);
+    final hasChapters = details.book != null && details.chapters.length > 1;
     return DetailScaffold(
       label: widget.item.name,
       item: details.book,
@@ -76,7 +102,9 @@ class _BookDetailScreenState extends ConsumerState<BookDetailScreen> {
       backDrops: details.cover,
       content: (context, padding) => details.book != null
           ? Padding(
-              padding: EdgeInsets.only(bottom: 64 + MediaQuery.paddingOf(context).bottom),
+              padding: hasChapters
+                  ? EdgeInsets.zero
+                  : EdgeInsets.only(bottom: 64 + MediaQuery.paddingOf(context).bottom),
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.start,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -176,54 +204,42 @@ class _BookDetailScreenState extends ConsumerState<BookDetailScreen> {
                     ExpandingText(
                       text: details.nextUp!.overview.summary,
                     ).padding(padding),
-                  if (details.chapters.length > 1)
-                    Builder(
-                      builder: (context) {
-                        final parentContext = context;
-                        return Column(
-                          mainAxisSize: MainAxisSize.min,
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(context.localized.chapter(details.chapters.length),
-                                style: Theme.of(context).textTheme.titleLarge),
-                            const Padding(
-                              padding: EdgeInsets.symmetric(vertical: 16),
-                              child: Divider(),
-                            ),
-                            ...details.chapters.map(
-                              (e) {
-                                final current = e == details.nextUp;
-                                return Padding(
-                                  padding: const EdgeInsets.only(bottom: 2),
-                                  child: Opacity(
-                                    opacity: e.userData.played ? 0.65 : 1,
-                                    child: Card(
-                                      color: current ? Theme.of(context).colorScheme.surfaceContainerHighest : null,
-                                      child: PosterListItem(
-                                        poster: e,
-                                        onPressed: (action, item) => showItemActionsSheet(
-                                          context,
-                                          ref,
-                                          item,
-                                          actions: item.generateActions(
-                                            parentContext,
-                                            ref,
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                );
-                              },
-                            )
-                          ],
-                        ).padding(padding);
-                      },
-                    ),
                 ].addPadding(const EdgeInsets.symmetric(vertical: 16)),
               ),
             )
           : Container(),
+      // Built as they scroll in: a long series has hundreds of chapters, each
+      // with a cover to load.
+      slivers: !hasChapters
+          ? null
+          : (context, padding) => [
+                SliverPadding(
+                  padding: padding.add(EdgeInsets.only(top: 32, bottom: 64 + MediaQuery.paddingOf(context).bottom)),
+                  sliver: Builder(
+                    builder: (parentContext) => SliverMainAxisGroup(
+                      slivers: [
+                        SliverToBoxAdapter(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(context.localized.chapter(details.chapters.length),
+                                  style: Theme.of(context).textTheme.titleLarge),
+                              const Padding(
+                                padding: EdgeInsets.symmetric(vertical: 16),
+                                child: Divider(),
+                              ),
+                            ],
+                          ),
+                        ),
+                        SliverList.builder(
+                          itemCount: details.chapters.length,
+                          itemBuilder: (context, index) => _chapter(parentContext, details, details.chapters[index]),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
     );
   }
 }

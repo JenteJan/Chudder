@@ -11,8 +11,11 @@ import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:chudder/jellyfin/jellyfin_json_converter.dart';
 import 'package:chudder/jellyfin/jellyfin_open_api.swagger.dart';
 import 'package:chudder/models/account_model.dart';
 import 'package:chudder/models/credentials_model.dart';
@@ -20,6 +23,8 @@ import 'package:chudder/models/item_base_model.dart';
 import 'package:chudder/models/items/item_shared_models.dart';
 import 'package:chudder/models/library_filter_model.dart';
 import 'package:chudder/models/library_search/library_search_options.dart';
+import 'package:chudder/models/view_model.dart';
+import 'package:chudder/providers/api_provider.dart';
 import 'package:chudder/providers/connectivity_provider.dart';
 import 'package:chudder/providers/home_snapshot_provider.dart';
 import 'package:chudder/providers/library_cache/library_cache.dart';
@@ -27,6 +32,7 @@ import 'package:chudder/providers/library_cache/library_cache_database.dart';
 import 'package:chudder/providers/library_cache/library_cache_jobs.dart';
 import 'package:chudder/providers/library_cache/library_entry.dart';
 import 'package:chudder/providers/library_cache/library_query.dart';
+import 'package:chudder/providers/service_provider.dart';
 import 'package:chudder/providers/shared_provider.dart';
 import 'package:chudder/providers/user_data_updates_provider.dart';
 import 'package:chudder/providers/user_provider.dart';
@@ -107,6 +113,66 @@ Map<String, dynamic> _film(int index) {
       itemId: id,
     ),
   ).toJson();
+}
+
+/// A server with [films] in one library, in the order they were added.
+class _FilmServer {
+  _FilmServer(this.films);
+
+  final List<Map<String, dynamic>> films;
+
+  /// Where each page of the whole library that was asked for starts.
+  final List<int> pages = [];
+
+  /// After so many pages it is not reached any more.
+  int? goneAfter;
+
+  Future<http.Response> answer(http.Request request) async {
+    final query = request.url.queryParametersAll;
+    final start = int.parse(query['startIndex']?.single ?? '0');
+    final limit = int.tryParse(query['limit']?.single ?? '');
+    final ids = query['ids']?.expand((id) => id.split(',')).toSet();
+    var found = films;
+    if (ids != null) {
+      found = [for (final film in films) if (ids.contains(film['Id'])) film];
+    } else if (query.containsKey('minDateLastSaved')) {
+      found = const [];
+    } else if (limit == kLibrarySyncPageSize) {
+      pages.add(start);
+      if (pages.length > (goneAfter ?? pages.length)) throw http.ClientException('no route to host');
+    }
+    return http.Response.bytes(
+      utf8.encode(jsonEncode({
+        'Items': found.skip(start).take(limit ?? found.length).toList(),
+        'TotalRecordCount': found.length,
+        'StartIndex': start,
+      })),
+      200,
+      headers: {'content-type': 'application/json'},
+    );
+  }
+}
+
+class _Service extends JellyService {
+  _Service(Ref ref, this.raw) : super(ref, raw);
+  final JellyfinOpenApi raw;
+  @override
+  JellyfinOpenApi get api => raw;
+}
+
+class _Api extends JellyApi {
+  _Api(this.server);
+  final _FilmServer server;
+
+  @override
+  JellyService build() => _Service(
+    ref,
+    JellyfinOpenApi.create(
+      baseUrl: Uri.parse('http://server'),
+      httpClient: MockClient(server.answer),
+      converter: const FladderJsonConverter(),
+    ),
+  );
 }
 
 /// An `/Items` answer of [items] as the server sends it, in bytes.
@@ -698,6 +764,71 @@ void main() {
       await cache().clearAll();
       expect(await kept(_alex), isFalse);
       expect(await kept(_sam), isFalse);
+    });
+
+    test('a first fetch cut short goes on where it was, and what moved meanwhile is put right', () async {
+      final server = _FilmServer([for (var i = 0; i < 3100; i++) _film(i)]);
+      final films = ViewModel(
+        name: 'Films',
+        id: 'films',
+        serverId: 'server',
+        dateCreated: DateTime(2026),
+        canDelete: false,
+        canDownload: false,
+        parentId: '',
+        collectionType: CollectionType.movies,
+        playAccess: PlayAccess.full,
+        recentlyAdded: const [],
+        imageData: null,
+        childCount: 0,
+        path: null,
+      );
+      Future<LoadedLibrary> openApp() async {
+        final app = ProviderContainer(
+          retry: (_, _) => null,
+          overrides: [
+            userProvider.overrideWith(_Accounts.new),
+            connectivityStatusProvider.overrideWith(_Online.new),
+            jellyfinWebSocketControllerProvider.overrideWith(_NoSocket.new),
+            libraryCacheDatabaseProvider.overrideWithValue(db),
+            jellyApiProvider.overrideWith(() => _Api(server)),
+          ],
+        );
+        final cache = app.read(libraryCacheProvider)..opened(films);
+        for (var i = 0; i < 200 && cache.busy; i++) {
+          await Future<void>.delayed(const Duration(milliseconds: 50));
+        }
+        app.dispose();
+        return (await loadLibraryJob(db, homeSnapshotOwner(_alex)!, 'films'))!;
+      }
+
+      server.goneAfter = 1;
+      final cut = await openApp();
+      expect(server.pages, [0, 1500]);
+      expect((cut.meta.complete, cut.entries.length), (false, 1500));
+
+      // Away, one of the first films goes, one is watched, and an old one
+      // comes in among them.
+      server
+        ..goneAfter = null
+        ..pages.clear();
+      server.films.removeAt(10);
+      server.films[20] = {
+        ...server.films[20],
+        'UserData': {'Played': true, 'PlayCount': 4},
+      };
+      server.films.insert(5, _film(9000));
+
+      final whole = await openApp();
+      expect(server.pages, [1500, 3000], reason: 'not from the start');
+      expect(whole.meta.complete, isTrue);
+      expect(whole.entries.map((entry) => entry.id).toSet(), {for (final film in server.films) film['Id']});
+      expect(whole.entries.firstWhere((entry) => entry.id == server.films[21]['Id']).userData.played, isTrue);
+
+      // Once it is whole it is not fetched again.
+      server.pages.clear();
+      await openApp();
+      expect(server.pages, isEmpty);
     });
 
     test('offline nothing is read', () async {
