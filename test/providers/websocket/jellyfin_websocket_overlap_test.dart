@@ -15,6 +15,7 @@ class _Channel implements WebSocketChannel {
   final incoming = StreamController<dynamic>();
   final closed = Completer<void>();
   final sent = <String>[];
+  void Function(String message)? onSent;
 
   /// The line is dead: nothing sent arrives, and nobody answers a goodbye.
   bool dead = false;
@@ -51,7 +52,10 @@ class _Sink implements WebSocketSink {
   final _Channel channel;
 
   @override
-  void add(dynamic data) => channel.sent.add(data as String);
+  void add(dynamic data) {
+    channel.sent.add(data as String);
+    channel.onSent?.call(data);
+  }
   @override
   void addError(Object error, [StackTrace? stackTrace]) {}
   @override
@@ -165,6 +169,57 @@ void main() {
       async.elapse(const Duration(minutes: 2));
       expect(channels, hasLength(1));
       expect(socket.currentState, WebSocketConnectionState.disconnected);
+    });
+  });
+
+  group('a connection that says nothing any more', () {
+    /// Connected, the server answering every keep-alive while [answers].
+    void connected(FakeAsync async, bool Function() answers) {
+      socket.connect();
+      final channel = channels.last;
+      channel.handshake.complete();
+      async.flushMicrotasks();
+      channel.says({'MessageType': 'ForceKeepAlive', 'Data': 60});
+      channel.onSent = (message) {
+        if (answers()) channel.says({'MessageType': 'KeepAlive'});
+      };
+    }
+
+    test('is opened anew within two minutes', () {
+      fakeAsync((async) {
+        var answers = true;
+        connected(async, () => answers);
+        async.elapse(const Duration(minutes: 5));
+        expect(channels, hasLength(1));
+
+        answers = false;
+        channels[0].dead = true;
+        async.elapse(const Duration(seconds: 100));
+        expect(channels.length, greaterThan(1));
+      });
+    });
+
+    test('is kept when the server never answered a keep-alive to begin with', () {
+      fakeAsync((async) {
+        connected(async, () => false);
+        async.elapse(const Duration(hours: 1));
+        expect(channels, hasLength(1));
+        expect(channels[0].sent, hasLength(120));
+      });
+    });
+
+    test('is kept when the server still answers after a gap', () {
+      fakeAsync((async) {
+        var answers = true;
+        connected(async, () => answers);
+        async.elapse(const Duration(seconds: 31));
+        answers = false;
+        async.elapse(const Duration(seconds: 58));
+        answers = true;
+        async.elapse(const Duration(minutes: 5));
+        expect(channels, hasLength(1));
+        expect(socket.currentState, WebSocketConnectionState.connected);
+      });
     });
   });
 

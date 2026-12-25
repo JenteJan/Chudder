@@ -89,6 +89,9 @@ const _handshakeIsFresh = Duration(seconds: 3);
 /// but a connection that died never says goodbye.
 const _closeWait = Duration(seconds: 2);
 
+/// How long the server gets to answer when the socket has gone quiet.
+const _silenceAnswer = Duration(seconds: 5);
+
 /// How long after the server says it is going away (a nightly restart, an
 /// update) a socket that drops or cannot connect is that restart, not a
 /// fault: a restart took about forty seconds before the socket was back.
@@ -142,6 +145,11 @@ class JellyfinWebSocket {
 
   /// When the handshake under way was started.
   DateTime? _connectingSince;
+
+  /// When this connection last brought anything, and whether the server
+  /// answers keep-alives on it (see [_keepAliveTick]).
+  DateTime? _lastHeard;
+  bool _keepAlivesAnswered = false;
   Timer? _keepAliveTimer;
   Timer? _reconnectTimer;
   int _reconnectAttempts = 0;
@@ -220,6 +228,8 @@ class JellyfinWebSocket {
       if (generation != _generation) return;
 
       _channelReady = true;
+      _lastHeard = null;
+      _keepAlivesAnswered = false;
       _updateState(WebSocketConnectionState.connected);
       _reconnectAttempts = 0;
 
@@ -336,6 +346,7 @@ class JellyfinWebSocket {
   }
 
   void _handleMessage(dynamic data) {
+    _lastHeard = clock.now();
     try {
       final message = json.decode(data as String) as Map<String, dynamic>;
       final messageType = message['MessageType'] as String?;
@@ -351,6 +362,8 @@ class JellyfinWebSocket {
       }
 
       if (_serverLeaving.contains(messageType)) _serverLeftAt = DateTime.now();
+
+      if (messageType == 'KeepAlive') _keepAlivesAnswered = true;
 
       // Handle ForceKeepAlive to set up keep-alive interval
       if (messageType == 'ForceKeepAlive') {
@@ -381,7 +394,30 @@ class JellyfinWebSocket {
     _keepAliveTimer?.cancel();
     // Send keep-alive at half the timeout interval
     final interval = Duration(seconds: (timeoutSeconds * 0.5).round());
-    _keepAliveTimer = Timer.periodic(interval, (_) => _sendKeepAlive());
+    _keepAliveTimer = Timer.periodic(interval, (_) => _keepAliveTick(Duration(seconds: timeoutSeconds)));
+  }
+
+  /// Sends the keep-alive, and looks whether the ones before it were
+  /// answered. A connection whose other end vanished - a router started anew,
+  /// a VPN gone, a night's sleep - counts as connected until the system gives
+  /// up on it, on a television or Linux a quarter of an hour later, and all
+  /// that time nothing the server tells arrives.
+  ///
+  /// Only where the server has answered one on this connection: one that
+  /// never does is not gone, and would be reconnected for ever. And only once
+  /// it has not answered this one either: a reconnect puts a SyncPlay member
+  /// out of its group, and after a sleep the messages may still be on their
+  /// way in.
+  Future<void> _keepAliveTick(Duration timeout) async {
+    final heard = _lastHeard;
+    if (!_keepAlivesAnswered || heard == null || clock.now().difference(heard) < timeout) {
+      _sendKeepAlive();
+      return;
+    }
+    final generation = _generation;
+    if (await answersWithin(_silenceAnswer) || generation != _generation) return;
+    log('WebSocket: nothing heard for ${clock.now().difference(heard).inSeconds}s, reconnecting');
+    await forceReconnect();
   }
 
   void _scheduleReconnect() {
