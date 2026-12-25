@@ -74,11 +74,22 @@ class UpdateNotifications {
 
       startWorkerListener();
 
-      await Workmanager().registerPeriodicTask(
+      await scheduleCheck(interval);
+    } catch (e) {
+      log('Error registering background task: $e');
+    }
+  }
+
+  /// The check on a phone. Every start of the app comes by here: a check
+  /// already planned keeps its time and takes only a changed [interval].
+  /// Replaced, it began anew and ran again five seconds into every start - a
+  /// second engine beside the app while Home was loading.
+  @visibleForTesting
+  Future<void> scheduleCheck(Duration interval) => Workmanager().registerPeriodicTask(
         updateTaskName,
         updateTaskName,
         frequency: interval,
-        existingWorkPolicy: ExistingPeriodicWorkPolicy.replace,
+        existingWorkPolicy: ExistingPeriodicWorkPolicy.update,
         constraints: Constraints(
           networkType: NetworkType.connected,
         ),
@@ -88,10 +99,6 @@ class UpdateNotifications {
           'timestamp': DateTime.now().toIso8601String(),
         },
       );
-    } catch (e) {
-      log('Error registering background task: $e');
-    }
-  }
 
   Future<void> unregisterBackgroundTask() async {
     try {
