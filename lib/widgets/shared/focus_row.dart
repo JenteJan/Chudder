@@ -144,11 +144,19 @@ class _FocusRowState extends State<FocusRow> {
 
 /// Which line of a wrapped row a node sits on: its vertical centre, in bands
 /// coarse enough that buttons of different heights on one line agree.
-int _lineOf(FocusNode node) => (node.rect.center.dy / 24).round();
+int _lineOf(Rect rect) => (rect.center.dy / 24).round();
 
-List<FocusNode> _childNodes(FocusNode node) =>
-    node.descendants.where((n) => n.canRequestFocus && isLiveFocusNode(n)).toList()
-      ..sort((a, b) => a.rect.left.compareTo(b.rect.left));
+/// Where each control under [node] is on screen. Measured once each, to sort
+/// by: it is worked out through everything above the control.
+Map<FocusNode, Rect> _childRects(FocusNode node) => {
+      for (final child in node.descendants)
+        if (child.canRequestFocus && isLiveFocusNode(child)) child: child.rect,
+    };
+
+List<FocusNode> _childNodes(FocusNode node) {
+  final rects = _childRects(node);
+  return rects.keys.toList()..sort((a, b) => rects[a]!.left.compareTo(rects[b]!.left));
+}
 
 class _RowFocusPolicy extends WidgetOrderTraversalPolicy {
   final VoidCallback? onVertical;
@@ -165,12 +173,11 @@ class _RowFocusPolicy extends WidgetOrderTraversalPolicy {
     // Reading order: line by line, then left to right. A row that has wrapped
     // - play and the pickers on one line, favourite and the rest on the next -
     // sorted by x alone zig-zagged between the lines on every press.
-    final nodes = parent == null
-        ? <FocusNode>[]
-        : parent.descendants.where((n) => n.canRequestFocus && isLiveFocusNode(n)).toList()
+    final rects = parent == null ? const <FocusNode, Rect>{} : _childRects(parent);
+    final nodes = rects.keys.toList()
       ..sort((a, b) {
-        final line = _lineOf(a).compareTo(_lineOf(b));
-        return line != 0 ? line : a.rect.left.compareTo(b.rect.left);
+        final line = _lineOf(rects[a]!).compareTo(_lineOf(rects[b]!));
+        return line != 0 ? line : rects[a]!.left.compareTo(rects[b]!.left);
       });
 
     if (nodes.isEmpty) return super.inDirection(currentNode, direction);
