@@ -14,7 +14,8 @@ import 'package:chudder/models/settings/video_player_settings.dart';
 import 'package:chudder/util/settings_fields.dart';
 import 'package:chudder/wrappers/players/mpv_scaling.dart';
 
-const _dir = r'C:\Chudder\data\flutter_assets\assets\mpv_shaders';
+/// As on the system the tests run on: mpv's list separator there may not be in it.
+final _dir = Platform.isWindows ? r'C:\Chudder\data\flutter_assets\assets\mpv_shaders' : '/opt/chudder/mpv_shaders';
 
 Map<String, String> _options(
   VideoUpscaling tier, {
