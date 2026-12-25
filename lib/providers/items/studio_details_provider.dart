@@ -26,14 +26,25 @@ class StudioDetails {
     this.studio,
     this.movies = const [],
     this.series = const [],
+    int? movieCount,
+    int? seriesCount,
     this.discoverMovies = const [],
     this.logoUrl,
     this.loading = true,
-  });
+  })  : _movieCount = movieCount,
+        _seriesCount = seriesCount;
 
   final ItemBaseModel? studio;
   final List<MovieModel> movies;
   final List<SeriesModel> series;
+
+  final int? _movieCount;
+  final int? _seriesCount;
+
+  /// How many the library has, which is more than [movies] while the rest of
+  /// a big studio is still coming.
+  int get movieCount => _movieCount ?? movies.length;
+  int get seriesCount => _seriesCount ?? series.length;
 
   /// Films by this studio that the server does not have.
   final List<SeerrDashboardPosterModel> discoverMovies;
@@ -50,6 +61,8 @@ class StudioDetails {
     ItemBaseModel? studio,
     List<MovieModel>? movies,
     List<SeriesModel>? series,
+    int? movieCount,
+    int? seriesCount,
     List<SeerrDashboardPosterModel>? discoverMovies,
     String? logoUrl,
     bool? loading,
@@ -58,6 +71,8 @@ class StudioDetails {
         studio: studio ?? this.studio,
         movies: movies ?? this.movies,
         series: series ?? this.series,
+        movieCount: movieCount ?? _movieCount,
+        seriesCount: seriesCount ?? _seriesCount,
         discoverMovies: discoverMovies ?? this.discoverMovies,
         logoUrl: logoUrl ?? this.logoUrl,
         loading: loading ?? this.loading,
@@ -89,11 +104,26 @@ class StudioDetailsNotifier extends StateNotifier<StudioDetails> {
     // whatever the row it was tapped from happened to hold. What of theirs is
     // in the library is asked for by the studio's id, so it goes out at the
     // same time rather than after.
-    final rows = Future.wait([
-      _itemsOfType(BaseItemKind.movie),
-      _itemsOfType(BaseItemKind.series),
+    final newest = Future.wait([
+      _itemsOfType(BaseItemKind.movie, limit: _firstWorks),
+      _itemsOfType(BaseItemKind.series, limit: _firstWorks),
     ])
       ..ignore();
+    final rows = newest.then((results) => Future.wait([
+          _andTheRest(BaseItemKind.movie, results.first),
+          _andTheRest(BaseItemKind.series, results.last),
+        ]))
+      ..ignore();
+    void show(List<ServerQueryResult> results) {
+      if (!mounted) return;
+      state = state.copyWith(
+        movies: results.first.items.whereType<MovieModel>().toList(),
+        series: results.last.items.whereType<SeriesModel>().toList(),
+        movieCount: results.first.totalRecordCount,
+        seriesCount: results.last.totalRecordCount,
+        loading: false,
+      );
+    }
 
     // What Seerr has goes by the name alone, which the row it was tapped from
     // mostly knew.
@@ -107,14 +137,11 @@ class StudioDetailsNotifier extends StateNotifier<StudioDetails> {
     final missing = early ?? _findMissing();
 
     await Future.wait([
-      rows.then((results) {
-        if (!mounted) return;
-        state = state.copyWith(
-          movies: results.first.whereType<MovieModel>().toList(),
-          series: results.last.whereType<SeriesModel>().toList(),
-          loading: false,
-        );
+      newest.then((results) {
+        // Shown before: the whole of it stays until the whole is in again.
+        if (mounted && state.movies.isEmpty && state.series.isEmpty) show(results);
       }),
+      rows.then(show),
       missing.then((found) async {
         if (found == null) return;
         final films = await found.films;
@@ -148,7 +175,19 @@ class StudioDetailsNotifier extends StateNotifier<StudioDetails> {
     state = state.copyWith(logoUrl: url);
   }
 
-  Future<List<ItemBaseModel>> _itemsOfType(BaseItemKind type) async {
+  /// How many of the newest films and shows are asked for first: more than a
+  /// screen of them, where a major studio has a thousand.
+  static const _firstWorks = 100;
+
+  Future<ServerQueryResult> _andTheRest(BaseItemKind type, ServerQueryResult newest) async {
+    final items = newest.items;
+    final all = items.length < _firstWorks || items.length >= (newest.totalRecordCount ?? items.length + 1)
+        ? items
+        : [...items, ...(await _itemsOfType(type, startIndex: items.length)).items];
+    return ServerQueryResult(items: all, totalRecordCount: all.length);
+  }
+
+  Future<ServerQueryResult> _itemsOfType(BaseItemKind type, {int? startIndex, int? limit}) async {
     final response = await api.itemsGet(
       studioIds: [studioId],
       recursive: true,
@@ -156,8 +195,10 @@ class StudioDetailsNotifier extends StateNotifier<StudioDetails> {
       sortOrder: [SortOrder.descending],
       fields: [ItemFields.primaryimageaspectratio],
       includeItemTypes: [type],
+      startIndex: startIndex,
+      limit: limit,
     );
-    return response.body?.items ?? [];
+    return response.body ?? ServerQueryResult(items: const []);
   }
 
   /// TMDB knows studios by company id, and Jellyfin does not record one, so the

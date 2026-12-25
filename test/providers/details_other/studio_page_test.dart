@@ -21,6 +21,7 @@ import 'package:chudder/providers/items/remote_item_image_provider.dart';
 import 'package:chudder/providers/items/studio_details_provider.dart';
 import 'package:chudder/providers/seerr_api_provider.dart';
 import 'package:chudder/providers/seerr_service_provider.dart';
+import 'package:chudder/providers/service_provider.dart';
 import 'package:chudder/providers/user_provider.dart';
 import 'package:chudder/seerr/seerr_models.dart';
 
@@ -105,6 +106,40 @@ void main() {
 
   void answerStudio() =>
       service.itemGet().completer.complete(okResponse(fakeItem('studio', BaseItemKind.studio, name: 'Studio')));
+
+  test('a big studio shows its newest first, with the count of all, and the rest behind them', () async {
+    final container = open(Future.value(null));
+    List<String> films() => container.read(provider).movies.map((film) => film.id).toList();
+    Response<ServerQueryResult> answer(int from, int to) =>
+        queryResult([for (var i = from; i < to; i++) fakeItem('m$i', BaseItemKind.movie)], total: 250);
+    FakeCall asked(int? start) =>
+        service.query(kind: BaseItemKind.movie, where: (call) => call.arg<int>('startIndex') == start);
+
+    Future<void> load() async {
+      service.calls.clear();
+      final done = container.read(provider.notifier).fetch(null);
+      await pumpEventQueue();
+      expect(asked(null).arg<int>('limit'), 100);
+      answerStudio();
+      service.query(kind: BaseItemKind.series).completer.complete(queryResult([fakeItem('s', BaseItemKind.series)]));
+      final before = films();
+      asked(null).completer.complete(answer(0, 100));
+      await pumpEventQueue();
+      expect(films(), before.isEmpty ? [for (var i = 0; i < 100; i++) 'm$i'] : before);
+      expect(container.read(provider).movieCount, 250);
+      expect(container.read(provider).loading, before.isNotEmpty);
+      asked(100).completer.complete(answer(100, 250));
+      await done;
+      expect(films(), [for (var i = 0; i < 250; i++) 'm$i']);
+      expect(container.read(provider).seriesCount, 1);
+      expect(container.read(provider).loading, isFalse);
+      expect(service.named('itemsGet'), hasLength(3), reason: 'one show is all of them');
+    }
+
+    await load();
+    // Refreshed, the page does not shrink in between.
+    await load();
+  });
 
   for (final (found, shown) in [('server.png', 'server.png'), (null, 'seerr.png')]) {
     test('the films Seerr has are there before the search for a logo is done, which finds $found', () async {
