@@ -93,6 +93,7 @@ void main() {
             ref,
           ))!;
       expect(query(images.primary!.path)['fillWidth'], '600');
+      expect(query(images.primary!.path).containsKey('format'), isFalse);
     });
 
     test("a library's tile asks for no more than the tile needs, whatever its shape", () {
@@ -103,6 +104,8 @@ void main() {
       final primary = query(images.primary!.path);
       expect(primary['fillWidth'], primary['fillHeight']);
       expect(int.parse(primary['fillWidth']!), lessThanOrEqualTo(600));
+      // Not as the PNG many of them are.
+      expect(primary['format'], 'Webp');
     });
 
     test("an episode's show poster is the same URL as the show's own", () {

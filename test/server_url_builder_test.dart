@@ -177,7 +177,8 @@ void main() {
                     image('Primary', {
                       'fillHeight': '${primaryBox.height.toInt()}',
                       'fillWidth': '${primaryBox.width.toInt()}',
-                      'quality': '$kPosterQuality',
+                      if (ArtworkSizes.hasTilePrimary(kind)) ...{'quality': '$kTileQuality', 'format': 'Webp'} else
+                        'quality': '$kPosterQuality',
                       'tag': tags!['Primary'],
                     }),
                   );

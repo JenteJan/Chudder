@@ -31,6 +31,11 @@ const int kPosterQuality = 80;
 /// them and decodes slower.
 const enums.ImageFormat kLogoFormat = enums.ImageFormat.webp;
 
+/// A library's tile is often a drawn one with its name on it, half a megabyte
+/// as the PNG it was made as. The words want a little more than a poster does.
+const enums.ImageFormat kTileFormat = enums.ImageFormat.webp;
+const int kTileQuality = 90;
+
 /// What to ask the server for, per kind of picture, so that it arrives at
 /// about the size it is drawn.
 ///
@@ -237,9 +242,10 @@ class ImagesData {
     final backDropBox = backDrop ?? sizes.backdrop;
     thumb ??= sizes.thumb;
     logo ??= sizes.logo;
+    final isTile = ArtworkSizes.hasTilePrimary(item.type);
     primary ??= switch (item.type) {
       final kind when ArtworkSizes.hasPosterPrimary(kind) => sizes.poster,
-      final kind when ArtworkSizes.hasTilePrimary(kind) => sizes.tile,
+      _ when isTile => sizes.tile,
       _ => ArtworkSizes.otherPrimary,
     };
 
@@ -257,7 +263,8 @@ class ImagesData {
                       type: enums.ImageType.primary,
                       maxHeight: primary.height.toInt(),
                       maxWidth: primary.width.toInt(),
-                      quality: kPosterQuality,
+                      quality: isTile ? kTileQuality : kPosterQuality,
+                      format: isTile ? kTileFormat : null,
                       tag: item.imageTags?['Primary'],
                     ),
               key: "${itemid}_primary_${item.imageTags?['Primary']}",
