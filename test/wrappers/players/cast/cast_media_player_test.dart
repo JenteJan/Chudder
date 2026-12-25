@@ -336,6 +336,19 @@ void main() {
       expect(refused, isEmpty);
     });
 
+    test('that breaks off once it plays goes on as one stream, and is a playlist again after it', () async {
+      final refused = <String?>{};
+      await cast(null, start: start, converted: true, playlist: true, route: route, refusedPlaylists: refused);
+      expect(await until(() => player.lastState.position > start), isTrue);
+      receiver.end('ERROR');
+      expect(await until(() => receiver.loads.length == 2 && !player.lastState.buffering), isTrue);
+      expect([listed(0), listed(1)], [true, false]);
+      expect(refused, isEmpty);
+      await player.seek(const Duration(minutes: 30));
+      expect(await until(() => receiver.loads.length == 3), isTrue);
+      expect(listed(2), isTrue);
+    });
+
     test('is not for a television without a way to the server', () async {
       await cast(null, start: start, converted: true, playlist: true, route: DirectRoute(resolve: (url) async => null));
       expect(listed(0), isFalse);

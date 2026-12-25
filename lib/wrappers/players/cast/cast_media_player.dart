@@ -681,7 +681,7 @@ class CastMediaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPl
     final tried = _ladder.current;
     _log.info('"$deviceName" does not play this (${tried?.format ?? 'unknown format'}, ${tried?.step.name}): $why');
     final from = _seekTarget ?? (_began ? lastState.position : _askedAt);
-    if (_leavesPlaylist(why, from)) return;
+    if (_leavesPlaylist(why, from, itself: !_began || reported == StreamFailure.format)) return;
     if (_goesThroughApp(why, from)) {
       // Refused there too, it was the film.
       _ladder.onceMore(reported);
@@ -729,11 +729,12 @@ class CastMediaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPl
 
   /// Hands the film over as one stream when the device did not play it as a
   /// playlist, from [from]: that says nothing yet of the film, or of the way.
-  bool _leavesPlaylist(String why, Duration from) {
+  /// Not for good when it had begun, as then something came between ([itself]).
+  bool _leavesPlaylist(String why, Duration from, {bool itself = false}) {
     final handed = _handed;
     if (handed == null || !handed.wholeFilm || _held) return false;
     _log.info('$why - not as a playlist, but as one stream');
-    if (_proxy.playlistGiven) _refusedPlaylists.add(handed.format);
+    if (itself && _proxy.playlistGiven) _refusedPlaylists.add(handed.format);
     _asOneStream = true;
     unawaited(loadVideo('', _wantsPlay, startPosition: from));
     return true;
