@@ -460,7 +460,7 @@ class CastMediaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPl
         state == CastMediaState.failed ||
         state == CastMediaState.gone ||
         state == CastMediaState.finished && length != null && length - lastState.position > endedEarly;
-    if (broke && _began && _still.silentForLong) return _signalEnded('it broke off long before this phone woke');
+    if (broke && _still.silentForLong) return _signalEnded('it broke off long before this phone woke');
     switch (state) {
       case CastMediaState.failed:
         _failed('error ${status.error ?? 'unknown'}', StreamFailure.refused);

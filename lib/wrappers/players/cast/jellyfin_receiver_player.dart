@@ -1281,7 +1281,7 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements ServerItemPl
     // It has nothing on: the PlayNow did not get there.
     if (!emptyReply && !noMedia) {
       markAcknowledged('receiver message');
-      _lastMessageAt = time.clock.now();
+      _heard = true;
     }
     if (report == null) return;
     if (report.type == 'playbackstart') {
@@ -1336,7 +1336,11 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements ServerItemPl
     // What is on while an item is on its way is what was on before it: taken for
     // the item, its place was reached before it had begun.
     if (identifyReply && _awaitingStart) return;
-    if (emptyReply) return;
+    if (emptyReply) {
+      // Whatever was said just before it.
+      if (_resumeWatchdog?.isActive ?? false) _heard = false;
+      return;
+    }
     final stopped = report.type == 'playbackstop' && !identifyReply;
     if (stopped) confirmReceiverStopped();
     if (!stopped && !identifyReply && report.itemId != null && report.itemId == _itemStub['Id']) _tookHold();
@@ -1680,8 +1684,9 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements ServerItemPl
     if (_closed || _sessionEnded) return;
     _log.info('Cast link resumed — resyncing with the receiver');
     unawaited(transport.refreshVolumeControl());
-    final resumedAt = time.clock.now();
     _resumeWatchdog?.cancel();
+    // What came in until now can be from before this phone slept.
+    _heard = false;
     if (_anewOwed && _wantsPlay && _startsAnew(_startingAt ?? lastState.position)) return;
     _anewOwed = false;
     // What was sent meanwhile is lost, and [_startWatchdog] watches this one.
@@ -1695,8 +1700,7 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements ServerItemPl
     // this the phone shows a spinner, or counts on past the end, forever.
     _resumeWatchdog = Timer(resumeAnswerWait, () {
       if (_closed || _sessionEnded) return;
-      final last = _lastMessageAt;
-      if (last != null && !last.isBefore(resumedAt)) return;
+      if (_heard) return;
       lastState = lastState.update(buffering: false, playing: false);
       _stateController.add(lastState);
       _syncPositionTicker(false);
@@ -1721,7 +1725,8 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements ServerItemPl
   bool get linkSuspended => _linkSuspended;
   bool _linkSuspended = false;
 
-  DateTime? _lastMessageAt;
+  /// The receiver has said something since the link came back.
+  bool _heard = false;
   Timer? _resumeWatchdog;
 
   /// How long the receiver gets to answer the Identify sent when the link

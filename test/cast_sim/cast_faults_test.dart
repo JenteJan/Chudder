@@ -563,6 +563,18 @@ void main() {
         expect(e.shown, closeTo(at, 12));
       });
     }
+    _story(chromecast, 'changed while paused and gone after a night, it is not put on again', (e) {
+      e.pass(minute * 20);
+      e.pressPause();
+      e.pass(minute * 10);
+      e.pickAudio(otherAudio);
+      e.pass(minute);
+      final loads = e.loads;
+      e.stoppedAsleep(minute * 60, minute * 400, gone: true);
+      e.pass(minute);
+      expect(e.loads, loads);
+      expect(e.shown, closeTo(1200, 12));
+    });
     _story(chromecast, 'stuck with the file itself, that goes on too', (e) {
       e.pass(minute * 20);
       e.receiverSticks();
