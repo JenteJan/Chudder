@@ -13,6 +13,7 @@ import 'package:chudder/wrappers/players/dlna_player.dart';
 class _FakeRenderer {
   late final HttpServer _server;
   final List<String> actions = [];
+  String state = 'PLAYING';
   final List<String> bodies = [];
 
   /// Actions the television never answers, like a webOS set that has hung.
@@ -37,12 +38,14 @@ class _FakeRenderer {
         bodies.add(text);
       }
       if (unanswered.contains(action)) return;
+      if (action == 'Stop') state = 'STOPPED';
+      if (action == 'Play') state = 'PLAYING';
       if (action == 'SetVolume') {
         volume = int.parse(RegExp(r'<DesiredVolume>(\d+)</DesiredVolume>').firstMatch(text)!.group(1)!);
       }
       final reply = switch (action) {
         'GetVolume' => '<CurrentVolume>$volume</CurrentVolume>',
-        'GetTransportInfo' => '<CurrentTransportState>PLAYING</CurrentTransportState>',
+        'GetTransportInfo' => '<CurrentTransportState>$state</CurrentTransportState>',
         'GetPositionInfo' => '<RelTime>$relTime</RelTime><TrackDuration>01:50:00</TrackDuration>'
             '${trackUri == null ? '' : '<TrackURI>$trackUri</TrackURI>'}',
         _ => '',

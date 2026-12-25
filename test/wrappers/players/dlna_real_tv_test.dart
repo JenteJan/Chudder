@@ -213,6 +213,32 @@ void main() {
     expect(ended, 0);
   });
 
+  test('a TV that lost the stop while it hung is stopped again, not only asked again', () async {
+    await cast(FakeDlnaTv()..ownNames = true);
+    expect(await until(() => tv.state == 'PLAYING'), isTrue);
+    tv
+      ..stuckPlays = 1
+      ..lostStops = 1;
+    player.fileActionTimeout = const Duration(seconds: 2);
+    tv.state = 'TRANSITIONING';
+    await player.loadVideo('', true);
+    expect(await until(() => tv.state == 'PLAYING' && player.lastState.playing), isTrue);
+    expect(player.lastState.error, isFalse);
+    expect(built, everyElement(CastStreamStep.original));
+    expect(ended, 0);
+  });
+
+  test('a TV with its own name for starting is not interrupted while it starts', () async {
+    final first = cast(FakeDlnaTv()..ownNames = true);
+    await until(() => tv.actions.contains('Play'));
+    final second = player.loadVideo('', true, startPosition: const Duration(minutes: 5));
+    await Future.wait([first, second]);
+    // Its start came before the stop for the next.
+    expect(tv.stoppedIn, isNot(contains('TRANSITIONING')));
+    expect(tv.stoppedIn.length, 2);
+    expect(await until(() => tv.state == 'PLAYING' && player.lastState.playing), isTrue);
+  });
+
   test('paused before the TV had the film: it stays paused, and plays when asked', () async {
     final first = cast(FakeDlnaTv()..takesItsTime = const Duration(milliseconds: 800));
     await until(() => built.isNotEmpty);
