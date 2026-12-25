@@ -1420,6 +1420,21 @@ class SyncPlayController {
         model.item.id: model.item,
       };
 
+  /// The group's queue around [item], where every item of it is known here:
+  /// the model made for [item] then needs no list of the whole show, which
+  /// [_inGroupOrder] would only put aside for this one. Null for a queue of
+  /// one, where the show's list is what a step goes by.
+  List<ItemBaseModel>? _knownGroupQueue(ItemBaseModel item) {
+    final group = _messageHandler.groupQueue;
+    if (group.length < 2 || !group.itemIds.contains(item.id)) return null;
+    final known = {
+      ..._groupItems,
+      for (final queued in _lastModel?.queue ?? const <ItemBaseModel>[]) queued.id: queued,
+      item.id: item,
+    };
+    return group.missingFrom(known.keys).isEmpty ? group.ordered(known) : null;
+  }
+
   /// Fetches [ids] - the group's items this player has never seen - and puts
   /// the group's queue in the player once they are here.
   Future<void> _fillGroupQueue(Set<String> ids) async {
@@ -2424,6 +2439,7 @@ class SyncPlayController {
           null, // No context needed for SyncPlay
           itemModel,
           oldModel: _earlierModelOf(itemId),
+          libraryQueue: _knownGroupQueue(itemModel),
           startPosition: startPosition,
           itemIsFresh: true,
         );

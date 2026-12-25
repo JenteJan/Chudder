@@ -301,7 +301,10 @@ class _Helper extends PlaybackModelHelper {
   Future<void> completeWithFullItem(PlaybackModel model) async {}
 
   @override
-  Future<List<ItemBaseModel>> collectQueue(ItemBaseModel model) async => member.episodes(ref);
+  Future<List<ItemBaseModel>> collectQueue(ItemBaseModel model) async {
+    member.showsListed++;
+    return member.episodes(ref);
+  }
 
   @override
   Future<PlaybackModel?> createPlaybackModel(
@@ -449,6 +452,9 @@ class SimMember {
   Duration joinDelay = Duration.zero;
   int _connection = 0;
   DateTime _lastDelivery = clock.now();
+
+  /// How often this member asked for every episode of the show.
+  int showsListed = 0;
 
   /// A Series or Season reported by the group, for the checks.
   List<ItemBaseModel>? _episodes;

@@ -72,6 +72,23 @@ void main() {
     });
   });
 
+  test('the next episode in a group is not held up by the list of the whole show, which the group has', () {
+    late SimWorld world;
+    final outcome = runScenario(
+      const Scenario(8, Start.createdThenQueued, [Link.lan, Link.wan], 0, 0, [
+        Step(6000, 0, Act.next, 0),
+        Step(12000, 0, Act.next, 0),
+      ]),
+      prefs,
+      prepare: (w) => world = w,
+    );
+    expect(outcome.problems, isEmpty);
+    final joined = world.members.last;
+    expect(joined.model?.item.id, 'ep3');
+    expect(joined.model?.queue.map((item) => item.id), ['ep0', 'ep1', 'ep2', 'ep3', 'ep4', 'ep5']);
+    expect(joined.showsListed, 1, reason: 'as it joined');
+  });
+
   void history(String name, Scenario scenario) {
     test(name, () {
       expect(runScenario(scenario, prefs).problems, isEmpty);
