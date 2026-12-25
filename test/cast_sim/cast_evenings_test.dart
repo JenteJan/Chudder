@@ -161,6 +161,7 @@ Broken _run(EveningDevice kind, List<int> seeds, {int logLines = 22}) {
       seed,
       randomEvening,
       direct: direct,
+      playlists: seed ~/ 8 % 3 != 0,
       way: direct ? const [TvWay.open, TvWay.refused, TvWay.open, TvWay.silent][seed ~/ 2 % 4] : TvWay.open,
     );
     if (problems.isEmpty) continue;

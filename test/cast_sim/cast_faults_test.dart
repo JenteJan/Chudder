@@ -24,6 +24,7 @@ void _story(
   bool originals = false,
   bool direct = false,
   TvWay way = TvWay.open,
+  bool playlists = true,
 }) {
   test('${kind.name}: $what', () {
     for (var seed = 0; seed < 4; seed++) {
@@ -36,6 +37,7 @@ void _story(
         queued: seed.isEven,
         direct: direct,
         way: way,
+        playlists: playlists,
       );
       expect(problems, isEmpty, reason: problems.join('\n'));
     }
@@ -134,6 +136,51 @@ void main() {
       e.reconnect();
       e.settle();
       expect(e.server.leftBehind, isEmpty);
+    });
+  });
+
+  group('a playlist of the whole film:', () {
+    _story(chromecast, 'goes to every place without another stream', direct: true, (e) {
+      e.pass(minute * 10);
+      for (final to in [4000.0, 300.0, 6900.0]) {
+        e.seekTo(to);
+        e.settle();
+      }
+      expect(e.loads, 1);
+    });
+    _story(chromecast, 'the server away for a while', direct: true, (e) {
+      e.pass(minute * 10);
+      e.serverAway(minute * 3);
+      e.settle();
+    });
+    _story(chromecast, 'a long pause, and the next film after it', direct: true, (e) {
+      e.pass(minute * 10);
+      e.pressPause();
+      e.pass(minute * 40);
+      e.pressPlay();
+      e.settle();
+      e.seekTo(7100);
+      e.pass(minute * 3);
+      e.settle();
+      expect(e.film, 1);
+    });
+    _story(chromecast, 'that the television refuses is refused once an evening', direct: true, playlists: false, (e) {
+      e.settle();
+      expect(e.loads, 2);
+      e.pickAudio(otherAudio);
+      e.settle();
+      expect(e.loads, 3);
+    });
+    _story(chromecast, 'given to a television that then loses its way there', direct: true, (e) {
+      e.pass(minute * 10);
+      e.tvLosesWay(TvWay.refused);
+      e.settle();
+      e.seekTo(3000);
+      e.settle();
+    });
+    _story(chromecast, 'given to one that hears nothing from the server', direct: true, way: TvWay.silent, (e) {
+      e.pass(minute * 2);
+      e.settle();
     });
   });
 

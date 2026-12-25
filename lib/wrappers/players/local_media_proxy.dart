@@ -40,6 +40,20 @@ class LocalMediaProxy {
 
   /// Where in the film the stream begins that the sidecar goes with.
   Duration subtitleStart = Duration.zero;
+
+  /// The server's playlist of the whole film, handed on with the addresses of
+  /// its pieces: those the renderer fetches from the server itself, and the
+  /// server gives them only to who is signed in. What a Chromecast was told to
+  /// play anyone on the network can read, so it is told this proxy's address,
+  /// and only the renderer gets an answer there.
+  String? playlistUpstreamUrl;
+
+  /// The one the playlist is for: known from the start, or else the first to
+  /// ask for it.
+  String? _playlistFor;
+
+  /// The renderer got a playlist to read, so what it makes of it is its own.
+  bool playlistGiven = false;
   /// Upstream for the `/art.jpg` route: the picture a renderer shows beside
   /// what it plays. Null when there is none.
   String? artUpstreamUrl;
@@ -74,6 +88,72 @@ class LocalMediaProxy {
 
   /// The same sidecar as WebVTT, for a Chromecast.
   String vttUrlFor(Uri mediaUrl) => mediaUrl.replace(path: '/$_secret/sub.vtt', query: 't=$_token').toString();
+
+  /// The address of the playlist at [playlistUpstreamUrl], for [renderer] alone.
+  String playlistUrlFor(Uri mediaUrl, {String? renderer}) {
+    _playlistFor = renderer;
+    return mediaUrl.replace(path: '/$_secret/master.m3u8', query: 't=$_token').toString();
+  }
+
+  /// [playlist] from [address] as it can be read from elsewhere: the playlists
+  /// it names through [inner], and every other piece by its full address.
+  static String playlistFrom(String playlist, Uri address, {required String inner}) {
+    String full(String uri) => address.resolve(uri).toString();
+    final named = RegExp('URI="([^"]*)"');
+    return playlist
+        .split('\n')
+        .map((line) => line.trimRight())
+        .map(
+          (line) => switch (line) {
+            '' => line,
+            _ when line.startsWith('#') => line.replaceAllMapped(named, (m) => 'URI="${full(m[1]!)}"'),
+            _ when Uri.parse(line).path.toLowerCase().endsWith('.m3u8') => inner,
+            _ => full(line),
+          },
+        )
+        .join('\n');
+  }
+
+  Future<void> _servePlaylist(HttpRequest request, {required bool master}) async {
+    final response = request.response;
+    final asks = request.connectionInfo?.remoteAddress.address;
+    final upstream = playlistUpstreamUrl;
+    if (upstream == null || asks == null || asks != (_playlistFor ??= asks)) {
+      if (upstream != null) _log.warning('Only the renderer gets the playlist, not $asks');
+      response.statusCode = HttpStatus.notFound;
+      await response.close();
+      return;
+    }
+    try {
+      final address = Uri.parse(upstream);
+      Future<(Uri, String)> read(Uri from) async {
+        final answer = await (await _client.getUrl(from)).close();
+        final text = await answer.transform(const Utf8Decoder(allowMalformed: true)).join();
+        if (answer.statusCode != HttpStatus.ok) throw HttpException('the server says ${answer.statusCode}');
+        return (from, text);
+      }
+
+      var (from, text) = await read(address);
+      if (!master) {
+        final inner = text.split('\n').map((line) => line.trim()).firstWhere((line) => line.isNotEmpty && line[0] != '#');
+        (from, text) = await read(address.resolve(inner));
+      }
+      final data = utf8.encode(playlistFrom(text, from, inner: 'main.m3u8?t=$_token'));
+      response.headers.set(HttpHeaders.contentTypeHeader, 'application/vnd.apple.mpegurl');
+      response.headers.set(HttpHeaders.cacheControlHeader, 'no-store');
+      response.headers.contentLength = data.length;
+      if (request.method != 'HEAD') response.add(data);
+      await response.close();
+      playlistGiven = true;
+      _log.info('${master ? 'Playlist' : 'Playlist of the film'} served to $asks');
+    } catch (error) {
+      _log.warning('Playlist request failed: ${error is HttpException ? error.message : error.runtimeType}');
+      try {
+        response.statusCode = HttpStatus.badGateway;
+        await response.close();
+      } catch (_) {}
+    }
+  }
 
   /// The subtitle sidecar's URL next to [mediaUrl], a URL from [start].
   String subtitleUrlFor(Uri mediaUrl) => mediaUrl.replace(path: '/$_secret/sub.srt').toString();
@@ -166,6 +246,8 @@ class LocalMediaProxy {
   /// With its [rendererPort] too, one outside that subnet is found by trying.
   Future<String?> start(String upstreamUrl, {String? rendererHost, int? rendererPort}) async {
     _upstreamUrl = upstreamUrl;
+    playlistUpstreamUrl = null;
+    playlistGiven = false;
     _mediaRequests++;
     _dryAt = null;
     upstreamBroke = false;
@@ -262,6 +344,9 @@ class LocalMediaProxy {
       response.statusCode = HttpStatus.methodNotAllowed;
       await response.close();
       return;
+    }
+    if (segments.length == 2 && segments[1].endsWith('.m3u8')) {
+      return _servePlaylist(request, master: segments[1] == 'master.m3u8');
     }
     final isSubtitle = segments.length == 2 && (segments[1] == 'sub.srt' || segments[1] == 'sub.vtt');
     final asVtt = isSubtitle && segments[1] == 'sub.vtt';

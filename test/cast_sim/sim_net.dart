@@ -345,6 +345,16 @@ class SimDownload implements TvFetch {
   }
 }
 
+class _FromTv implements HttpConnectionInfo {
+  const _FromTv();
+  @override
+  InternetAddress get remoteAddress => InternetAddress('10.0.0.5');
+  @override
+  int get remotePort => 1;
+  @override
+  int get localPort => 1;
+}
+
 class _Incoming extends Stream<Uint8List> implements HttpRequest {
   _Incoming(this.uri, this.response);
   @override
@@ -358,7 +368,7 @@ class _Incoming extends Stream<Uint8List> implements HttpRequest {
   @override
   final HttpResponse response;
   @override
-  HttpConnectionInfo? get connectionInfo => null;
+  HttpConnectionInfo get connectionInfo => const _FromTv();
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

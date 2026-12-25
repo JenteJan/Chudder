@@ -73,11 +73,14 @@ class _Direct implements TvFetch {
 }
 
 class _Live {
-  _Live(this.conversion, this.body, {required this.direct});
+  _Live(this.conversion, this.body, {required this.direct, required this.pieces});
   final bool direct;
   final int? conversion;
   final StreamController<List<int>> body;
   bool stalled = false;
+
+  /// The pieces of a playlist, which is not over before its last one.
+  final bool pieces;
 }
 
 /// The file a conversion is written to. As measured on Jellyfin 12.4: with
@@ -259,6 +262,7 @@ class SimServer {
       step: step == CastStreamStep.original ? CastStreamStep.keepVideo : step,
       format: kind,
       drawsSubtitle: burn,
+      playlist: encodes ? null : 'http://server/conversion/$id.m3u8?DeviceId=$deviceId&PlaySessionId=s$id',
     );
   }
 
@@ -277,9 +281,17 @@ class SimServer {
     const type = {'content-type': 'video/x-matroska'};
     if (method == 'HEAD') return SimAnswer(200, headers: type);
     if (path.first == 'conversion') {
-      final id = int.parse(path.last.split('.').first);
+      final id = int.parse(path[1].split('.').first);
       final plan = _plans[id];
       if (plan == null) return SimAnswer(404);
+      if (path.last == '$id.m3u8') return SimAnswer(200, text: '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\n$id/main.m3u8\n');
+      if (path.last == 'main.m3u8') {
+        return SimAnswer(200, text: '#EXTM3U\n#EXT-X-MAP:URI="film.mp4?init"\n#EXTINF:6,\nfilm.mp4\n#EXT-X-ENDLIST\n');
+      }
+      if (path.last == 'film.mp4') {
+        final from = double.parse(RegExp(r'bytes=(\d+)-').firstMatch(headers['range']!)![1]!);
+        return SimAnswer(206, body: _stream({...plan, 'begin': from, 'first': from, 'file': true}, id, direct: direct));
+      }
       return SimAnswer(
         200,
         headers: type,
@@ -334,7 +346,7 @@ class SimServer {
 
     void go(int ms) => net.phone.zone.parent!.run(() => timer ??= Timer(Duration(milliseconds: ms), next));
     final body = StreamController<List<int>>();
-    live = _Live(conversion, body, direct: direct);
+    live = _Live(conversion, body, direct: direct, pieces: conversion != null && plan['file'] == true);
     body
       ..onListen = () {
         if (conversion != null) {
@@ -377,7 +389,7 @@ class SimServer {
 
   /// The conversions that run end as if the film were over.
   bool endConversionsEarly() {
-    final running = _live.where((live) => live.conversion != null).toList();
+    final running = _live.where((live) => live.conversion != null && !live.pieces).toList();
     for (final live in running) {
       _live.remove(live);
       _send(live, () => live.body.close());
@@ -441,7 +453,40 @@ class TvEngine {
   TvFetch? _download;
 
   /// Whether what it plays comes from the server itself.
-  bool get direct => uri?.host == 'server';
+  bool get direct => (_pieces ?? uri)?.host == 'server';
+
+  /// Where the pieces are that the playlist it was handed names.
+  Uri? _pieces;
+
+  /// It gives up on every playlist, as over a picture it only plays in a file.
+  bool refusesPlaylists = false;
+
+  /// How many it was handed and gave up on.
+  int playlistsLeft = 0;
+
+  void _fetchPlaylist(Uri address, double from) {
+    final text = <int>[];
+    final fetch = ++_fetches;
+    _clean = null;
+    _download = proxy().fetch(
+      address,
+      onStatus: (_) {},
+      onData: text.addAll,
+      onEnd: ({required clean}) {
+        if (fetch != _fetches) return;
+        final named = LineSplitter.split(utf8.decode(text)).where((line) => line.isNotEmpty && line[0] != '#').firstOrNull;
+        if (refusesPlaylists && clean) playlistsLeft++;
+        if (!clean || named == null || refusesPlaylists) {
+          _clean = false;
+          return;
+        }
+        final next = address.resolve(named);
+        if (next.path.endsWith('.m3u8')) return _fetchPlaylist(next, from);
+        _pieces = next;
+        _fetch(from);
+      },
+    );
+  }
   Timer? _tick;
 
   /// The subtitle beside the stream: its number, and how far its lines are
@@ -479,12 +524,13 @@ class TvEngine {
     state = TvState.loading;
     _startClock = start;
     plan = null;
+    _pieces = null;
     _retries = 0;
     _searches = 0;
     sidecar = -1;
     sidecarEmpty = false;
     sidecarOn = subtitle != null;
-    _fetch(start);
+    address.path.endsWith('.m3u8') ? _fetchPlaylist(address, start) : _fetch(start);
     if (subtitle != null) _fetchSubtitle(subtitle);
     _tick = Timer.periodic(const Duration(seconds: 1), (_) => _second());
   }
@@ -530,7 +576,7 @@ class TvEngine {
     final fetch = ++_fetches;
     final get = direct ? server.fetchDirect : proxy().fetch;
     _download = get(
-      uri!,
+      _pieces ?? uri!,
       range: 'bytes=${from.floor()}-',
       onStatus: (status) {
         if (status >= 400 && fetch == _fetches) _clean = false;

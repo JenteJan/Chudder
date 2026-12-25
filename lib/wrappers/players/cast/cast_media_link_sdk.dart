@@ -149,6 +149,7 @@ class SdkCastMediaLink implements CastMediaLink {
         contentUrl: Uri.parse(media.url),
         contentType: media.contentType,
         streamType: CastMediaStreamType.buffered,
+        hlsVideoSegmentFormat: media.contentType == playlistContentType ? HlsVideoSegmentFormat.fmp4 : null,
         duration: media.duration,
         metadata: GoogleCastGenericMediaMetadata(
           title: media.title,

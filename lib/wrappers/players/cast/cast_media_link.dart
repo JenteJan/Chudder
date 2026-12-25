@@ -45,6 +45,9 @@ class CastMediaStatus {
   final int? error;
 }
 
+/// What a playlist (HLS) is announced as.
+const playlistContentType = 'application/x-mpegURL';
+
 /// What is handed to the receiver.
 @immutable
 class CastMediaLoad {
@@ -193,6 +196,7 @@ class MessageCastMediaLink implements CastMediaLink {
         'contentId': media.url,
         'contentType': media.contentType,
         'streamType': 'BUFFERED',
+        if (media.contentType == playlistContentType) ...{'hlsSegmentFormat': 'fmp4', 'hlsVideoSegmentFormat': 'fmp4'},
         if (media.duration case final duration?) 'duration': duration.inMilliseconds / 1000,
         'metadata': {
           'metadataType': media.audio ? 3 : 0,

@@ -397,7 +397,7 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPlayer,
 
     // Ignore the app's local URL; resolve the renderer's URL lazily for the
     // current item with the active track/quality overrides applied.
-    final resolved = await _ladder.open((step) => _streamBuilder(
+    final found = await _ladder.open((step) => _streamBuilder(
           audioStreamIndex: _audioStreamIndex,
           subtitleStreamIndex: _subtitleStreamIndex,
           maxBitrate: _maxBitrate,
@@ -406,7 +406,7 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPlayer,
           subtitlePicked: _subtitlePicked,
         ));
     if (overtaken()) return;
-    if (resolved == null) {
+    if (found == null) {
       final away = _retries.anyBegan && !_ladder.exhausted;
       if (away && _tryAgain(startPosition, 'the server gave no stream', away: true)) return;
       _handingOver = false;
@@ -418,6 +418,8 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPlayer,
       _stateController.add(lastState);
       return;
     }
+    final resolved = await found.ready();
+    if (overtaken()) return;
     _subtitleStreamIndex = resolved.subtitleStreamIndex ?? _subtitleStreamIndex;
     _log.info('loadVideo on "${renderer.name}" (start ${startPosition.inSeconds}s, play=$_wantsPlay, '
         '${resolved.transcoding ? 'transcode from ${resolved.startOffset.inSeconds}s' : 'original file'})');

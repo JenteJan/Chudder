@@ -27,6 +27,7 @@ void main() {
   late int ended;
   int? cap;
   var away = false;
+  var moved = 0;
   final built = <(CastStreamStep, Duration)>[];
 
   Future<void> cast(
@@ -37,9 +38,12 @@ void main() {
     int? subtitle,
     bool play = true,
     DirectRoute? route,
+    bool playlist = false,
+    Set<String?>? refusedPlaylists,
   }) async {
     built.clear();
     away = false;
+    moved = 0;
     ended = 0;
     receiver = FakeCastReceiver(judge: judge);
     server = FakeMediaServer();
@@ -50,6 +54,7 @@ void main() {
       deviceHost: '127.0.0.1',
       initialSubtitleStreamIndex: subtitle,
       route: route,
+      refusedPlaylists: refusedPlaylists,
       subtitleBuilder: (index) async {
         return const RemoteSubtitle('', text: '1\n00:00:01,000 --> 00:00:02,500\nHello, you\n\n2\n00:06:35,000 --> 00:06:37,000\nLater\n');
       },
@@ -65,6 +70,17 @@ void main() {
               startOffset: original ? Duration.zero : begins ?? startPosition ?? Duration.zero,
               step: original ? step : (step == CastStreamStep.original ? CastStreamStep.keepVideo : step),
               format: 'mkv/hevc',
+              playlist: original || !playlist ? null : server.url('film/master.m3u8'),
+              onItsPicture: original || !playlist ? null : () async {
+                moved++;
+                return RemoteStream(
+                  server.url('converted.mkv'),
+                  transcoding: true,
+                  startOffset: (startPosition ?? Duration.zero) - const Duration(seconds: 4),
+                  format: 'mkv/hevc',
+                  step: CastStreamStep.keepVideo,
+                );
+              },
             );
           },
       onSessionEnded: () => ended++,
@@ -260,6 +276,70 @@ void main() {
       expect((stopped, receiver.commands.contains('STOP')), (true, true));
       unawaited(link.close(stopReceiver: false));
       async.flushMicrotasks();
+    });
+  });
+
+  group('a conversion as a playlist of the whole film', () {
+    late DirectRoute route;
+    setUp(() => route = DirectRoute(resolve: (url) async => '$url?direct'));
+    const start = Duration(minutes: 20);
+    bool listed(int load) => (media(load)['contentId'] as String).contains('master.m3u8');
+
+    test('has the film\'s own clock and length, and a seek in it is a seek', () async {
+      await cast(null, start: start, converted: true, playlist: true, route: route, subtitle: 3);
+      expect(await until(() => player.lastState.position > start), isTrue);
+      expect(listed(0), isTrue);
+      expect(media(0)['contentType'], 'application/x-mpegURL');
+      expect(media(0)['hlsVideoSegmentFormat'], 'fmp4');
+      expect(receiver.loads.single['currentTime'], 1200);
+      expect(media(0)['duration'], 3600);
+      expect(await sidecar(0), contains('Hello'), reason: 'from the start of the film');
+      expect(player.transcoding, isTrue);
+      await player.seek(const Duration(minutes: 5));
+      expect(await until(() => receiver.position >= const Duration(minutes: 5)), isTrue);
+      expect(await until(() => player.lastState.position < const Duration(minutes: 6)), isTrue);
+      expect(receiver.loads, hasLength(1));
+      expect(moved, 0, reason: 'nobody waits for a keyframe that is not needed');
+    });
+
+    test('comes from this app, which tells no one else what is in it', () async {
+      await cast(null, start: start, converted: true, playlist: true, route: route);
+      expect(media(0)['contentId'], isNot(contains(server.url(''))));
+    });
+
+    test('that the television does not play is one stream from then on', () async {
+      final refused = <String?>{};
+      await cast((load) => load == 1 ? CastVerdict.refuses : CastVerdict.plays,
+          start: start, converted: true, playlist: true, route: route, refusedPlaylists: refused);
+      expect(await until(() => receiver.loads.length == 2 && player.lastState.playing), isTrue);
+      expect([listed(0), listed(1)], [true, false]);
+      expect(moved, 1);
+      expect(await until(() => !player.lastState.buffering), isTrue);
+      expect(player.lastState.position.inSeconds, inInclusiveRange(1196, 1199), reason: 'on the keyframe');
+      expect(built.map((b) => b.$1).toSet(), {CastStreamStep.original}, reason: 'nothing held against the film');
+      expect(player.feed.value, RemoteFeed.direct);
+      expect(refused, {'mkv/hevc'});
+      player.updateTrackSelection();
+      await player.loadVideo('', true);
+      expect(listed(2), isFalse);
+    });
+
+    test('that broke before the television had read it is tried again another time, not at once', () async {
+      final refused = <String?>{};
+      await cast((load) => load.isOdd ? CastVerdict.hangs : CastVerdict.plays,
+          play: false, converted: true, playlist: true, route: route, refusedPlaylists: refused);
+      player.playlistLimit = const Duration(milliseconds: 400);
+      receiver.loads.clear();
+      await player.loadVideo('', true);
+      expect(await until(() => receiver.loads.length == 2), isTrue);
+      expect([listed(0), listed(1)], [true, false]);
+      expect(refused, isEmpty);
+    });
+
+    test('is not for a television without a way to the server', () async {
+      await cast(null, start: start, converted: true, playlist: true, route: DirectRoute(resolve: (url) async => null));
+      expect(listed(0), isFalse);
+      expect(moved, 1);
     });
   });
 
