@@ -4,6 +4,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:chudder/models/item_base_model.dart';
 import 'package:chudder/models/items/movie_model.dart';
 import 'package:chudder/providers/api_provider.dart';
+import 'package:chudder/providers/home_snapshot_provider.dart';
+import 'package:chudder/providers/user_provider.dart';
 import 'package:chudder/util/recent_cache.dart';
 
 /// A film's full details, fetched while the pointer is still on its poster.
@@ -16,7 +18,12 @@ import 'package:chudder/util/recent_cache.dart';
 /// the page opens complete. Kept afterwards, so opening the same film again
 /// asks nothing at all - the last [MovieDetailsPrefetchCache.capacity] films
 /// used, so a session that opens thousands does not keep them all.
-final movieDetailsPrefetchProvider = Provider<MovieDetailsPrefetchCache>(MovieDetailsPrefetchCache.new);
+/// One account's only, as the film's progress is: another signing in starts
+/// empty, and what is still on its way ends up in the cache that is gone.
+final movieDetailsPrefetchProvider = Provider<MovieDetailsPrefetchCache>((ref) {
+  ref.watch(userProvider.select(homeSnapshotOwner));
+  return MovieDetailsPrefetchCache(ref);
+});
 
 class MovieDetailsPrefetchCache {
   MovieDetailsPrefetchCache(this.ref);
