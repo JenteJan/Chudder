@@ -142,6 +142,7 @@ class _CategoryPanelState<T> extends State<_CategoryPanel<T>> {
   void didUpdateWidget(covariant _CategoryPanel<T> oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (identical(oldWidget.items, widget.items)) return;
+    _lowered.clear();
     // The applied map coming back, or the list itself changing under the
     // panel. Ticks not yet handed on win over what comes back.
     _current = {
@@ -177,6 +178,12 @@ class _CategoryPanelState<T> extends State<_CategoryPanel<T>> {
 
   String _textOf(T item) => (widget.searchLabel ?? (e) => e.toString())(item);
 
+  /// What the search box compares with, worked out at its first letter: a
+  /// film library has thousands of studios.
+  final Map<T, String> _lowered = {};
+
+  bool _matches(T key, String query) => (_lowered[key] ??= _textOf(key).toLowerCase()).contains(query);
+
   @override
   Widget build(BuildContext context) {
     // Genre/studio/tag lists routinely run past a hundred entries; scrolling
@@ -186,7 +193,7 @@ class _CategoryPanelState<T> extends State<_CategoryPanel<T>> {
     final long = widget.items.length > 10;
     final searchable = widget.searchable && long;
     final query = _query.trim().toLowerCase();
-    final keys = widget.items.keys.where((key) => query.isEmpty || _textOf(key).toLowerCase().contains(query));
+    final keys = widget.items.keys.where((key) => query.isEmpty || _matches(key, query)).toList(growable: false);
     final pinned = long && query.isEmpty ? _tickedWhenOpened.where(_current.containsKey).toList() : <T>[];
 
     Widget option(T key, {bool initial = false}) {
@@ -197,6 +204,20 @@ class _CategoryPanelState<T> extends State<_CategoryPanel<T>> {
         onTap: () => _toggle(key),
       );
       return initial ? PopoverInitialFocus(child: row) : row;
+    }
+
+    // The ticks repeated at the top, between their heading and a line.
+    final above = pinned.isEmpty ? 0 : pinned.length + 2;
+    Widget row(BuildContext context, int index) {
+      if (index >= above) return option(keys[index - above], initial: index == 0);
+      if (index == 0) {
+        return Padding(
+          padding: const EdgeInsets.fromLTRB(18, 2, 18, 4),
+          child: Text(context.localized.active, style: Theme.of(context).textTheme.labelLarge),
+        );
+      }
+      if (index == above - 1) return const Divider();
+      return option(pinned[index - 1], initial: index == 1);
     }
 
     return Column(
@@ -219,20 +240,11 @@ class _CategoryPanelState<T> extends State<_CategoryPanel<T>> {
             ),
           ),
         Flexible(
-          child: ListView(
+          child: ListView.builder(
             shrinkWrap: true,
             padding: const EdgeInsets.only(bottom: 8),
-            children: [
-              if (pinned.isNotEmpty) ...[
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(18, 2, 18, 4),
-                  child: Text(context.localized.active, style: Theme.of(context).textTheme.labelLarge),
-                ),
-                for (final (index, key) in pinned.indexed) option(key, initial: index == 0),
-                const Divider(),
-              ],
-              for (final (index, key) in keys.indexed) option(key, initial: pinned.isEmpty && index == 0),
-            ],
+            itemCount: above + keys.length,
+            itemBuilder: row,
           ),
         ),
       ],

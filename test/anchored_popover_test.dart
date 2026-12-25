@@ -235,6 +235,39 @@ void main() {
       await openChip(tester, searchable: true);
       expect(find.byType(TextField), findsOneWidget);
     });
+
+    testWidgets('thousands of choices: only the rows in view are made, and the search finds the rest', (tester) async {
+      var made = 0;
+      await _pump(
+        tester,
+        input: InputDevice.touch,
+        page: (_) => Scaffold(
+          body: Align(
+            alignment: Alignment.topLeft,
+            child: CategoryChip<String>(
+              label: const Text('Chip'),
+              items: {for (var i = 0; i < 3000; i++) 'Studio $i': i == 2000},
+              labelBuilder: (item) {
+                made++;
+                return Text(item);
+              },
+              searchable: true,
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Chip'));
+      await tester.pumpAndSettle();
+      expect(find.text('Studio 2000'), findsOneWidget, reason: 'what is ticked, at the top');
+      expect(find.text('Studio 0'), findsOneWidget);
+      expect(made, lessThan(300));
+
+      await tester.enterText(find.byType(TextField), 'studio 299');
+      await tester.pumpAndSettle();
+      expect(find.text('Studio 299'), findsOneWidget);
+      expect(find.text('Studio 2990'), findsOneWidget);
+      expect(find.text('Studio 0'), findsNothing);
+    });
   });
 
   group('CategoryChip ticks', () {
