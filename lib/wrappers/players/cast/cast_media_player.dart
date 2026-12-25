@@ -184,6 +184,9 @@ class CastMediaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPl
   /// neither.
   bool _askedWhileLoading = false;
 
+  /// Where it was sent while it loaded, which it may not have heard.
+  Duration? _seekOwed;
+
   /// The device has said that what was loaded plays or stands still.
   bool _settled = false;
   bool _ended = false;
@@ -314,7 +317,7 @@ class CastMediaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPl
     _began = false;
     _settled = false;
     _hideOnceSettled = false;
-    _seekedTo = null;
+    _seekedTo = _seekOwed = null;
     _askedWhileLoading = false;
     _wantsPlay = play;
     _startedAt = startPosition;
@@ -454,13 +457,13 @@ class CastMediaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPl
       _still.placed(position, playing: status.state != CastMediaState.paused);
     }
     final state = _takePlace(status.state, position, length);
-    if (_catchesUp(state)) return;
+    if (_catchesUp(state, position)) return;
     _noteTheirs(state);
     final broke =
         state == CastMediaState.failed ||
         state == CastMediaState.gone ||
         state == CastMediaState.finished && length != null && length - lastState.position > endedEarly;
-    if (broke && _began && _still.silentForLong) return _signalEnded('it broke off long before this phone woke');
+    if (broke && _still.silentForLong) return _signalEnded('it broke off long before this phone woke');
     switch (state) {
       case CastMediaState.failed:
         _failed('error ${status.error ?? 'unknown'}', StreamFailure.refused);
@@ -647,10 +650,16 @@ class CastMediaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPl
   }
 
   /// Has the device do what was asked for while it loaded, once it can.
-  bool _catchesUp(CastMediaState state) {
+  bool _catchesUp(CastMediaState state, Duration? position) {
     if (_settled || (state != CastMediaState.playing && state != CastMediaState.paused)) return false;
     _settled = true;
     if (_hideOnceSettled) unawaited(_link.showSubtitles(false));
+    final owed = _seekOwed;
+    _seekOwed = null;
+    if (owed != null && position != null && (position - owed).abs() > const Duration(seconds: 10)) {
+      _seekedAt = time.clock.now();
+      unawaited(_link.seek(owed));
+    }
     if (!_askedWhileLoading || (state == CastMediaState.playing) == _wantsPlay) return false;
     unawaited(_wantsPlay ? _link.play() : _link.pause());
     return true;
@@ -669,6 +678,7 @@ class CastMediaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPl
     // Put on without playing, it says it is at the start until it has the place.
     final starting = !_began && (_handed?.canSeek ?? false) && _startedAt > const Duration(seconds: 10);
     if (starting && position != null && position < const Duration(seconds: 1)) return true;
+    if (_seekOwed != null) return true;
     final to = _seekedTo;
     if (to == null || position == null) return false;
     return (position - to).abs() > const Duration(seconds: 10) &&
@@ -912,6 +922,7 @@ class CastMediaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPl
         _seekedTo = target;
         _seekedAt = time.clock.now();
         _standstill.reset();
+        if (!_settled) _seekOwed = target;
         await _link.seek(target);
       }
     });

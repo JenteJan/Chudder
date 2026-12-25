@@ -560,6 +560,8 @@ class CastEvening {
   void _settled() {
     // Just over: the next film is on its way.
     if (state.completed) return;
+    // A film that came on this very moment, and its tracks after it.
+    if (tv.filmAt == null && tv.state == TvState.loading) pass(const Duration(seconds: 20));
     final truth = tv.filmAt;
     // Changed while paused, a television is handed the stream but only starts
     // it on resume.
@@ -741,7 +743,7 @@ class CastEvening {
     pass(const Duration(minutes: 2));
     // Awake again soon it tries once what may have been the network.
     // A cast that was paused is kept, and comes back paused.
-    if (wasPlaying && loads > before && length > const Duration(minutes: 31)) {
+    if (loads > before && length > (wasPlaying ? const Duration(minutes: 31) : const Duration(minutes: 121))) {
       fail('put on again at a television that was stopped');
     }
   }

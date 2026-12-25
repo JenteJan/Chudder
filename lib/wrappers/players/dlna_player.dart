@@ -105,6 +105,9 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPlayer,
   /// A resume position to apply once the renderer reports it's actually playing.
   Duration? _pendingSeek;
 
+  /// From where on a film that is gone on with is worth a seek at its start.
+  static const worthSeeking = Duration(seconds: 5);
+
   /// Another place was picked between Play and the first picture; it may have
   /// been gone to by the time the load is done.
   bool _soughtOnStart = false;
@@ -577,7 +580,9 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPlayer,
       // Direct stream is the whole file: seek to the resume point once the
       // renderer reports PLAYING (seeking before it's prepared is rejected).
       _streamStartOffset = Duration.zero;
-      if (!_soughtOnStart) _pendingSeek ??= _restartTarget ?? (startPosition > Duration.zero ? startPosition : null);
+      // Nor for the first few seconds of it: a seek makes some televisions
+      // load all over again, for less than anyone would miss.
+      if (!_soughtOnStart) _pendingSeek ??= _restartTarget ?? (startPosition >= worthSeeking ? startPosition : null);
       _restartTarget = null;
     }
 

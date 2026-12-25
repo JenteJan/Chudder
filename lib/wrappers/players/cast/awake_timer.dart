@@ -156,9 +156,11 @@ class LongStill {
   }
 
   /// What broke off meanwhile is not started again: it would come on at a
-  /// television nobody watches any more.
-  bool get silentForLong => unheard >= tooLong && (_beforeSilence?.playing ?? false);
+  /// television nobody watches any more. A film that was paused may still be
+  /// waited for a good while longer.
+  bool get silentForLong => unheard >= ((_beforeSilence?.playing ?? false) ? tooLong : tooLongPaused);
   static const tooLong = Duration(minutes: 30);
+  static const tooLongPaused = Duration(hours: 2);
 
   /// The same for a film that was at [place], [since] ago.
   static bool endedLongAgo(Duration place, Duration total, Duration since) =>
