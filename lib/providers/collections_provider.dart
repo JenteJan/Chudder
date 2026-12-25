@@ -57,17 +57,19 @@ class BoxSetNotifier extends StateNotifier<_CollectionSetModel> {
 
   late final JellyService api = ref.read(jellyApiProvider);
 
-  Future<void> setItems(List<ItemBaseModel> items) async {
+  /// Shows the collections, with whether the first of [items] is in each.
+  /// [refresh] asks the server for all of it rather than taking what is known.
+  Future<void> setItems(List<ItemBaseModel> items, {bool refresh = false}) async {
     final collections = ref.read(collectionStateProvider);
     state = state.copyWith(
       collections: Map.fromIterables(collections, List.generate(collections.length, (index) => null)),
       items: items,
       isLoading: true,
     );
-    return _init();
+    return _init(refresh: refresh);
   }
 
-  Future<void> _init() async {
+  Future<void> _init({bool refresh = false}) async {
     final collections = await api.usersUserIdItemsGet(
       recursive: true,
       includeItemTypes: [
@@ -75,19 +77,25 @@ class BoxSetNotifier extends StateNotifier<_CollectionSetModel> {
       ],
     );
 
-    final boxSets = collections.body?.items?.map((e) => BoxSetModel.fromBaseDto(e, ref)).toList();
+    if (!mounted) return;
+    final boxSets = collections.body?.items?.map((e) => BoxSetModel.fromBaseDto(e, ref)).toList() ?? <BoxSetModel>[];
 
-    ref.read(collectionStateProvider.notifier).state = boxSets ?? [];
+    ref.read(collectionStateProvider.notifier).state = boxSets;
 
-    state = state.copyWith(
-      collections: Map.fromIterables(boxSets ?? [], List.generate(boxSets?.length ?? 0, (index) => null)),
-    );
+    // The page this was opened from has usually looked them all up already.
+    final itemId = state.items.firstOrNull?.id;
+    final known = refresh || itemId == null
+        ? const <String, bool>{}
+        : await ref.read(membershipCacheProvider).collectionsKnownHolding(itemId);
+    if (!mounted) return;
+    state = state.copyWith(collections: {for (final boxSet in boxSets) boxSet: known[boxSet.id]});
 
-    // A few collections at a time rather than one after the other; each
-    // tick fills in as its answer arrives. Only the ids are read, so the
+    // The others a few rather than one after the other; each
+    // tick fills in as its answer arrives, until the dialog is closed. Only the ids are read, so the
     // server is told to leave out the watched state, the pictures and the
     // count: it used to send every film of every collection in full.
-    await (boxSets ?? <BoxSetModel>[]).mapConcurrent(6, (boxSet) async {
+    await boxSets.where((boxSet) => !known.containsKey(boxSet.id)).mapConcurrent(6, (boxSet) async {
+      if (!mounted) return;
       final itemList = await api.usersUserIdItemsGet(
         parentId: boxSet.id,
         enableUserData: false,

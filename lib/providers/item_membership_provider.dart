@@ -173,6 +173,18 @@ class MembershipCache {
     ];
   }
 
+  /// For each collection by id, whether it holds [itemId], as far as that is
+  /// known and still recent: nothing is looked up for it.
+  Future<Map<String, bool>> collectionsKnownHolding(String itemId) async {
+    if (_changing.isNotEmpty) await Future.wait(_changing.toList());
+    final collections = _collections;
+    if (collections == null || _stale) return const {};
+    return {
+      for (final entry in collections.entries)
+        if (entry.value case final items?) entry.key: items.contains(itemId),
+    };
+  }
+
   /// For each playlist by id, whether it holds [itemId]: null for one that
   /// could not be read, and null as a whole when the playlists are unknown.
   Future<Map<String, bool?>?> playlistsHolding(String itemId) async {
