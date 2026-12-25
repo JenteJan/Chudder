@@ -547,21 +547,24 @@ class _PhotoViewerScreenState extends ConsumerState<PhotoViewerScreen> with Widg
     if (_isFetchingMore || _isFetchDepleted || widget.photoQueueSource == null) return;
     setState(() => _isFetchingMore = true);
     try {
-      final result = await widget.photoQueueSource!.fetchPhotos(
-        ref.read,
-        startIndex: _nextFetchStartIndex,
-      );
-      if (!mounted) return;
-      final newPhotos = result.items.where((p) => !_loadedPhotoIds.contains(p.id)).toList();
-      _loadedPhotoIds.addAll(result.items.map((p) => p.id));
-      _nextFetchStartIndex += result.items.length;
-      setState(() {
-        _totalPhotoCount = result.totalCount;
-        photos.addAll(newPhotos);
-        if (result.items.isEmpty || _nextFetchStartIndex >= result.totalCount) {
-          _isFetchDepleted = true;
-        }
-      });
+      // Until there is something new: a page of photos all seen before would
+      // leave the last one with nothing to swipe to, and no swipe to ask.
+      for (var added = false; !added && !_isFetchDepleted;) {
+        final result = await widget.photoQueueSource!.fetchPhotos(
+          ref.read,
+          startIndex: _nextFetchStartIndex,
+        );
+        if (!mounted) return;
+        final newPhotos = result.items.where((p) => !_loadedPhotoIds.contains(p.id)).toList();
+        _loadedPhotoIds.addAll(result.items.map((p) => p.id));
+        _nextFetchStartIndex += result.items.length;
+        added = newPhotos.isNotEmpty;
+        setState(() {
+          _totalPhotoCount = result.totalCount;
+          photos.addAll(newPhotos);
+          _isFetchDepleted = result.last;
+        });
+      }
     } catch (e, stackTrace) {
       log('Photo queue fetch error: $e\n$stackTrace');
     } finally {
