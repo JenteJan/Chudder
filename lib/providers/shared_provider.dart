@@ -94,6 +94,7 @@ class SharedKeys {
   static const String _syncPlaySettingsKey = 'syncPlaySettings';
   static const String _bookViewSettingsKey = 'bookViewSettings';
   static const String _photoViewSettingsKey = 'photoViewSettings';
+  static const String _systemPaletteKey = 'systemPalette';
   static const String lastSeenNotificationsKey = 'lastSeenNotifications';
 
   final _keyChanged = StreamController<String>.broadcast();
@@ -289,6 +290,23 @@ class SharedHelper {
   set bookViewSettings(BookViewerSettingsModel settings) {
     sharedPreferences.setString(SharedKeys._bookViewSettingsKey, settings.toJson());
   }
+
+  /// The colours the system gave last time, as the palette lists them, for
+  /// the first frame of a start: it only hands them over a moment later.
+  /// This device's own, so no setting.
+  List<int>? get systemPalette {
+    try {
+      final saved = sharedPreferences.getString(SharedKeys._systemPaletteKey);
+      return saved == null ? null : (jsonDecode(saved) as List).cast<int>().toList();
+    } catch (e) {
+      log(e.toString());
+      return null;
+    }
+  }
+
+  set systemPalette(List<int>? colors) => colors == null
+      ? sharedPreferences.remove(SharedKeys._systemPaletteKey)
+      : sharedPreferences.setString(SharedKeys._systemPaletteKey, jsonEncode(colors));
 
   Future<void> updateAccountInfo(AccountModel account) async {
     final accounts = getAccounts();

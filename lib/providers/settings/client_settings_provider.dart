@@ -25,11 +25,22 @@ final clientSettingsProvider = StateNotifierProvider<ClientSettingsNotifier, Cli
 });
 
 class ClientSettingsNotifier extends StateNotifier<ClientSettingsModel> {
-  ClientSettingsNotifier(this.ref) : super(ClientSettingsModel.defaultModel());
+  ClientSettingsNotifier(this.ref) : super(_saved(ref));
 
   final Ref ref;
 
   final Debouncer _debouncer = Debouncer(const Duration(seconds: 1));
+
+  /// What was saved, from the first frame on: [initialize] only comes after
+  /// it, and that frame was drawn in the default theme and language, which
+  /// then faded into the chosen ones.
+  static ClientSettingsModel _saved(Ref ref) {
+    try {
+      return SharedHelper(sharedPreferences: ref.read(sharedPreferencesProvider)).clientSettings;
+    } catch (_) {
+      return ClientSettingsModel.defaultModel();
+    }
+  }
 
   @override
   set state(ClientSettingsModel value) {

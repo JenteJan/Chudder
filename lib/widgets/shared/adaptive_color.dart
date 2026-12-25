@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_color_utilities/material_color_utilities.dart';
 
 import 'package:chudder/providers/settings/client_settings_provider.dart';
+import 'package:chudder/providers/shared_provider.dart';
 import 'package:chudder/theme.dart';
 import 'package:chudder/util/themes_data.dart';
 
@@ -44,7 +45,31 @@ class AdaptiveColorState extends ConsumerState<AdaptiveColor> with WidgetsBindin
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _startFromLastTime();
     _fetchColors();
+  }
+
+  SharedHelper get _kept => SharedHelper(sharedPreferences: ref.read(sharedPreferencesProvider));
+
+  /// The system answers after the first frame, which was drawn in the default
+  /// colours and then faded into its own at every start. It starts in the ones
+  /// of last time; [_fetchColors] sees to a wallpaper changed since.
+  void _startFromLastTime() {
+    try {
+      final colors = _kept.systemPalette;
+      // ignore: deprecated_member_use
+      if (colors != null) _useSystemPalette(CorePalette.fromList(colors));
+    } catch (error) {
+      if (kDebugMode) debugPrint('dynamic_color: No colours from last time: $error');
+    }
+  }
+
+  // ignore: deprecated_member_use
+  void _useSystemPalette(CorePalette palette) {
+    _light = palette.toColorScheme(brightness: Brightness.light);
+    _dark = palette.toColorScheme(brightness: Brightness.dark);
+    _corePalette = palette;
+    systemColors.value = true;
   }
 
   @override
@@ -66,15 +91,17 @@ class AdaptiveColorState extends ConsumerState<AdaptiveColor> with WidgetsBindin
       if (corePalette == _corePalette) {
         return;
       }
-      _corePalette = corePalette;
-      if (corePalette != null && mounted) {
-        systemColors.value = true;
-        setState(() {
-          _light = corePalette.toColorScheme(brightness: Brightness.light);
-          _dark = corePalette.toColorScheme(brightness: Brightness.dark);
-        });
+      if (!mounted) return;
+      if (corePalette != null) {
+        setState(() => _useSystemPalette(corePalette));
+        // ignore: deprecated_member_use
+        _kept.systemPalette = corePalette.asList();
         return;
       }
+      // Colours from last time, and a system that has none any more.
+      _kept.systemPalette = null;
+      systemColors.value = false;
+      setState(() => _corePalette = _light = _dark = null);
     } on PlatformException {
       if (kDebugMode) debugPrint('dynamic_color: Failed to obtain core palette.');
     }
@@ -106,7 +133,10 @@ class AdaptiveColorState extends ConsumerState<AdaptiveColor> with WidgetsBindin
     final accent = themeColor?.accentFor(singleColor: singleColor);
     final look = ref.watch(clientSettingsProvider.select((value) => value.buttonLook));
 
-    final key = (themeColor, schemeVariant, singleColor, _light, _dark, look);
+    // The system's colours only where they are used: with a preset chosen,
+    // their arrival made the same two themes again.
+    final system = themeColor == null ? (_light, _dark) : null;
+    final key = (themeColor, schemeVariant, singleColor, system, look);
     final built = _built;
     final ThemeData lightTheme;
     final ThemeData darkTheme;
