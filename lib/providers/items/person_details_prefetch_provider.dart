@@ -3,10 +3,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:chudder/jellyfin/jellyfin_open_api.swagger.dart';
 import 'package:chudder/models/item_base_model.dart';
+import 'package:chudder/models/items/movie_model.dart';
 import 'package:chudder/models/items/person_model.dart';
+import 'package:chudder/models/items/series_model.dart';
 import 'package:chudder/providers/api_provider.dart';
 import 'package:chudder/providers/home_snapshot_provider.dart';
 import 'package:chudder/providers/user_provider.dart';
+import 'package:chudder/util/recent_cache.dart';
 
 /// A person's page, asked for while the pointer is still on their face.
 ///
@@ -16,9 +19,10 @@ import 'package:chudder/providers/user_provider.dart';
 /// slow part on a big library. Asked for on hover or focus, they are usually
 /// back by the time the page is pushed.
 ///
-/// A page that was open before is kept too, so going back to someone shows
-/// them straight away while the page asks again underneath. One account's
-/// only, as what it has watched of them is.
+/// What came back is kept, as is a page that was open before, so either shows
+/// straight away while the page asks again underneath, and passing the same
+/// faces again asks nothing. One account's only, as what it has watched of
+/// them is.
 final personDetailsPrefetchProvider = Provider<PersonDetailsPrefetch>((ref) {
   ref.watch(userProvider.select(homeSnapshotOwner));
   return PersonDetailsPrefetch(ref);
@@ -39,10 +43,13 @@ class PersonDetailsPrefetch {
   final Ref ref;
 
   final Map<String, PersonRequests> _inFlight = {};
-  final Map<String, PersonModel> _byId = {};
+  /// How many people are kept, the least recently opened going first.
+  static const capacity = 100;
 
-  /// The last page shown for this person, or null. Never waits.
-  PersonModel? of(String? id) => id == null ? null : _byId[id];
+  final RecentCache<String, PersonModel> _byId = RecentCache(capacity);
+
+  /// What is known of this person, or null. Never waits.
+  PersonModel? of(String? id) => id == null ? null : _byId.get(id);
 
   /// Remembers what a page ended up showing, for the next time it opens.
   void remember(PersonModel person) => _byId[person.id] = person;
@@ -85,11 +92,24 @@ class PersonDetailsPrefetch {
     return requests;
   }
 
-  /// Starts the requests ahead of being asked. Does nothing if they are
-  /// already on their way, or if the page has someone to show already - it
-  /// asks again itself once it is open.
+  /// Starts the requests ahead of being asked, and keeps what they bring.
+  /// Does nothing if they are already on their way, or if the page has someone
+  /// to show already - it asks again itself once it is open.
   void prefetch(String? id) {
-    if (id == null || id.isEmpty || _byId.containsKey(id)) return;
-    request(id);
+    if (id == null || id.isEmpty || _byId.containsKey(id) || _inFlight.containsKey(id)) return;
+    _keep(id, request(id)).ignore();
+  }
+
+  Future<void> _keep(String id, PersonRequests requests) async {
+    final response = await requests.person;
+    final (movies, series) = await (requests.movies, requests.series).wait;
+    final person = response.body;
+    // One that came back incomplete is asked for again, and a page opened
+    // meanwhile has kept more than this.
+    if (person is! PersonModel || movies == null || series == null || _byId.containsKey(id)) return;
+    _byId[id] = person.copyWith(
+      movies: movies.whereType<MovieModel>().toList(),
+      series: series.whereType<SeriesModel>().toList(),
+    );
   }
 }

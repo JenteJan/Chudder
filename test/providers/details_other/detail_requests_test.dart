@@ -122,6 +122,41 @@ void main() {
     expect(container.read(provider)!.movies.map((e) => e.id), ['m1']);
   });
 
+  test('a person whose answers are back before the page opens shows at once, and is not asked for twice', () async {
+    final prefetch = container.read(personDetailsPrefetchProvider)..prefetch('person');
+    await settle();
+    service.itemGet().completer.complete(okResponse(fakeItem('person', BaseItemKind.person)));
+    service.query(kind: BaseItemKind.movie).completer.complete(queryResult([fakeItem('m1', BaseItemKind.movie)]));
+    service.query(kind: BaseItemKind.series).completer.complete(queryResult([fakeItem('s1', BaseItemKind.series)]));
+    await settle();
+
+    // Over the same face again.
+    service.calls.clear();
+    prefetch.prefetch('person');
+    await settle();
+    expect(service.calls, isEmpty);
+
+    final provider = personDetailsProvider('person');
+    container.listen(provider, (_, _) {});
+    expect(container.read(provider)!.movies.map((e) => e.id), ['m1']);
+    expect(container.read(provider)!.series.map((e) => e.id), ['s1']);
+  });
+
+  test('a person of whom only part came back is asked for again', () async {
+    final prefetch = container.read(personDetailsPrefetchProvider)..prefetch('person');
+    await settle();
+    service.itemGet().completer.complete(okResponse(fakeItem('person', BaseItemKind.person)));
+    service.query(kind: BaseItemKind.movie).completer.completeError(Exception('away'));
+    service.query(kind: BaseItemKind.series).completer.complete(queryResult([]));
+    await settle();
+
+    expect(prefetch.of('person'), isNull);
+    service.calls.clear();
+    prefetch.prefetch('person');
+    await settle();
+    expect(service.calls, hasLength(3));
+  });
+
   test('a person opened again shows at once, and keeps their rows while the page asks again', () async {
     final first = personDetailsProvider('person');
     final sub = container.listen(first, (_, _) {});
