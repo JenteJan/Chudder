@@ -15,6 +15,8 @@ import 'package:chudder/widgets/shared/pull_to_refresh.dart';
 class _Online extends ConnectivityStatus {
   @override
   ConnectionState build() => ConnectionState.wifi;
+
+  void go(ConnectionState to) => state = to;
 }
 
 /// Pumps frame after frame: an animation only counts from its first frame.
@@ -38,7 +40,10 @@ void main() {
   Future<void> pumpPage(WidgetTester tester, {bool refreshOnStart = true, bool loadWhileBuilding = false}) async {
     await tester.pumpWidget(
       ProviderScope(
-        overrides: [connectivityStatusProvider.overrideWith(_Online.new)],
+        overrides: [
+          connectivityStatusProvider.overrideWith(_Online.new),
+          offlineStateProvider.overrideWith((ref) => ref.watch(connectivityStatusProvider) == ConnectionState.offline),
+        ],
         child: MaterialApp(
           home: Scaffold(
             // Stands in for a page pushed over this one, or its tab left.
@@ -195,5 +200,69 @@ void main() {
     await _pumpFor(tester, const Duration(seconds: 1));
     expect(runs, 1);
     expect(_spinner, findsNothing);
+  });
+
+  group('the connection drops', () {
+    void go(WidgetTester tester, ConnectionState to) =>
+        (ProviderScope.containerOf(tester.element(find.byType(PullToRefresh))).read(connectivityStatusProvider.notifier)
+                as _Online)
+            .go(to);
+
+    /// Whether the spinner was seen in the next [total].
+    Future<bool> spins(WidgetTester tester, Duration total) async {
+      var seen = false;
+      for (var elapsed = Duration.zero; elapsed < total; elapsed += const Duration(milliseconds: 10)) {
+        await tester.pump(const Duration(milliseconds: 10));
+        seen |= _spinner.evaluate().isNotEmpty;
+      }
+      return seen;
+    }
+
+    testWidgets('and is back while the page is out of sight: refreshed once, without the spinner', (tester) async {
+      await pumpPage(tester);
+      await _pumpFor(tester, const Duration(milliseconds: 500));
+      visible.value = false;
+      await _pumpFor(tester, const Duration(milliseconds: 100));
+      go(tester, ConnectionState.offline);
+      await _pumpFor(tester, const Duration(seconds: 1));
+      go(tester, ConnectionState.wifi);
+      await _pumpFor(tester, const Duration(seconds: 1));
+      expect(runs, 1);
+
+      visible.value = true;
+      expect(await spins(tester, const Duration(seconds: 2)), isFalse);
+      expect(runs, 2);
+    });
+
+    testWidgets('and is still gone when the page is shown: refreshed then, and again once it is back', (tester) async {
+      await pumpPage(tester);
+      await _pumpFor(tester, const Duration(milliseconds: 500));
+      visible.value = false;
+      await _pumpFor(tester, const Duration(milliseconds: 100));
+      go(tester, ConnectionState.offline);
+      await _pumpFor(tester, const Duration(seconds: 1));
+      visible.value = true;
+      expect(await spins(tester, const Duration(seconds: 4)), isTrue);
+      expect(runs, 2);
+
+      visible.value = false;
+      await _pumpFor(tester, const Duration(milliseconds: 100));
+      go(tester, ConnectionState.wifi);
+      await _pumpFor(tester, const Duration(seconds: 1));
+      visible.value = true;
+      expect(await spins(tester, const Duration(seconds: 2)), isTrue);
+      expect(runs, 3);
+    });
+
+    testWidgets('while the page is looked at: refreshed for either turn, and seen to be', (tester) async {
+      await pumpPage(tester);
+      await _pumpFor(tester, const Duration(milliseconds: 500));
+      go(tester, ConnectionState.offline);
+      expect(await spins(tester, const Duration(seconds: 4)), isTrue);
+      expect(runs, 2);
+      go(tester, ConnectionState.wifi);
+      expect(await spins(tester, const Duration(seconds: 2)), isTrue);
+      expect(runs, 3);
+    });
   });
 }

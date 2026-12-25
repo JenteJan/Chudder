@@ -135,6 +135,16 @@ class _PullToRefreshState extends ConsumerState<PullToRefresh> {
   WhileAway? _away;
   Timer? _backTimer;
 
+  /// Whether that page has covered this one yet.
+  bool _left = false;
+
+  /// Whether what the page holds came from the server, as far as is known:
+  /// not while offline, nor cut short by going offline.
+  late bool _loadedOnline;
+
+  /// Went offline, or came back, while out of sight.
+  bool _turnedUnseen = false;
+
   /// When what the page holds was last asked for.
   DateTime? _askedAt;
 
@@ -149,6 +159,7 @@ class _PullToRefreshState extends ConsumerState<PullToRefresh> {
   @override
   void initState() {
     super.initState();
+    _loadedOnline = !ref.read(offlineStateProvider);
     if (widget.refreshOnStart) {
       // A microtask, so the page this sits in has been built and laid out -
       // and is not being built - when the load writes to its providers.
@@ -172,12 +183,26 @@ class _PullToRefreshState extends ConsumerState<PullToRefresh> {
   /// time to write to providers; a microtask later the frame is done.
   void _onTickerMode() {
     _backTimer?.cancel();
-    if (!_shown) return;
+    if (!_shown) {
+      _left = _away != null;
+      return;
+    }
+    if (_turnedUnseen) Future.microtask(_onTurnSeen);
     if (_away != null) {
       _backTimer = Timer(_kBackAfter, _onBack);
     } else if (_owedChange != null) {
       Future.microtask(_refreshOwedChange);
     }
+  }
+
+  /// Shown again with something else on it than the connection now gives: the
+  /// server's while offline, or the downloads while online.
+  void _onTurnSeen() {
+    if (!mounted || !_shown || !_turnedUnseen) return;
+    _turnedUnseen = false;
+    // [_onBack] sees to it.
+    if (_away != null && _left) return;
+    if (ref.read(offlineStateProvider) == _loadedOnline) refreshKey.currentState?.show();
   }
 
   void _onOpening() {
@@ -191,6 +216,7 @@ class _PullToRefreshState extends ConsumerState<PullToRefresh> {
     final away = _away;
     if (away == null) return;
     _away = null;
+    _left = false;
     final changed = _changedWhile(away);
     away.dispose();
     if (changed) {
@@ -210,7 +236,7 @@ class _PullToRefreshState extends ConsumerState<PullToRefresh> {
 
   bool _changedWhile(WhileAway away) {
     final askedAt = _askedAt;
-    if (askedAt == null || clock.now().difference(askedAt) > kPageKeepsFor) return true;
+    if (!_loadedOnline || askedAt == null || clock.now().difference(askedAt) > kPageKeepsFor) return true;
     if (away.otherwiseChanged || ref.read(offlineStateProvider)) return true;
     final watched = widget.watched;
     if (watched == null) return away.marked.isNotEmpty;
@@ -238,7 +264,12 @@ class _PullToRefreshState extends ConsumerState<PullToRefresh> {
     _refreshOwedChange();
   }
 
-  void _refreshOwedChange() => _refreshOwed();
+  void _refreshOwedChange() {
+    // Just back from a page opened from this one: [_onBack] asks for all of
+    // it at once.
+    if (_away != null && _left) return;
+    _refreshOwed();
+  }
 
   /// Refreshes for what is owed, if the page is on screen. After a load
   /// already under way rather than joining it: that one asked the server
@@ -355,7 +386,10 @@ class _PullToRefreshState extends ConsumerState<PullToRefresh> {
     }
     if (!mounted) return;
     _askedAt = clock.now();
+    _loadedOnline = false;
+    final offline = ref.read(offlineStateProvider);
     await widget.onRefresh!();
+    if (mounted && !offline) _loadedOnline = !ref.read(offlineStateProvider);
   }
 
   /// The pulled-down spinner in the look's light, as every other spinner
@@ -386,6 +420,20 @@ class _PullToRefreshState extends ConsumerState<PullToRefresh> {
     // when what it should show is whatever is on disk.
     ref.listen<bool>(offlineStateProvider, (previous, next) {
       if (previous == null || previous == next) return;
+      // Both turns came while the page was out of sight, and it still has what
+      // the server gave it. What changed there meanwhile is asked for, without
+      // a word.
+      if (!next && _loadedOnline) {
+        _owedChange = const LibraryChange.everything();
+        Future.microtask(_refreshOwedChange);
+        return;
+      }
+      // An indicator asked for now would stand still until the page is shown,
+      // and then come down for a connection long since back.
+      if (!_shown) {
+        _turnedUnseen = true;
+        return;
+      }
       refreshKey.currentState?.show();
     });
     return RefreshState(
