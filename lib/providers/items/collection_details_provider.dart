@@ -165,7 +165,11 @@ class CollectionDetailsNotifier extends StateNotifier<CollectionDetails> {
     // work for a collection, and in the request above it held back every
     // poster on the page (and the backdrop borrowed from one) for a row at
     // the bottom of it.
-    final peopleFuture = api
+    //
+    // Known already, a refresh asks for it again only when there is an entry
+    // it does not know: that much changes on the server far less often than
+    // what was watched, and for hundreds of films it is megabytes.
+    Future<Map<String, List<Person>>?> askPeople() => api
         .itemsGet(
           parentId: collectionId,
           fields: [ItemFields.people],
@@ -183,6 +187,7 @@ class CollectionDetailsNotifier extends StateNotifier<CollectionDetails> {
           level: logging.Level.WARNING.value, error: error, stackTrace: stack);
       return null;
     });
+    final peopleFuture = _people == null ? askPeople() : null;
     final similarFuture = _similar(collectionId);
 
     final collection = await collectionFuture;
@@ -203,11 +208,14 @@ class CollectionDetailsNotifier extends StateNotifier<CollectionDetails> {
       loading: false,
     );
 
+    final cast = _people;
+    final newEntry = cast != null && state.children.any((child) => !cast.containsKey(child.id));
+
     // On its own: the track pickers come when they come, and nothing else on
     // the page waits for them.
     unawaited(_fetchNextFull());
     await Future.wait([
-      peopleFuture.then((people) {
+      (peopleFuture ?? (newEntry ? askPeople() : Future.value(null))).then((people) {
         if (!mounted || people == null) return;
         _people = people;
         state = state.copyWith(children: _withPeople(state.children, people));

@@ -244,9 +244,9 @@ class _CollectionDetailScreenState extends ConsumerState<CollectionDetailScreen>
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   // Cast below the contents — the movies are what you came for.
-                  if (details.recurringCast.isNotEmpty)
+                  if (details.recurringCast case final cast when cast.isNotEmpty)
                     PeopleRow(
-                      people: details.recurringCast,
+                      people: cast,
                       contentPadding: padding,
                     ),
                   if (details.related.isNotEmpty)

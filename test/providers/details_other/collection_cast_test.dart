@@ -68,4 +68,49 @@ void main() {
     // Still the same kind of item, for the page they open.
     expect(details.children.first.type, FladderItemType.movie);
   });
+
+  test('a refresh asks for the cast again only for an entry it does not know', () async {
+    final provider = collectionDetailsProvider('boxset');
+    container.listen(provider, (_, _) {});
+
+    bool asksCast(FakeCall call) => call.arg<List<ItemFields>>('fields')!.contains(ItemFields.people);
+
+    /// Fetches with [ids] in the collection; how often the cast was asked for.
+    Future<int> fetch(List<String> ids) async {
+      service.calls.clear();
+      final done = container.read(provider.notifier).fetch(null);
+      final answered = <FakeCall>{};
+      for (var i = 0; i < 6; i++) {
+        await settle();
+        for (final call in service.calls.toList()) {
+          if (!answered.add(call)) continue;
+          switch (call.member) {
+            case 'itemsGet':
+              call.completer.complete(
+                queryResult([
+                  for (final id in ids)
+                    asksCast(call)
+                        ? fakeItem(id, BaseItemKind.movie).copyWith(
+                            overview: OverviewModel(people: [Person(id: 'star', name: 'star')]),
+                          )
+                        : fakeItem(id, BaseItemKind.movie),
+                ]),
+              );
+            case 'itemsItemIdSimilarGet':
+              call.completer.complete(okResponse(const BaseItemDtoQueryResult(items: [])));
+            default:
+              call.completer.complete(okResponse(fakeItem(call.arg<String>('itemId')!, BaseItemKind.boxset)));
+          }
+        }
+      }
+      await done;
+      expect(container.read(provider).recurringCast.map((e) => e.id), ['star']);
+      return service.named('itemsGet').where(asksCast).length;
+    }
+
+    expect(await fetch(['a', 'b']), 1);
+    expect(await fetch(['a', 'b']), 0);
+    expect(await fetch(['a', 'b', 'c']), 1);
+    expect(container.read(provider).children.last.overview.people, isNotEmpty);
+  });
 }
