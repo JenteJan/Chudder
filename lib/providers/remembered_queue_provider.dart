@@ -98,6 +98,9 @@ class RememberedQueues {
 
   /// The queue [itemId] last played in, when that was a collection's.
   RememberedQueue? containing(String itemId) {
+    // Most films are in none of them: the text says so without reading twenty
+    // queues out of it.
+    if (!(ref.read(sharedPreferencesProvider).getString(rememberedQueuesKey) ?? '').contains(itemId)) return null;
     final userId = _userId;
     final now = DateTime.now();
     return _read().reversed.firstWhereOrNull(
