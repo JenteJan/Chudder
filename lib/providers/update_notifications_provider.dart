@@ -32,14 +32,22 @@ final notificationsProvider = StateProvider<LastSeenNotificationsModel>((ref) {
 class UpdateNotifications {
   UpdateNotifications(this.ref) {
     ref.onDispose(() {
-      _desktopTimer?.cancel();
-      _desktopTimer = null;
+      _cancelDesktopChecks();
       stopWorkerListener();
     });
   }
 
   final Ref ref;
   Timer? _desktopTimer;
+  Timer? _firstDesktopCheck;
+
+  void _cancelDesktopChecks() {
+    _desktopTimer?.cancel();
+    _desktopTimer = null;
+    _firstDesktopCheck?.cancel();
+    _firstDesktopCheck = null;
+  }
+
   ReceivePort? _workerReceivePort;
 
   Future<void> registerBackgroundTask() async {
@@ -59,7 +67,7 @@ class UpdateNotifications {
     try {
       if (kIsWeb) return;
       if (Platform.isWindows || Platform.isMacOS || Platform.isLinux) {
-        _desktopTimer?.cancel();
+        _cancelDesktopChecks();
         _desktopTimer = Timer.periodic(interval, (_) {
           performHeadlessUpdateCheck();
         });
@@ -68,7 +76,7 @@ class UpdateNotifications {
         // and the accounts again, loads a locale, fetches and converts fifty
         // items per account, and used to do all of that under the dashboard
         // as it was loading.
-        Timer(const Duration(minutes: 2), performHeadlessUpdateCheck);
+        _firstDesktopCheck = Timer(const Duration(minutes: 2), performHeadlessUpdateCheck);
         return;
       }
 
@@ -102,8 +110,7 @@ class UpdateNotifications {
 
   Future<void> unregisterBackgroundTask() async {
     try {
-      _desktopTimer?.cancel();
-      _desktopTimer = null;
+      _cancelDesktopChecks();
       if (!kIsWeb && (Platform.isAndroid || Platform.isIOS)) {
         await Workmanager().cancelByUniqueName(updateTaskName);
       }
@@ -121,8 +128,7 @@ class UpdateNotifications {
           .where((a) => a.updateNotificationsEnabled || a.seerrRequestsEnabled)
           .toList();
       if (accounts.isEmpty) {
-        _desktopTimer?.cancel();
-        _desktopTimer = null;
+        _cancelDesktopChecks();
         if (!kIsWeb && (Platform.isAndroid || Platform.isIOS)) {
           await Workmanager().cancelByUniqueName(updateTaskName);
         }
@@ -155,8 +161,7 @@ class UpdateNotifications {
   }
 
   Future<void> cancelAllTasks() async {
-    _desktopTimer?.cancel();
-    _desktopTimer = null;
+    _cancelDesktopChecks();
     if (!kIsWeb && (Platform.isAndroid || Platform.isIOS)) {
       await Workmanager().cancelAll();
     }
