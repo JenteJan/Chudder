@@ -252,14 +252,9 @@ FocusNode? verticalNeighbour(FocusNode from, TraversalDirection direction, {Iter
   final beyond = <(FocusNode, Rect, double)>[];
   for (final node in candidates ?? scope.traversalDescendants) {
     if (identical(node, from) || own.contains(node) || !node.canRequestFocus) continue;
-    if (pane != null && !identical(DpadPane.of(node), pane)) continue;
-    // Only the page in front, unless the press starts somewhere that is not
-    // (see [_onCurrentRoute]).
-    if (fromInFront && !_onCurrentRoute(node)) continue;
-    // Buttons, not the groups around them: a row's own node is focusable and
-    // would then hand the selection to its first child, whichever button was
-    // actually nearest.
-    if (isFocusGroup(node)) continue;
+    // Where it is comes first: that rules out most of a long page. The pane,
+    // the route and the group are each a walk through the tree, on every
+    // press of the remote.
     final rect = _rectOf(node);
     if (rect == null) continue;
     final double gap;
@@ -282,6 +277,14 @@ FocusNode? verticalNeighbour(FocusNode from, TraversalDirection direction, {Iter
         ? rect.center.dy > origin.center.dy
         : rect.center.dy < origin.center.dy;
     if (gap < -math.max(4.0, rect.height * 0.5) || (gap < -4 && !past)) continue;
+    // Buttons, not the groups around them: a row's own node is focusable and
+    // would then hand the selection to its first child, whichever button was
+    // actually nearest.
+    if (isFocusGroup(node)) continue;
+    if (pane != null && !identical(DpadPane.of(node), pane)) continue;
+    // Only the page in front, unless the press starts somewhere that is not
+    // (see [_onCurrentRoute]).
+    if (fromInFront && !_onCurrentRoute(node)) continue;
     if (candidates == null && DpadPane.isBeside(node, from)) continue;
     beyond.add((node, rect, gap));
   }
@@ -454,9 +457,6 @@ FocusNode? horizontalNeighbour(FocusNode from, TraversalDirection direction, {re
   double bestScore = double.infinity;
   for (final node in scope.traversalDescendants) {
     if (identical(node, from) || own.contains(node) || !node.canRequestFocus) continue;
-    // Buttons, not the groups around them - see [verticalNeighbour].
-    if (isFocusGroup(node)) continue;
-    if (!_onCurrentRoute(node)) continue;
     final rect = _rectOf(node);
     if (rect == null) continue;
     final gap = direction == TraversalDirection.left ? origin.left - rect.right : rect.left - origin.right;
@@ -468,6 +468,9 @@ FocusNode? horizontalNeighbour(FocusNode from, TraversalDirection direction, {re
     if (gap < -math.max(4.0, rect.width * 0.5) || (gap < -4 && !past)) continue;
     final sameLine = rect.bottom > origin.top && rect.top < origin.bottom;
     if (!sameLine && towardsSidebar) continue;
+    // Buttons, not the groups around them - see [verticalNeighbour].
+    if (isFocusGroup(node)) continue;
+    if (!_onCurrentRoute(node)) continue;
     final score = sameLine ? gap : 10000 + gap + (rect.center.dy - origin.center.dy).abs();
     if (score < bestScore) {
       best = node;
