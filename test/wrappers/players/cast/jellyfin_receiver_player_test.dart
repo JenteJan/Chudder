@@ -957,6 +957,42 @@ void main() {
       expect(player.lastState.playing, isFalse);
     });
 
+    test('while paused stays paused, whatever the stream before still says', () {
+      fakeAsync((async) {
+        player.init(VideoPlayerSettingsModel());
+        player.loadVideo('', true, startPosition: const Duration(seconds: 1500));
+        async.elapse(const Duration(seconds: 1));
+        transport.receive(_report('playbackstart', position: 1500));
+        transport.receive(_report('playbackprogress', position: 1500));
+        async.elapse(const Duration(seconds: 1));
+        player.pause();
+        transport.receive(_report('playstatechange', position: 1500, paused: true));
+        async.elapse(const Duration(seconds: 30));
+
+        player.setSubtitleTrack(sub(3), model);
+        async.elapse(const Duration(seconds: 8));
+        // Of the stream before, standing still where the new one is to begin.
+        transport.receive(_report('playbackprogress', position: 1500, paused: true));
+        async.elapse(const Duration(seconds: 1));
+        // The new one, before it says that it starts.
+        transport.receive(_report('playbackprogress', position: 1500));
+        async.elapse(const Duration(seconds: 1));
+        transport.sent.clear();
+        transport.receive(_report('playbackstart', position: 1500));
+        async.elapse(const Duration(seconds: 3));
+        transport.receive(_report('playbackprogress', position: 1501));
+        async.elapse(const Duration(seconds: 1));
+        expect(transport.commands, contains('Pause'));
+        expect(player.lastState.playing, isFalse);
+        // Standing still, it is resumed with the television's own remote.
+        transport.receive(_report('playbackprogress', position: 1502, paused: true));
+        async.elapse(const Duration(seconds: 15));
+        transport.receive(_report('playbackprogress', position: 1503));
+        async.elapse(const Duration(seconds: 1));
+        expect(player.lastState.playing, isTrue);
+      });
+    });
+
     test('and a pause pressed while the TV still loads is done once it plays', () async {
       await playingAt(1500);
       await player.setSubtitleTrack(sub(3), model);

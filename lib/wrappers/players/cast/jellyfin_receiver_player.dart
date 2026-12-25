@@ -577,7 +577,9 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements ServerItemPl
   void _pauseIfOwed(ReceiverReport report) {
     if (!_pauseOnceStarted) return;
     if (report.playing == false) {
-      _pauseOnceStarted = false;
+      // While the stream is being changed that can be the one before, standing
+      // still at the very place the new one is to begin.
+      if (!_changingStream) _pauseOnceStarted = false;
       return;
     }
     final sent = _pauseSentAt;
@@ -1473,7 +1475,9 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements ServerItemPl
       if (_restarting) _restartStarted();
       _pauseIfOwed(report);
       final commanded = _commandedAt;
+      // A new stream says it plays as it begins: nobody pressed play for that.
       if (!_pauseOnceStarted &&
+          !_changingStream &&
           report.playing != null &&
           (commanded == null || time.clock.now().difference(commanded) > const Duration(seconds: 4))) {
         _wantsPlay = report.playing!;
