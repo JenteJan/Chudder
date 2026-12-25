@@ -675,8 +675,8 @@ class PlaybackModelHelper {
 
     final children = await ref.read(syncProvider.notifier).getSiblings(syncedItem);
 
-    final syncedItems = children.where((element) => element.videoFile.existsSync()).toList();
-    final itemQueue = syncedItems.map((e) => e.itemModel).nonNulls;
+    final sizes = await fileSizesOf([for (final child in children) child.videoFile.path]);
+    final itemQueue = children.whereIndexed((index, _) => sizes[index] != null).map((e) => e.itemModel).nonNulls;
 
     return OfflinePlaybackModel(
       item: syncedItemModel,

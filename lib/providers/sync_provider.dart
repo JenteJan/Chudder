@@ -756,8 +756,10 @@ class SyncNotifier extends StateNotifier<SyncSettingsModel> {
       (await _db.getUnsyncedItems.get()).where((item) => item.userData != null).length;
 
   Future<List<SyncedItem>> getSiblings(SyncedItem syncedItem) async {
-    if (syncedItem.parentId == null) return [];
-    return getChildren(syncedItem.parentId!);
+    final parentId = syncedItem.parentId;
+    if (parentId == null) return [];
+    await _db.decodeAhead(parentId: parentId);
+    return getChildren(parentId);
   }
 
   Future<SyncedItem?> getSyncedItem(String? id) async {
@@ -1151,6 +1153,8 @@ class SyncNotifier extends StateNotifier<SyncSettingsModel> {
   /// What removing [root] (a playlist, album or artist) would do to its
   /// tracks in [mode], for the dialog to describe before anything happens.
   Future<MusicRemovalPlan> planMusicRemovalFor(SyncedItem root, MusicRemovalMode mode) async {
+    // Which of the downloads are playlists is in their files.
+    await _db.decodeAhead();
     final tracks = (await getNestedChildren(root)).where((child) => child.itemModel is AudioModel).toList();
     final isPlaylist = root.itemModel?.type == FladderItemType.playlist;
 

@@ -11,10 +11,13 @@ import 'package:path/path.dart' as p;
 
 import 'package:chudder/jellyfin/jellyfin_open_api.swagger.dart';
 import 'package:chudder/models/items/item_shared_models.dart';
+import 'package:chudder/models/playback/offline_playback_model.dart';
+import 'package:chudder/models/playback/playback_model.dart';
 import 'package:chudder/models/syncing/database_item.dart';
 import 'package:chudder/models/syncing/sync_item.dart';
 import 'package:chudder/providers/connectivity_provider.dart';
 import 'package:chudder/providers/service_provider.dart';
+import 'package:chudder/providers/sync/sync_removal_plan.dart';
 import 'package:chudder/providers/sync_provider.dart';
 import 'package:chudder/providers/user_provider.dart';
 
@@ -121,6 +124,56 @@ void main() {
     await addFilms('y');
     final opened = _Opened();
     await IOOverrides.runWithIOOverrides(() => listed('y', ItemSortBy.sortname), opened);
+    expect(opened.paths.where((path) => path.endsWith('data.json')), isEmpty);
+  });
+
+  /// Twelve under one parent, none of them read yet; [prefix]12 has no file.
+  Future<void> addChildren(String prefix, String type) async {
+    final userId = container.read(userProvider)!.id;
+    await db.insertMultipleEntries([
+      for (var i = 10; i < 22; i++)
+        SyncedItem(
+          id: '$prefix$i',
+          userId: userId,
+          parentId: 'parent',
+          path: p.join(dir.path, '$prefix$i'),
+          sortName: '$prefix$i',
+          videoFileName: 'video.mkv',
+          fileSize: 5,
+        ),
+    ]);
+    for (var i = 10; i < 22; i++) {
+      File(p.join(dir.path, '$prefix$i', 'data.json'))
+        ..createSync(recursive: true)
+        ..writeAsStringSync(jsonEncode({'Id': '$prefix$i', 'Name': 'Number $i', 'Type': type}));
+      if (i != 12) File(p.join(dir.path, '$prefix$i', 'video.mkv')).writeAsStringSync('video');
+    }
+  }
+
+  test('the first play of an episode has the others that are on the device after it, read off the screen', () async {
+    await addChildren('e', 'Episode');
+    final episode = (await db.getItem('e10').getSingle()).itemModel!;
+
+    final opened = _Opened();
+    final model = await IOOverrides.runWithIOOverrides(
+      () => container.read(playbackModelHelper).createPlaybackModel(null, episode),
+      opened,
+    );
+    expect(model, isA<OfflinePlaybackModel>());
+    expect(model!.item.id, 'e10');
+    expect(model.queue.map((item) => item.id), [for (var i = 10; i < 22; i++) if (i != 12) 'e$i']);
+    expect((model as OfflinePlaybackModel).syncedQueue, hasLength(12));
+    expect(opened.paths.where((path) => path.endsWith('data.json')), isEmpty);
+  });
+
+  test('what removing an album does is worked out without opening the other downloads', () async {
+    await addChildren('m', 'Audio');
+    final root = await db.getItem('m10').getSingle();
+    final opened = _Opened();
+    await IOOverrides.runWithIOOverrides(
+      () => container.read(syncProvider.notifier).planMusicRemovalFor(root, MusicRemovalMode.everything),
+      opened,
+    );
     expect(opened.paths.where((path) => path.endsWith('data.json')), isEmpty);
   });
 }

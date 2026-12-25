@@ -104,10 +104,12 @@ class AppDatabase extends _$AppDatabase {
       .map(databaseConverter);
 
   /// Reads the files of every row there is - or, with [downloadedOnly], of
-  /// those [getDownloadedItems] is about to give - away from the screen's
-  /// thread, before [databaseConverter] needs them.
-  Future<void> decodeAhead({bool downloadedOnly = false}) async {
-    final mine = databaseItems.userId.equals(userId);
+  /// those [getDownloadedItems] is about to give, or, with [parentId], those
+  /// [getChildren] is - away from the screen's thread, before
+  /// [databaseConverter] needs them.
+  Future<void> decodeAhead({bool downloadedOnly = false, String? parentId}) async {
+    var mine = databaseItems.userId.equals(userId);
+    if (parentId != null) mine = mine & databaseItems.parentId.equals(parentId);
     final rows = await (selectOnly(databaseItems)
           ..addColumns([databaseItems.id, databaseItems.path])
           ..where(downloadedOnly ? mine & databaseItems.fileSize.isBiggerThanValue(0) : mine))
