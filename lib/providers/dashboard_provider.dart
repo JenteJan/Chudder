@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:chopper/chopper.dart' show ChopperHttpException;
 import 'package:clock/clock.dart';
-import 'package:collection/collection.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
 import 'package:logging/logging.dart';
@@ -270,9 +269,8 @@ class DashboardNotifier extends StateNotifier<HomeModel> {
     // The order goes with the dates: what was played just now moves to the
     // front at once, and what was played to its end leaves the row, rather
     // than both waiting for the rows to be fetched again.
-    for (final id in update.byId.keys) {
-      final item = [...resumeVideo, ...nextUp].firstWhereOrNull((item) => item.id == id);
-      final played = update[id]?.lastPlayed;
+    for (final item in [...resumeVideo, ...nextUp]) {
+      final played = update[item.id]?.lastPlayed;
       if (item is EpisodeModel && item.parentId != null && played != null) {
         final known = _showsPlayedAt[item.parentId!];
         if (known == null || played.isAfter(known)) _showsPlayedAt = {..._showsPlayedAt, item.parentId!: played};
