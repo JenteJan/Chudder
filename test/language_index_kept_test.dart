@@ -17,14 +17,28 @@ import 'package:chudder/providers/api_provider.dart';
 import 'package:chudder/providers/language_index_provider.dart';
 import 'package:chudder/providers/service_provider.dart';
 import 'package:chudder/providers/user_provider.dart';
+import 'package:chudder/providers/video_player_provider.dart';
 
 class _OpenApi implements JellyfinOpenApi {
   /// What the server says changed since the last look.
   List<BaseItemDto> changed = const [];
 
+  int asked = 0;
+
+  /// How many requests are answered before the connection goes.
+  int answers = 1 << 30;
+
   @override
   dynamic noSuchMethod(Invocation invocation) {
     if (invocation.memberName != #usersUserIdItemsGet) return super.noSuchMethod(invocation);
+    asked++;
+    if (asked > answers) return Future<Response<BaseItemDtoQueryResult>>.error(StateError('connection lost'));
+    final show = invocation.namedArguments[#parentId] as String?;
+    if (show != null) {
+      return Future<Response<BaseItemDtoQueryResult>>.value(
+        Response(http.Response('', 200), BaseItemDtoQueryResult(items: [_film('first of $show', 'kor')])),
+      );
+    }
     final ids = invocation.namedArguments[#ids] as List<String>?;
     final items = ids == null ? changed : [for (final id in ids) _film(id, 'eng')];
     return Future<Response<BaseItemDtoQueryResult>>.value(
@@ -123,6 +137,46 @@ void main() {
     api.changed = [_film('film', 'jpn')];
     await index.refresh(force: true);
     expect(LanguageIndex.decode(titles().readAsStringSync()).entryFor('film')?.original, 'ja');
+  });
+
+  test('a read cut short keeps what it had, and the next session asks for the rest', () async {
+    final wanted = [for (var i = 0; i < 40; i++) (id: 'show $i', series: true)];
+    api.answers = 25;
+    await session().read(languageIndexProvider.notifier).ensure(wanted);
+    expect(LanguageIndex.decode(titles().readAsStringSync()).series, hasLength(25));
+
+    api
+      ..asked = 0
+      ..answers = 1 << 30;
+    final second = session();
+    await second.read(languageIndexProvider.notifier).ensure(wanted);
+    // And once what changed since.
+    expect(api.asked, 15 + 1);
+    final index = second.read(languageIndexProvider);
+    expect(index.countsFor([for (final show in wanted) show.id]).original, {'ko': 40});
+  });
+
+  test('a long read of shows does not count the library again for every one of them', () async {
+    final container = session();
+    var changes = 0;
+    container.listen(languageIndexProvider, (_, _) => changes++);
+    await container.read(languageIndexProvider.notifier).ensure([
+      for (var i = 0; i < 200; i++) (id: 'show $i', series: true),
+    ]);
+    expect(container.read(languageIndexProvider).series, hasLength(200));
+    expect(changes, lessThan(20));
+  });
+
+  test('a read waits while a film is starting', () async {
+    final container = session();
+    final playback = container.read(mediaPlaybackProvider.notifier);
+    playback.update((state) => state.copyWith(preparing: true));
+    final read = container.read(languageIndexProvider.notifier).ensure([(id: 'film', series: false)]);
+    await Future<void>.delayed(const Duration(milliseconds: 200));
+    expect(api.asked, 0);
+    playback.update((state) => state.copyWith(preparing: false));
+    await read;
+    expect(container.read(languageIndexProvider).entryFor('film')?.original, 'en');
   });
 
   test('the counts of a list are worked out once', () {

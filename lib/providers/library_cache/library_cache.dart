@@ -762,18 +762,6 @@ class LibraryCache {
     _pauses.clear();
   }
 
-  /// Lets what somebody is waiting for go first: a playback starting has the
-  /// connection to itself, for as long as [_playbackWait].
-  Future<void> _afterPlaybackStart() async {
-    const step = Duration(milliseconds: 500);
-    for (var waited = Duration.zero; waited < _playbackWait; waited += step) {
-      if (_disposed || !ref.read(playbackLoadingProvider)) return;
-      await _pause(step);
-    }
-  }
-
-  static const _playbackWait = Duration(seconds: 30);
-
   /// Whether a time on the server's clock is longer ago than [age]. One ahead
   /// of this device's clock says nothing of how long ago it was, and counts.
   static bool _olderThan(DateTime time, Duration age) => DateTime.now().toUtc().difference(time).abs() > age;
@@ -844,7 +832,7 @@ class LibraryCache {
     var start = 0;
     int? total;
     while (true) {
-      await _afterPlaybackStart();
+      await afterPlaybackStart(ref, wanted: () => !_disposed, pause: _pause);
       final asked = _tellings;
       final (response, bytes) = await _page(
         view,
