@@ -1,7 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide ConnectionState;
 import 'package:flutter/scheduler.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -21,6 +21,7 @@ import 'package:chudder/providers/settings/video_player_settings_provider.dart';
 import 'package:chudder/providers/user_provider.dart';
 import 'package:chudder/providers/video_player_provider.dart';
 import 'package:chudder/util/app_in_use.dart';
+import 'package:chudder/util/bitrate_helper.dart';
 import 'package:chudder/util/key_steering.dart';
 import 'package:chudder/util/settings_fields.dart';
 import 'package:chudder/widgets/shared/preview_texture_size.dart';
@@ -32,6 +33,11 @@ final _log = Logger('CardPreview');
 /// How long a card has to stay selected before it starts playing. Long enough
 /// that moving across a row does not start a stream for every card on the way.
 const Duration kCardPreviewDwell = Duration(milliseconds: 900);
+
+/// How long a preview plays before the card goes back to its artwork, until it
+/// is selected again. A pointer left resting on a card streamed the whole
+/// film, tens of gigabytes of a large one, to a room nobody may be in.
+const Duration kCardPreviewLength = Duration(minutes: 2);
 
 const Duration _fadeIn = Duration(milliseconds: 450);
 const Duration _fadeOut = Duration(milliseconds: 250);
@@ -104,6 +110,7 @@ class CardPreviewController {
   Timer? _frames;
   Object? _pendingOwner;
   Timer? _dwell;
+  Timer? _end;
   int _generation = 0;
   bool _disposed = false;
 
@@ -116,7 +123,25 @@ class CardPreviewController {
     if (ref.read(offlineStateProvider)) return false;
     if (ref.read(mediaPlaybackProvider).state != VideoPlayerState.disposed) return false;
     if (ref.read(isVideoPlayerRouteOpenProvider)) return false;
+    if (!_fitsConnection(item)) return false;
     return ref.read(userProvider)?.credentials.token != null;
+  }
+
+  /// Whether the connection may carry [item] as it is, which is how a preview
+  /// gets it: not over mobile data, nor above the quality the settings allow
+  /// playback itself on this connection.
+  bool _fitsConnection(ItemBaseModel item) {
+    final connection = ref.read(connectivityStatusProvider);
+    if (connection == ConnectionState.mobile) return false;
+    final settings = ref.read(videoPlayerSettingsProvider);
+    final limit = selectPlaybackBitrate(
+      homeInternet: connection.homeInternet,
+      maxHomeBitrate: settings.maxHomeBitrate,
+      maxInternetBitrate: settings.maxInternetBitrate,
+    ).calculatedBitRate;
+    // Original and automatic set none.
+    if (limit <= 0) return true;
+    return (item.streamModel?.videoStreams.firstOrNull?.bitRate ?? 0) <= limit;
   }
 
   /// [owner] is selected and shows [item]; it plays once it has stayed so.
@@ -139,6 +164,8 @@ class CardPreviewController {
     ++_generation;
     _dwell?.cancel();
     _dwell = null;
+    _end?.cancel();
+    _end = null;
     _pendingOwner = null;
     if (session.value == null) return;
     session.value = null;
@@ -162,7 +189,8 @@ class CardPreviewController {
     _texture?.stopped();
   }
 
-  Future<(mpv.Player, VideoController)> _ensurePlayer() async {
+  @visibleForTesting
+  Future<(mpv.Player, VideoController)> ensurePlayer() async {
     final existing = _player;
     final existingVideo = _video;
     if (existing != null && existingVideo != null) return (existing, existingVideo);
@@ -208,6 +236,8 @@ class CardPreviewController {
       await native.setProperty('cache', 'yes');
       await native.setProperty('cache-on-disk', 'no');
       await native.setProperty('demuxer-max-bytes', '32M');
+      // Of a small file that is minutes, for a look of a few seconds.
+      await native.setProperty('cache-secs', '20');
       await native.setProperty('network-timeout', '20');
     }
 
@@ -244,7 +274,7 @@ class CardPreviewController {
     final position = item.userData.playBackPosition;
     final started = DateTime.now();
     try {
-      final (player, video) = await _ensurePlayer();
+      final (player, video) = await ensurePlayer();
       if (generation != _generation) return;
 
       final current = CardPreviewSession._(owner, item.id, video);
@@ -274,6 +304,7 @@ class CardPreviewController {
         if (stale()) return await _letGo();
       }
       current.ready.value = true;
+      _end = Timer(kCardPreviewLength, stopAll);
       _log.info('Preview of ${item.id}: playing after ${DateTime.now().difference(started).inMilliseconds}ms');
     } catch (error) {
       if (generation != _generation) return;

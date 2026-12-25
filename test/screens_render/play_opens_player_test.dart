@@ -14,10 +14,15 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:chudder/models/item_base_model.dart';
 import 'package:chudder/models/items/media_streams_model.dart';
+import 'package:chudder/models/items/movie_model.dart';
 import 'package:chudder/models/media_playback_model.dart';
 import 'package:chudder/models/playback/direct_playback_model.dart';
 import 'package:chudder/models/playback/playback_model.dart';
+import 'package:chudder/models/settings/language_preferences_model.dart';
 import 'package:chudder/models/video_stream_model.dart';
+import 'package:chudder/providers/film_collection_provider.dart';
+import 'package:chudder/providers/settings/language_preferences_provider.dart';
+import 'package:chudder/providers/user_provider.dart';
 import 'package:chudder/providers/video_player_provider.dart';
 import 'package:chudder/screens/details_screens/movie_detail_screen.dart';
 import 'package:chudder/screens/video_player/video_player.dart';
@@ -122,6 +127,26 @@ class _Wrapper extends MediaControlsWrapper {
   Future<void> play() async => events.add('played ${ref.read(playBackModel)?.item.id}');
 }
 
+/// The collections, answering when the test says so.
+class _Collections extends FilmCollections {
+  _Collections(super.ref, this.cat);
+
+  final Catalogue cat;
+  final answer = Completer<({String id, String name})?>();
+  int asked = 0;
+
+  @override
+  Future<({String id, String name})?> collectionOf(MovieModel film) {
+    asked++;
+    return answer.future;
+  }
+
+  @override
+  Future<List<ItemBaseModel>> playableIn(String collectionId) async => [
+    for (final id in ['movie-0', 'movie-4']) ItemBaseModel.fromBaseDto(cat.get(id), ref),
+  ];
+}
+
 class _Scene {
   _Scene(this.r, this.models, this.events);
 
@@ -148,12 +173,13 @@ class _Scene {
 
 /// Opens the details page of movie-0 with the fakes in place; with
 /// [minimized], movie-1 plays in the floating window (the bar on a television).
-Future<_Scene> _open(ScreenRender r, {bool minimized = false}) async {
+Future<_Scene> _open(ScreenRender r, {bool minimized = false, List<Override> also = const []}) async {
   final events = <String>[];
   late _Models models;
   final List<Override> overrides = [
     playbackModelHelper.overrideWith((ref) => models = _Models(ref: ref, cat: r.cat)),
     floatingVideoWindowOverrideProvider.overrideWith((ref) => true),
+    ...also,
     if (minimized) ...[
       playBackModel.overrideWith((ref) => _model(ref, r.cat, 'movie-1')),
       mediaPlaybackProvider.overrideWith(
@@ -234,6 +260,61 @@ void main() {
     expect(r.container.read(playerOpeningProvider), isNull);
     expect(find.byType(VideoPlayer), findsOneWidget);
     expect(find.byType(DesktopControls), findsOneWidget, reason: 'no controls once the film came');
+  });
+
+  // Which collection a film is in can take a request for each one there is.
+  // Nobody waits for that, and it is not asked next to the film's own start.
+  renderScreen('play_asks_collection_after_start', sizes: sizes, (r) async {
+    late _Collections collections;
+    final s = await _open(
+      r,
+      also: [filmCollectionsProvider.overrideWith((ref) => collections = _Collections(ref, r.cat))],
+    );
+    r.container.read(filmCollectionsProvider);
+    await s.play('movie-0');
+    expect(s.models.pending, contains('movie-0'));
+    expect(collections.asked, 0, reason: 'the collections were gone through before the film was there');
+
+    s.models.ready('movie-0');
+    await r.settle(rounds: 8);
+    expect(s.events, ['loaded movie-0']);
+    expect(collections.asked, 1);
+    collections.answer.complete((id: 'set', name: 'Set'));
+    await r.settle(rounds: 4);
+    expect(r.container.read(playbackOriginProvider)?.id, 'set');
+    expect(r.container.read(playBackModel)?.queue.map((item) => item.id), ['movie-0', 'movie-4']);
+  });
+
+  renderScreen('play_waits_for_collection_languages', sizes: const [ScreenSize.tv], (r) async {
+    late _Collections collections;
+    final s = await _open(
+      r,
+      also: [filmCollectionsProvider.overrideWith((ref) => collections = _Collections(ref, r.cat))],
+    );
+    r.container.read(filmCollectionsProvider);
+    r.container
+        .read(languagePreferencesProvider.notifier)
+        .remember(
+          RememberedLanguages(
+            userId: r.container.read(userProvider)!.id,
+            scopeId: 'set',
+            name: 'Set',
+            kind: LanguageScopeKind.collection,
+            audioLanguage: 'jpn',
+            savedAt: DateTime(2026),
+          ),
+        );
+    final page = r.tester.element(find.byType(MovieDetailScreen).first);
+    unawaited(s.film('movie-0').play(page, page as WidgetRef));
+    await r.tester.pump();
+    await r.tester.pump();
+    expect(s.opening, isTrue, reason: 'the page waits for the languages too');
+    expect(s.models.pending, isEmpty, reason: 'the tracks were picked before the languages were known');
+
+    collections.answer.complete((id: 'set', name: 'Set'));
+    await r.settle(rounds: 4);
+    expect(s.models.pending, contains('movie-0'));
+    expect(r.container.read(playbackOriginProvider)?.id, 'set');
   });
 
   renderScreen('play_over_minimized', sizes: sizes, (r) async {

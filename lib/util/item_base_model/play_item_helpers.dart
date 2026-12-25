@@ -35,6 +35,7 @@ import 'package:chudder/providers/settings/language_preferences_provider.dart';
 import 'package:chudder/providers/items/book_details_provider.dart';
 import 'package:chudder/providers/remembered_queue_provider.dart';
 import 'package:chudder/providers/syncplay/syncplay_provider.dart';
+import 'package:chudder/providers/user_provider.dart';
 import 'package:chudder/providers/video_player_provider.dart';
 import 'package:chudder/routes/auto_router.gr.dart';
 import 'package:chudder/screens/book_viewer/book_viewer_screen.dart';
@@ -538,10 +539,14 @@ extension ItemBaseModelExtensions on ItemBaseModel? {
     // to its collection, for the languages remembered there; anything else
     // played on its own belongs to nothing.
     final remembered = site.read(rememberedQueuesProvider).containing(itemModel.id);
-    if (remembered != null) {
-      site.read(playbackOriginProvider.notifier).state = remembered.scope;
-    } else {
-      await _setOriginFromCollection(itemModel, site.container);
+    site.read(playbackOriginProvider.notifier).state = remembered?.scope;
+    // Finding the collection can take a request for each one there is. Only
+    // languages remembered for one are waited for; without any, it is looked
+    // for once the film plays, with the rest of its queue.
+    Future<void>? origin;
+    if (remembered == null &&
+        site.read(languagePreferencesProvider).rememberCollectionsOf(site.read(userProvider)?.id)) {
+      origin = _setOriginFromCollection(itemModel, site.container);
     }
 
     // Already playing this, minimized: bring it back rather than start it
@@ -549,26 +554,37 @@ extension ItemBaseModelExtensions on ItemBaseModel? {
     // is a request to load it afresh. Before the SyncPlay branch on purpose:
     // in a group this used to set the group's queue to the item it was
     // already playing, which threw everyone back to that queue's position.
-    if (startPosition == null && !showPlaybackOption && await _resumeIfCurrent(site, itemModel)) return;
+    if (startPosition == null && !showPlaybackOption && _isMinimized(site, itemModel)) {
+      if (remembered == null) unawaited(origin ?? _setOriginFromCollection(itemModel, site.container));
+      await _resumeMinimized(site, itemModel);
+      return;
+    }
 
     // When SyncPlay is active, delegate to SyncPlay queue management.
     // _startPlayback (triggered by the server's PlayQueue response)
     // handles player init and route opening.
     final isSyncPlayActive = site.read(isSyncPlayActiveProvider);
     if (isSyncPlayActive) {
+      if (origin != null) {
+        await origin;
+      } else if (remembered == null) {
+        unawaited(_setOriginFromCollection(itemModel, site.container));
+      }
       await _playSyncPlay(site, itemModel, startPosition: startPosition);
       return;
     }
 
     final modelTimer = Stopwatch()..start();
-    final op = CancelableOperation.fromFuture(site.read(playbackModelHelper).createPlaybackModel(
+    Future<PlaybackModel?> createModel() => site.read(playbackModelHelper).createPlaybackModel(
           site.context,
           itemModel,
           showPlaybackOptions: showPlaybackOption,
           startPosition: startPosition,
           startAheadOfFullItem: !preferDownloaded,
           preferDownloaded: preferDownloaded,
-        ));
+        );
+    // The page is up while the languages are waited for.
+    final op = CancelableOperation.fromFuture(origin == null ? createModel() : origin.then((_) => createModel()));
 
     // Nothing while the choice of direct or transcode is still being asked:
     // a loader under that dialog says something is already being launched,
@@ -706,6 +722,18 @@ void _videoStartFailed(
   _unableToPlay(site);
 }
 
+/// Waits, though not for ever, until what is loaded has a moving picture: what
+/// is asked of the server before then slows the film's own requests.
+Future<void> _oncePictureMoves(ProviderContainer container) async {
+  bool moves(MediaPlaybackModel state) => state.playing && !state.buffering && !state.awaitingFirstFrame;
+  if (moves(container.read(mediaPlaybackProvider))) return;
+  final moving = Completer<void>();
+  final subscription = container.listen(mediaPlaybackProvider.select(moves), (_, now) {
+    if (now && !moving.isCompleted) moving.complete();
+  });
+  await moving.future.timeout(const Duration(seconds: 10), onTimeout: () {}).whenComplete(subscription.close);
+}
+
 /// Whether [itemId] is (or within a while becomes) what plays.
 Future<bool> _onceItemPlays(ProviderContainer container, String itemId) {
   if (container.read(playBackModel)?.item.id == itemId) return Future.value(true);
@@ -780,35 +808,45 @@ Future<List<ItemBaseModel>> _filmQueue(MovieModel film, ProviderContainer ref) a
 }
 
 /// Sets [playbackOriginProvider] to the collection [item] is in, when it is a
-/// film in one, and answers with that collection. Usually a single cached
-/// lookup; playback does not wait more than a moment for it - the origin is
-/// filled in once it comes, for the offer to remember a language change.
-Future<({String id, String name})?> _setOriginFromCollection(ItemBaseModel item, ProviderContainer ref) async {
-  final origin = ref.read(playbackOriginProvider.notifier);
-  origin.state = null;
-  if (item is! MovieModel) return null;
+/// film in one. Usually a single cached lookup; playback does not wait more
+/// than a moment for it - the origin is filled in once it comes, for the offer
+/// to remember a language change.
+Future<void> _setOriginFromCollection(ItemBaseModel item, ProviderContainer ref) async {
+  if (item is! MovieModel) return;
   final lookup = ref.read(filmCollectionsProvider).collectionOf(item).catchError((Object _) => null);
-  unawaited(lookup.then((collection) {
-    if (collection == null) return;
-    // Only if nothing else has been played since.
-    final playing = ref.read(playBackModel)?.item.id;
-    if (origin.state != null || (playing != null && playing != item.id)) return;
-    origin.state = LanguageScope(id: collection.id, name: collection.name, kind: LanguageScopeKind.collection);
-  }));
-  return lookup.timeout(const Duration(milliseconds: 400), onTimeout: () => null);
+  await lookup
+      .then((collection) => _setOrigin(collection, item, ref))
+      .timeout(const Duration(milliseconds: 400), onTimeout: () {});
+}
+
+/// Makes [collection] what [item] is played from, unless something else has
+/// been played since.
+void _setOrigin(({String id, String name})? collection, ItemBaseModel item, ProviderContainer ref) {
+  if (collection == null) return;
+  final origin = ref.read(playbackOriginProvider.notifier);
+  final playing = ref.read(playBackModel)?.item.id;
+  if (origin.state != null || (playing != null && playing != item.id)) return;
+  origin.state = LanguageScope(id: collection.id, name: collection.name, kind: LanguageScopeKind.collection);
 }
 
 /// A film played on its own goes on with the rest of its collection, the way
 /// an episode goes on with its show: its collection becomes the queue around
-/// it, once it plays. Left alone when it already plays in a queue.
+/// it, once it plays. Left alone when it already plays in a queue. Nothing is
+/// asked before the picture moves: on the first play of a session this can be
+/// a hundred requests, next to the film's own.
 Future<void> _queueRestOfCollection(ItemBaseModel film, ProviderContainer ref) async {
   if (film is! MovieModel) return;
   try {
-    final collection = await ref.read(filmCollectionsProvider).collectionOf(film);
+    if (!await _onceItemPlays(ref, film.id)) return;
+    await _oncePictureMoves(ref);
+    // The film as it plays: fetched in full by now, it names its collection.
+    final playing = ref.read(playBackModel)?.item;
+    if (playing is! MovieModel || playing.id != film.id) return;
+    final collection = await ref.read(filmCollectionsProvider).collectionOf(playing);
     if (collection == null) return;
+    _setOrigin(collection, playing, ref);
     final items = await ref.read(filmCollectionsProvider).playableIn(collection.id);
     if (items.length < 2 || !items.any((item) => item.id == film.id)) return;
-    if (!await _onceItemPlays(ref, film.id)) return;
     ref.read(videoPlayerProvider.notifier).adoptQueue(items, forItemId: film.id);
     _playbackLog.info('play: ${film.name} queued with the rest of ${collection.name} (${items.length})');
   } catch (error) {
@@ -1293,17 +1331,17 @@ class _LoadIndicatorCancelableState extends State<_LoadIndicatorCancelable> {
 /// Lands in the diagnostics file beside the SyncPlay traces.
 final _playbackLog = logging.Logger('Playback');
 
-/// Brings a minimized player showing [item] back to full screen. Returns
-/// whether it did; false means [item] is not what is playing.
-Future<bool> _resumeIfCurrent(ActionSite site, ItemBaseModel item) async {
-  final playing = site.read(playBackModel)?.item;
-  if (playing == null || playing.id != item.id) return false;
-  if (site.read(mediaPlaybackProvider).state != VideoPlayerState.minimized) return false;
+/// Whether [item] is what plays, in a minimized player.
+bool _isMinimized(ActionSite site, ItemBaseModel item) =>
+    site.read(playBackModel)?.item.id == item.id &&
+    site.read(mediaPlaybackProvider).state == VideoPlayerState.minimized;
+
+/// Brings the minimized player showing [item] back to full screen.
+Future<void> _resumeMinimized(ActionSite site, ItemBaseModel item) async {
   _playbackLog.info('play: ${item.name} is already playing; opening the player');
   site.read(mediaPlaybackProvider.notifier).update((state) => state.copyWith(state: VideoPlayerState.fullScreen));
   await site.read(videoPlayerProvider.notifier).openPlayer(site.navigator.context);
   site.closeFullScreen();
-  return true;
 }
 
 /// Loads [current] and opens the player on it, then waits for the player to

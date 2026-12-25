@@ -19,8 +19,9 @@ final _log = Logger('LowMemory');
 
 /// What the app gives up while memory is short.
 enum LowMemoryPart {
-  /// The artwork cache emptied when the player opens and when the app goes
-  /// to the background: nothing of it is on screen then.
+  /// The artwork cache emptied when the app goes to the background, and when
+  /// the player opens, where a phone or television keeps the newest of it for
+  /// the way back: nothing of it is on screen then.
   releaseImages,
 
   /// The banner's words over the picture with their shadow only, without the
@@ -135,7 +136,7 @@ class LowMemoryNotifier extends Notifier<LowMemoryState> with WidgetsBindingObse
 
     ref.listen(isVideoPlayerRouteOpenProvider, (_, open) {
       _limitArtwork(open, state);
-      if (open) _releaseImages('player opened');
+      if (open) _releaseImages('player opened', keep: _keptUnderPlayer);
     });
     listenSelf((previous, next) {
       _limitArtwork(ref.read(isVideoPlayerRouteOpenProvider), next);
@@ -241,12 +242,27 @@ class LowMemoryNotifier extends Notifier<LowMemoryState> with WidgetsBindingObse
     }
   }
 
-  /// Empties the decoded artwork no picture on screen holds: what the user
-  /// sees stays, scrolling back decodes again from disk.
-  void _releaseImages(String why) {
+  /// What stays of the artwork under the player: about a television's page, its
+  /// backdrop (8 MB) and the posters on screen, which it had to decode again on
+  /// every return from a film. Nothing on a computer, where decoded pictures
+  /// are the graphics card's memory, which the film wants.
+  static int get _keptUnderPlayer => ArtworkDevice.current == ArtworkDevice.desktop ? 0 : 16 << 20;
+
+  /// Empties the decoded artwork no picture on screen holds, but for the
+  /// newest [keep] bytes: what the user sees stays, scrolling back decodes
+  /// again from disk.
+  void _releaseImages(String why, {int keep = 0}) {
     if (!state.uses(LowMemoryPart.releaseImages)) return;
     final cache = PaintingBinding.instance.imageCache;
-    _log.info('Letting go of ${cache.currentSizeBytes >> 20} MB of artwork: $why');
-    cache.clear();
+    final before = cache.currentSizeBytes;
+    if (keep <= 0) {
+      cache.clear();
+    } else if (before > keep) {
+      // The cache drops its oldest to get under its limit.
+      final limit = cache.maximumSizeBytes;
+      cache.maximumSizeBytes = keep;
+      cache.maximumSizeBytes = limit;
+    }
+    _log.info('Letting go of ${(before - cache.currentSizeBytes) >> 20} MB of artwork: $why');
   }
 }
