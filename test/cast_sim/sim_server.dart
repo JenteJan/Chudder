@@ -439,6 +439,11 @@ class TvEngine {
   bool covered = false;
   int _stood = 0;
 
+  /// How many of the next streams it hangs on two seconds in, saying that it
+  /// plays and refusing every seek; as an LG does now and then.
+  int hangs = 0;
+  bool hung = false;
+
   /// Runs dry without a word: it says it plays and its clock stands still.
   bool quietWhenDry = false;
 
@@ -519,6 +524,8 @@ class TvEngine {
   void load(Uri address, {double start = 0, bool play = true, Uri? subtitle}) {
     halt();
     quietWhenDry = false;
+    hung = hangs > 0;
+    if (hung) hangs--;
     uri = address;
     wantsPlay = play;
     state = TvState.loading;
@@ -625,6 +632,7 @@ class TvEngine {
       return;
     }
     if (state == TvState.playing) {
+      if (hung && _at >= _startClock + 2) return;
       if (_at + 1 <= _ahead) {
         _at += 1;
         if (_ahead - _at < 40) _download?.hold(false);

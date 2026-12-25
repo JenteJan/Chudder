@@ -806,6 +806,23 @@ void main() {
       e.pass(seconds(30));
       expect(e.ends, 1);
     });
+    for (final (place, file) in [(1200.0, true), (3.0, true), (1200.0, false)]) {
+      final what = '${file ? 'a file' : 'a conversion'} at ${place.round()}s';
+      _story(dlna, 'hung as it begins and deaf to any seek, it gets the film again from its place: $what', (e) {
+        e.settle();
+        e.seekTo(place);
+        e.settle();
+        final before = e.shown;
+        e.tv.hangs = 1;
+        // The one it hangs on, and the one after it.
+        e.disturb(loads: 1);
+        e.pickSubtitle(3);
+        e.pass(const Duration(seconds: 75));
+        expect(e.tv.hangs, 0);
+        expect(e.shown, inInclusiveRange(before + 5, before + 75));
+        e.settle();
+      }, originals: file);
+    }
     _story(dlna, 'in a run of skips the last one counts', (e) {
       e.pass(minute * 20);
       e.pickSubtitle(3);
