@@ -1,3 +1,4 @@
+import 'package:chopper/chopper.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
 
@@ -91,8 +92,24 @@ class MusicDashboardNotifier extends StateNotifier<MusicDashboardModel> {
     return response.body?.items.whereType<AudioModel>().toList() ?? const <ItemBaseModel>[];
   }
 
+  /// Moves on when the account is left; what was asked for before is not for
+  /// the next one.
+  int _accountsLeft = 0;
+
+  /// What a row holds, or null where the server did not say: a row that could
+  /// not be fetched stays as it was, and does not take the others with it.
+  Future<List<ItemBaseModel>?> _row(Future<Response<ServerQueryResult>> request) async {
+    try {
+      return (await request).body?.items;
+    } catch (_) {
+      return null;
+    }
+  }
+
   Future<void> fetchMusicHome() async {
     if (state.loading) return;
+    final account = _accountsLeft;
+    bool sameAccount() => mounted && account == _accountsLeft;
     state = state.copyWith(loading: true);
 
     final enableImageTypes = [
@@ -113,57 +130,62 @@ class MusicDashboardNotifier extends StateNotifier<MusicDashboardModel> {
       const posterLimit = 16;
       const trackLimit = 20;
 
-      final playlistsFuture = api.itemsGet(
+      final playlistsFuture = _row(api.itemsGet(
         includeItemTypes: [BaseItemKind.playlist],
         sortBy: [ItemSortBy.datecreated],
         sortOrder: [SortOrder.descending],
         recursive: true,
         enableImageTypes: enableImageTypes,
         fields: fields,
+        enableTotalRecordCount: false,
         limit: posterLimit,
-      );
+      ));
 
-      final recentlyAddedAlbumsFuture = api.itemsGet(
+      final recentlyAddedAlbumsFuture = _row(api.itemsGet(
         includeItemTypes: [BaseItemKind.musicalbum],
         sortBy: [ItemSortBy.datecreated],
         sortOrder: [SortOrder.descending],
         recursive: true,
         enableImageTypes: enableImageTypes,
         fields: fields,
+        enableTotalRecordCount: false,
         limit: posterLimit,
-      );
+      ));
 
-      final recentlyAddedSongsFuture = api.itemsGet(
+      final recentlyAddedSongsFuture = _row(api.itemsGet(
         includeItemTypes: [BaseItemKind.audio],
         sortBy: [ItemSortBy.datecreated],
         sortOrder: [SortOrder.descending],
         recursive: true,
         enableImageTypes: enableImageTypes,
         fields: fields,
+        enableTotalRecordCount: false,
         limit: trackLimit,
-      );
+      ));
 
-      final recentlyAddedArtistsFuture = api.itemsGet(
+      final recentlyAddedArtistsFuture = _row(api.itemsGet(
         includeItemTypes: [BaseItemKind.musicartist],
         sortBy: [ItemSortBy.datecreated],
         sortOrder: [SortOrder.descending],
         recursive: true,
         enableImageTypes: enableImageTypes,
         fields: fields,
+        enableTotalRecordCount: false,
         limit: posterLimit,
-      );
+      ));
 
-      final mostPlayedFuture = api.itemsGet(
+      final mostPlayedFuture = _row(api.itemsGet(
         includeItemTypes: [BaseItemKind.musicalbum],
         sortBy: [ItemSortBy.playcount],
         sortOrder: [SortOrder.descending],
         recursive: true,
         enableImageTypes: enableImageTypes,
         fields: fields,
+        enableTotalRecordCount: false,
         limit: posterLimit,
-      );
+      ));
 
-      final recentlyPlayedSongsFuture = api.itemsGet(
+      final recentlyPlayedSongsFuture = _row(api.itemsGet(
         includeItemTypes: [BaseItemKind.audio],
         sortBy: [ItemSortBy.dateplayed, ItemSortBy.datecreated],
         sortOrder: [SortOrder.descending],
@@ -171,10 +193,11 @@ class MusicDashboardNotifier extends StateNotifier<MusicDashboardModel> {
         isPlayed: true,
         enableImageTypes: enableImageTypes,
         fields: fields,
+        enableTotalRecordCount: false,
         limit: trackLimit,
-      );
+      ));
 
-      final recentlyFavoritedSongsFuture = api.itemsGet(
+      final recentlyFavoritedSongsFuture = _row(api.itemsGet(
         includeItemTypes: [BaseItemKind.audio],
         sortBy: [ItemSortBy.dateplayed, ItemSortBy.datecreated],
         sortOrder: [SortOrder.descending],
@@ -182,54 +205,48 @@ class MusicDashboardNotifier extends StateNotifier<MusicDashboardModel> {
         isFavorite: true,
         enableImageTypes: enableImageTypes,
         fields: fields,
+        enableTotalRecordCount: false,
         limit: trackLimit,
-      );
+      ));
 
-      final [
-        playlistsResponse,
-        recentlyAddedAlbumsResponse,
-        recentlyAddedSongsResponse,
-        recentlyAddedArtistsResponse,
-        mostPlayedResponse,
-        recentlyPlayedSongsResponse,
-        recentlyFavoritedSongsResponse,
-      ] = await Future.wait([
-        playlistsFuture,
-        recentlyAddedAlbumsFuture,
+      // Shown in the order they have on the page, each as soon as the ones
+      // above it are there: the page fills from the top instead of waiting for
+      // the slowest, and nothing already there is pushed down.
+      final playlists = await playlistsFuture;
+      if (!sameAccount()) return;
+      state = state.copyWith(playlists: playlists?.whereType<PlaylistModel>().toList());
+
+      final recentlyAddedAlbums = await recentlyAddedAlbumsFuture;
+      if (!sameAccount()) return;
+      state = state.copyWith(recentlyAddedAlbums: recentlyAddedAlbums);
+
+      // One row with three tabs.
+      final [added, played, favorited] = await Future.wait([
         recentlyAddedSongsFuture,
-        recentlyAddedArtistsFuture,
-        mostPlayedFuture,
         recentlyPlayedSongsFuture,
         recentlyFavoritedSongsFuture,
       ]);
-
-      final playlists = playlistsResponse.body?.items.whereType<PlaylistModel>().toList() ?? const <PlaylistModel>[];
-      final recentlyAddedAlbums = recentlyAddedAlbumsResponse.body?.items ?? const <ItemBaseModel>[];
-      final recentlyAddedSongs =
-          recentlyAddedSongsResponse.body?.items.whereType<AudioModel>().toList() ?? const <AudioModel>[];
-      final recentlyAddedArtists = recentlyAddedArtistsResponse.body?.items ?? const <ItemBaseModel>[];
-      final mostPlayed = mostPlayedResponse.body?.items ?? const <ItemBaseModel>[];
-      final recentlyPlayedSongs =
-          recentlyPlayedSongsResponse.body?.items.whereType<AudioModel>().toList() ?? const <AudioModel>[];
-      final recentlyFavoritedSongs =
-          recentlyFavoritedSongsResponse.body?.items.whereType<AudioModel>().toList() ?? const <AudioModel>[];
-
+      if (!sameAccount()) return;
       state = state.copyWith(
-        playlists: playlists,
-        recentlyAddedAlbums: recentlyAddedAlbums,
-        recentlyAddedSongs: recentlyAddedSongs,
-        recentlyPlayedSongs: recentlyPlayedSongs,
-        recentlyAddedArtists: recentlyAddedArtists,
-        mostPlayed: mostPlayed,
-        recentlyFavoritedSongs: recentlyFavoritedSongs,
-        loading: false,
+        recentlyAddedSongs: added?.whereType<AudioModel>().toList(),
+        recentlyPlayedSongs: played?.whereType<AudioModel>().toList(),
+        recentlyFavoritedSongs: favorited?.whereType<AudioModel>().toList(),
       );
-    } catch (_) {
-      state = state.copyWith(loading: false);
+
+      final recentlyAddedArtists = await recentlyAddedArtistsFuture;
+      if (!sameAccount()) return;
+      state = state.copyWith(recentlyAddedArtists: recentlyAddedArtists);
+
+      final mostPlayed = await mostPlayedFuture;
+      if (!sameAccount()) return;
+      state = state.copyWith(mostPlayed: mostPlayed);
+    } finally {
+      if (sameAccount()) state = state.copyWith(loading: false);
     }
   }
 
   void clear() {
+    _accountsLeft++;
     state = const MusicDashboardModel();
   }
 }
