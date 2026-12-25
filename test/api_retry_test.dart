@@ -5,6 +5,8 @@
 // request interceptor only retried the latter: one drop as the app started
 // left Home empty until it was restarted.
 
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -21,11 +23,13 @@ import 'dpad/dpad_fakes.dart';
 
 final _interceptor = Provider((ref) => JellyRequest(ref));
 
-Future<(Response<dynamic>?, Object?, int)> _send(String method, {int drops = 1}) async {
+Future<(Response<dynamic>?, Object?, int)> _send(String method, {int drops = 1, Object? error}) async {
   var calls = 0;
   final client = MockClient((request) async {
     calls++;
-    if (calls <= drops) throw http.ClientException('Connection closed before full header was received', request.url);
+    if (calls <= drops) {
+      throw error ?? http.ClientException('Connection closed before full header was received', request.url);
+    }
     return http.Response('{}', 200);
   });
   final container = ProviderContainer(overrides: [
@@ -65,6 +69,12 @@ void main() {
   test('a POST whose connection dropped is not sent twice', () async {
     final (_, error, calls) = await _send('POST');
     expect(error, isA<http.ClientException>());
+    expect(calls, 1);
+  });
+
+  test('a GET that waited out its limit is not sent again', () async {
+    final (_, error, calls) = await _send('GET', error: TimeoutException('No answer from the server'));
+    expect(error, isA<TimeoutException>());
     expect(calls, 1);
   });
 }
