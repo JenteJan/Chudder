@@ -95,11 +95,16 @@ class StudioDetailsNotifier extends StateNotifier<StudioDetails> {
     ])
       ..ignore();
 
+    // What Seerr has goes by the name alone, which the row it was tapped from
+    // mostly knew.
+    final early = state.studio?.name.isNotEmpty == true ? _findMissing() : null;
+
     final studio = await api.usersUserIdItemsItemIdGet(itemId: studioId);
     if (!mounted) return;
     if (studio.isSuccessful && studio.body != null) {
       state = state.copyWith(studio: studio.bodyOrThrow);
     }
+    final missing = early ?? _findMissing();
 
     await Future.wait([
       rows.then((results) {
@@ -110,8 +115,17 @@ class StudioDetailsNotifier extends StateNotifier<StudioDetails> {
           loading: false,
         );
       }),
-      // Both only need the studio: its artwork, then its name.
-      _fetchRemoteLogo().then((_) => mounted ? _fetchFromSeerr() : null),
+      missing.then((found) async {
+        if (found == null) return;
+        final films = await found.films;
+        if (mounted) state = state.copyWith(discoverMovies: films);
+      }),
+      // Only a logo the server cannot name itself is Seerr's: one put up
+      // before the server had answered would be swapped for another.
+      _fetchRemoteLogo().then((_) async {
+        final logo = (await missing)?.logoUrl;
+        if (mounted && state.logoUrl == null && logo != null) state = state.copyWith(logoUrl: logo);
+      }),
     ]);
     if (mounted && state.studio != null) ref.read(shownDetailsProvider).keepStudio(studioId, state);
   }
@@ -149,43 +163,46 @@ class StudioDetailsNotifier extends StateNotifier<StudioDetails> {
   /// TMDB knows studios by company id, and Jellyfin does not record one, so the
   /// name is the only way across. An exact match is required rather than the
   /// first hit: searching "A24" also returns companies that merely contain it.
-  Future<void> _fetchFromSeerr() async {
+  ///
+  /// Null without one; the company's films come after its logo is known.
+  Future<({String? logoUrl, Future<List<SeerrDashboardPosterModel>> films})?> _findMissing() async {
     final name = state.studio?.name;
-    if (name == null || name.isEmpty) return;
-    if (ref.read(userProvider)?.seerrCredentials?.isConfigured != true) return;
+    if (name == null || name.isEmpty) return null;
+    if (ref.read(userProvider)?.seerrCredentials?.isConfigured != true) return null;
 
     final SeerrCompany company;
     try {
       final response = await seerrApi.searchCompany(query: name);
       final companies = response.body?.results ?? const <SeerrCompany>[];
-      if (companies.isEmpty) return;
+      if (companies.isEmpty) return null;
       company = companies.firstWhere(
         (candidate) => candidate.name.toLowerCase() == name.toLowerCase(),
         orElse: () => companies.first,
       );
     } catch (_) {
-      return;
+      return null;
     }
+    return (logoUrl: company.logoUrl, films: _missingFilmsOf(company));
+  }
 
-    // Only if the server could not name one itself.
-    if (state.logoUrl == null && company.logoUrl != null) {
-      state = state.copyWith(logoUrl: company.logoUrl);
-    }
-
-    final missing = <SeerrDashboardPosterModel>[];
-    final seen = <String>{};
-    for (var page = 1; page <= _discoverPages; page++) {
-      final List<SeerrDiscoverItem> items;
+  Future<List<SeerrDashboardPosterModel>> _missingFilmsOf(SeerrCompany company) async {
+    Future<List<SeerrDiscoverItem>> discover(int page) async {
       try {
         final response = await seerrApi.discoverMovies(
           studio: company.id,
           page: page,
           sortBy: 'popularity.desc',
         );
-        items = response.body?.results ?? const [];
+        return response.body?.results ?? const [];
       } catch (_) {
-        break;
+        return const [];
       }
+    }
+
+    final missing = <SeerrDashboardPosterModel>[];
+    final seen = <String>{};
+    final pages = await Future.wait([for (var page = 1; page <= _discoverPages; page++) discover(page)]);
+    for (final items in pages) {
       if (items.isEmpty) break;
 
       for (final item in items) {
@@ -197,7 +214,6 @@ class StudioDetailsNotifier extends StateNotifier<StudioDetails> {
       }
     }
 
-    if (!mounted) return;
-    state = state.copyWith(discoverMovies: missing);
+    return missing;
   }
 }
