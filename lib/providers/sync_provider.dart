@@ -7,6 +7,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart' hide ConnectionState;
 
 import 'package:background_downloader/background_downloader.dart';
+import 'package:chopper/chopper.dart' show ChopperHttpException;
+import 'package:clock/clock.dart';
 import 'package:collection/collection.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
@@ -89,6 +91,10 @@ int _sizeOfDirectory(String path) {
 /// before that is left alone. Not being reached does not count.
 const _extrasTries = 5;
 
+/// How long watch progress the server refused is left before it is offered
+/// again.
+const _refusedProgressRest = Duration(minutes: 5);
+
 /// Every field the server gives for a single item, for asking for many at
 /// once: data.json is what the offline pages read, so a track fetched with
 /// the rest of its album has to hold as much as one fetched alone. Without
@@ -119,6 +125,10 @@ class SyncNotifier extends StateNotifier<SyncSettingsModel> {
   final String subPath = "Synced";
 
   bool updatingSyncStatus = false;
+
+  /// Watch progress the server answered with an error - most often for a title
+  /// it no longer has - and when. It stays marked as not sent.
+  final Map<String, DateTime> _refusedProgress = {};
 
   /// Items being removed, and everything under them. A removal takes a while
   /// (tasks to cancel, folders to delete), and in that time a second press of
@@ -194,19 +204,26 @@ class SyncNotifier extends StateNotifier<SyncSettingsModel> {
     if (updatingSyncStatus) return;
     updatingSyncStatus = true;
     try {
+      // Coming back online asks again.
+      if (ref.read(connectivityStatusProvider) == ConnectionState.offline) return;
       final lastState = (await _db.getUnsyncedItems.get()).where((item) => item.userData != null).toList();
       for (final item in lastState) {
-        if (item.userData == null) continue;
-        final updatedItem =
-            await ref.read(jellyApiProvider).userItemsItemIdUserDataPost(itemId: item.id, body: item.userData);
-        if (updatedItem?.isSuccessful == true) {
-          final syncedItem = item.copyWith(unSyncedData: false);
-          await _db.insertItem(syncedItem);
-        } else {
-          break;
+        // Sent as whoever is signed in by now.
+        if (!mounted || item.userId != ref.read(userProvider)?.id) break;
+        final refused = _refusedProgress[item.id];
+        if (refused != null && clock.now().difference(refused) < _refusedProgressRest) continue;
+        try {
+          await ref.read(jellyApiProvider).userItemsItemIdUserDataPost(itemId: item.id, body: item.userData);
+        } on ChopperHttpException {
+          // An answer, so the rest can still go.
+          _refusedProgress[item.id] = clock.now();
+          continue;
         }
+        _refusedProgress.remove(item.id);
+        await _db.markSent(item);
       }
     } catch (e) {
+      // Not reached: the rest would fail the same way.
       // log('Error updating sync states: $e');
     } finally {
       updatingSyncStatus = false;
@@ -242,6 +259,7 @@ class SyncNotifier extends StateNotifier<SyncSettingsModel> {
       _artwork.wake(newConnection: true);
       filesClient.recycle();
       if (next != ConnectionState.offline) {
+        _refusedProgress.clear();
         updateSyncStates();
         _finishLists();
       }
@@ -260,6 +278,7 @@ class SyncNotifier extends StateNotifier<SyncSettingsModel> {
 
     // All of it is about the rows of the account that was.
     _toStart.clear();
+    _refusedProgress.clear();
     _unfinishedLists.clear();
     _artworkToWrite.clear();
     _extras.clear().ignore();
@@ -737,8 +756,10 @@ class SyncNotifier extends StateNotifier<SyncSettingsModel> {
       (await _db.getUnsyncedItems.get()).where((item) => item.userData != null).length;
 
   Future<List<SyncedItem>> getSiblings(SyncedItem syncedItem) async {
-    if (syncedItem.parentId == null) return [];
-    return getChildren(syncedItem.parentId!);
+    final parentId = syncedItem.parentId;
+    if (parentId == null) return [];
+    await _db.decodeAhead(parentId: parentId);
+    return getChildren(parentId);
   }
 
   Future<SyncedItem?> getSyncedItem(String? id) async {
@@ -1132,6 +1153,8 @@ class SyncNotifier extends StateNotifier<SyncSettingsModel> {
   /// What removing [root] (a playlist, album or artist) would do to its
   /// tracks in [mode], for the dialog to describe before anything happens.
   Future<MusicRemovalPlan> planMusicRemovalFor(SyncedItem root, MusicRemovalMode mode) async {
+    // Which of the downloads are playlists is in their files.
+    await _db.decodeAhead();
     final tracks = (await getNestedChildren(root)).where((child) => child.itemModel is AudioModel).toList();
     final isPlaylist = root.itemModel?.type == FladderItemType.playlist;
 
@@ -1304,15 +1327,24 @@ class SyncNotifier extends StateNotifier<SyncSettingsModel> {
     }
   }
 
-  Future<int> updateItem(SyncedItem item) async {
-    SyncedItem syncedItem = item;
+  /// Keeps the watched state in [item], and tells the server.
+  ///
+  /// Written down first: a server that does not answer takes its time to fail,
+  /// and with the app closed in that time where the film was left was lost.
+  Future<void> updateItem(SyncedItem item) async {
+    if (item.userData == null) return;
+    final offline = ref.read(connectivityStatusProvider) == ConnectionState.offline;
+    await _db.updateUserData(item, quietly: !offline);
+    // [updateSyncStates] sends it once there is a connection.
+    if (offline || !mounted) return;
     try {
-      await ref.read(jellyApiProvider).userItemsItemIdUserDataPost(itemId: syncedItem.id, body: syncedItem.userData);
+      await ref.read(jellyApiProvider).userItemsItemIdUserDataPost(itemId: item.id, body: item.userData);
     } catch (e) {
-      log('Error updating item: ${syncedItem.id}');
-      syncedItem = syncedItem.copyWith(unSyncedData: true);
+      log('Error updating item: ${item.id}');
+      if (mounted) _db.markTablesUpdated({_db.databaseItems});
+      return;
     }
-    return _db.insertItem(syncedItem);
+    if (mounted) await _db.markSent(item);
   }
 
   Future<void> syncSyncedItem(
@@ -1767,13 +1799,18 @@ class SyncNotifier extends StateNotifier<SyncSettingsModel> {
         progress: 0.0,
         lastPlayed: datePlayed ?? DateTime.now().toUtc(),
       );
-      SyncedItem updatedItem = item.copyWith(userData: updatedUserData, unSyncedData: !responseSuccessful);
+      // A mark that was waiting already keeps waiting: this answer was not
+      // about that one.
+      SyncedItem updatedItem =
+          item.copyWith(userData: updatedUserData, unSyncedData: item.unSyncedData || !responseSuccessful);
 
       List<SyncedItem> children = [];
       final shouldUpdateChildren = {FladderItemType.series, FladderItemType.season}.contains(item.itemModel?.type);
       if (shouldUpdateChildren) {
         // Update child items with the same played status, jellyfin server does this was well
-        // when marking a series or season as played
+        // when marking a series or season as played. Not with what
+        // [updateSyncStates] sends, which is about the one item: every
+        // episode goes by itself then.
         children = (await getNestedChildren(item))
             .map((e) => e.copyWith(
                   userData: e.userData?.copyWith(
@@ -1781,6 +1818,7 @@ class SyncNotifier extends StateNotifier<SyncSettingsModel> {
                     playbackPositionTicks: 0,
                     progress: 0.0,
                   ),
+                  unSyncedData: e.unSyncedData || !responseSuccessful,
                 ))
             .toList();
       }
@@ -1795,7 +1833,8 @@ class SyncNotifier extends StateNotifier<SyncSettingsModel> {
     syncedItem.then((item) async {
       if (item == null) return;
       final updatedUserData = item.userData?.copyWith(isFavourite: isFavorite);
-      final updatedItem = item.copyWith(userData: updatedUserData, unSyncedData: !responseSuccessful);
+      final updatedItem =
+          item.copyWith(userData: updatedUserData, unSyncedData: item.unSyncedData || !responseSuccessful);
       await _db.insertItem(updatedItem);
     });
   }

@@ -38,7 +38,7 @@ Future<void> addItemToCollection(BuildContext context, List<ItemBaseModel> item)
           Consumer(
             builder: (context, ref, _) => LookIconButton(
               tooltip: context.localized.refresh,
-              onTap: () => ref.read(collectionsProvider.notifier).setItems(item),
+              onTap: () => ref.read(collectionsProvider.notifier).setItems(item, refresh: true),
               icon: const Icon(IconsaxPlusLinear.refresh),
             ),
           ),
@@ -124,7 +124,7 @@ class _AddToCollectionState extends ConsumerState<AddToCollection> {
                       ),
                       LookIconButton(
                         tooltip: context.localized.refresh,
-                        onTap: () => ref.read(provider.notifier).setItems(widget.items),
+                        onTap: () => ref.read(provider.notifier).setItems(widget.items, refresh: true),
                         icon: const Icon(IconsaxPlusLinear.refresh),
                       ),
                     ],

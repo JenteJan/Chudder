@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:chudder/jellyfin/jellyfin_open_api.swagger.dart';
+import 'package:chudder/providers/collections_provider.dart';
 import 'package:chudder/providers/item_membership_provider.dart';
 
 import 'details_other/fake_jelly_service.dart';
@@ -71,6 +72,48 @@ void main() {
     await answerChildren();
     expect(children(), hasLength(20));
     expect((await answer).map((collection) => collection.id), ['set3']);
+  });
+
+  group('the collections dialog', () {
+    Map<String, bool?> ticks() => {
+          for (final entry in container.read(collectionsProvider).collections.entries) entry.key.id: entry.value,
+        };
+
+    test('takes what the page behind it looked up, and its refresh asks again', () async {
+      final page = cache.collectionsOf('film');
+      await answerListings(20);
+      await answerChildren();
+      await page;
+      final asked = children().length;
+
+      container.listen(collectionsProvider, (_, _) {});
+      final dialog = container.read(collectionsProvider.notifier);
+      final opened = dialog.setItems([fakeItem('film', BaseItemKind.movie)]);
+      await answerListings(21);
+      await answerChildren();
+      await opened;
+      expect(ticks(), {for (var i = 0; i < 21; i++) 'set$i': i == 3});
+      expect(children().skip(asked).map((call) => call.arg<String>('parentId')), ['set20'], reason: 'made since');
+
+      final again = dialog.setItems([fakeItem('film', BaseItemKind.movie)], refresh: true);
+      await answerListings(21);
+      await answerChildren();
+      await again;
+      expect(children().skip(asked), hasLength(22));
+      expect(ticks()['set3'], isTrue);
+    });
+
+    test('looks for itself when nothing is known, and stops when it is closed', () async {
+      final open = container.listen(collectionsProvider, (_, _) {});
+      final dialog = container.read(collectionsProvider.notifier).setItems([fakeItem('film', BaseItemKind.movie)]);
+      await answerListings(100);
+      expect(children(), hasLength(6));
+      open.close();
+      await settle();
+      await answerChildren();
+      await dialog;
+      expect(children(), hasLength(6));
+    });
   });
 
   test('a page opened once the answer is old gets it at once, and the refresh happens behind it', () async {

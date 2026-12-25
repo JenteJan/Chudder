@@ -16,6 +16,7 @@ import 'package:chudder/providers/track_selection.dart';
 import 'package:chudder/providers/service_provider.dart';
 import 'package:chudder/providers/video_player_provider.dart';
 import 'package:chudder/util/item_base_model/play_item_helpers.dart';
+import 'package:chudder/util/list_extensions.dart';
 
 final _log = Logger('RemoteControl');
 
@@ -118,8 +119,11 @@ Future<List<ItemBaseModel>> _itemsInOrder(WidgetRef ref, List<String> ids) async
   final api = ref.read(jellyApiProvider);
   try {
     if (ids.length == 1) return [?await api.itemOrNull(ids.first)];
-    final found = (await api.itemsGet(ids: ids, recursive: true)).body?.items ?? const <ItemBaseModel>[];
-    final byId = {for (final item in found) item.id: item};
+    final answers =
+        await ids.slices(idsPerRequest).mapConcurrent(3, (some) => api.itemsGet(ids: some, recursive: true));
+    final byId = {
+      for (final answer in answers) for (final item in answer.body?.items ?? const <ItemBaseModel>[]) item.id: item,
+    };
     return ids.map((id) => byId[id]).nonNulls.toList();
   } catch (error) {
     _log.warning('Remote play: could not fetch its items: $error');

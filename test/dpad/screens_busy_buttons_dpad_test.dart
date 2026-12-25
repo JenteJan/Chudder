@@ -119,7 +119,7 @@ class _Collections extends BoxSetNotifier {
   _Collections(super.ref);
 
   @override
-  Future<void> setItems(List<ItemBaseModel> items) async {
+  Future<void> setItems(List<ItemBaseModel> items, {bool refresh = false}) async {
     state = state.copyWith(
       items: items,
       isLoading: false,

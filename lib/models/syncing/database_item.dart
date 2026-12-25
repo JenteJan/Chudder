@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:developer';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart' show kIsWeb;
@@ -57,6 +58,23 @@ class AppDatabase extends _$AppDatabase {
   @override
   int get schemaVersion => 1;
 
+  /// The tables as they are, with an index for finding what is under a show,
+  /// an album or a season: each such question read every row there is.
+  ///
+  /// Not a new schema version: an older version of the app opens the same file
+  /// as before, and one without the index is only slower.
+  @override
+  MigrationStrategy get migration => MigrationStrategy(beforeOpen: (_) async {
+        try {
+          await customStatement(
+            'CREATE INDEX IF NOT EXISTS database_items_parent ON database_items (user_id, parent_id)',
+          );
+        } catch (e) {
+          // A full disk, for one: the downloads open without it.
+          log('No index on the downloads: $e');
+        }
+      });
+
   Future<void> clearDatabase() async {
     final dbPath = await getApplicationSupportDirectory();
     final dbFile = File(p.join(dbPath.path, '$_databseName.sqlite'));
@@ -107,10 +125,12 @@ class AppDatabase extends _$AppDatabase {
       .map(databaseConverter);
 
   /// Reads the files of every row there is - or, with [downloadedOnly], of
-  /// those [getDownloadedItems] is about to give - away from the screen's
-  /// thread, before [databaseConverter] needs them.
-  Future<void> decodeAhead({bool downloadedOnly = false}) async {
-    final mine = databaseItems.userId.equals(userId);
+  /// those [getDownloadedItems] is about to give, or, with [parentId], those
+  /// [getChildren] is - away from the screen's thread, before
+  /// [databaseConverter] needs them.
+  Future<void> decodeAhead({bool downloadedOnly = false, String? parentId}) async {
+    var mine = databaseItems.userId.equals(userId);
+    if (parentId != null) mine = mine & databaseItems.parentId.equals(parentId);
     final rows = await (selectOnly(databaseItems)
           ..addColumns([databaseItems.id, databaseItems.path])
           ..where(downloadedOnly ? mine & databaseItems.fileSize.isBiggerThanValue(0) : mine))
@@ -174,6 +194,34 @@ class AppDatabase extends _$AppDatabase {
       subtitles: row.subtitles,
     ));
   }
+
+  /// Writes the watched state in [item] and nothing else, marked as not sent
+  /// yet. [quietly] leaves what follows the downloads to hear of it at the
+  /// write that comes after. A row that has gone stays gone.
+  Future<void> updateUserData(SyncedItem item, {bool quietly = false}) async {
+    final row = toDataBaseItem(item);
+    await customUpdate(
+      'UPDATE database_items SET user_data = ?, un_synced_data = 1 WHERE id = ? AND user_id = ? AND path = ?',
+      variables: [Variable(row.userData.value), Variable(item.id), Variable(item.userId), Variable(item.path ?? '')],
+      updates: quietly ? const {} : {databaseItems},
+      updateKind: UpdateKind.update,
+    );
+  }
+
+  /// Takes the not-sent mark off the row of [item], whose watched state the
+  /// server has now. Not when that has changed since [item] was read: the
+  /// change is still to be sent.
+  Future<void> markSent(SyncedItem item) => transaction(() async {
+        final mine = databaseItems.id.equals(item.id) & databaseItems.userId.equals(item.userId);
+        final stored = await (selectOnly(databaseItems)
+              ..addColumns([databaseItems.userData])
+              ..where(mine))
+            .map((found) => found.read(databaseItems.userData))
+            .getSingleOrNull();
+        if (stored == null || jsonDecode(stored) != item.userData?.toJson()) return;
+        await (update(databaseItems)..where((_) => mine))
+            .write(const DatabaseItemsCompanion(unSyncedData: Value(false)));
+      });
 
   /// Every download's folder and artwork, for [SyncedArtwork]. Two columns
   /// and no [databaseConverter], which would read each row's data.json.
