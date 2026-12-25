@@ -132,7 +132,7 @@ class CardPreviewController {
   /// playback itself on this connection.
   bool _fitsConnection(ItemBaseModel item) {
     final connection = ref.read(connectivityStatusProvider);
-    if (connection == ConnectionState.mobile) return false;
+    if (ref.read(connectivityStatusProvider.notifier).onMobileData) return false;
     final settings = ref.read(videoPlayerSettingsProvider);
     final limit = selectPlaybackBitrate(
       homeInternet: connection.homeInternet,

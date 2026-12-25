@@ -267,7 +267,15 @@ class ConnectivityStatus extends _$ConnectivityStatus {
     return ConnectionState.mobile;
   }
 
+  bool _osSaysMobile = false;
+
+  /// Whether the system itself says this is mobile data. The state alone does
+  /// not: it is [ConnectionState.mobile] too as long as the system names no
+  /// network, which some PCs never do.
+  bool get onMobileData => state == ConnectionState.mobile && _osSaysMobile;
+
   void _onOsConnectivityEvent(List<ConnectivityResult> result) {
+    _osSaysMobile = result.contains(ConnectivityResult.mobile);
     _connectivityLog.info('OS connectivity event: $result (state=$state)');
     // Offline means "the server is unreachable", not "there is no
     // internet" — an OS event announcing wifi/mobile is no proof the
@@ -549,6 +557,7 @@ class ConnectivityStatus extends _$ConnectivityStatus {
     // The provider can be disposed while either answer is on its way (a
     // signed-out account, a finished test); its state is gone with it.
     if (!ref.mounted) return;
+    if (_hasNetwork(connectivityResult)) _osSaysMobile = connectivityResult.contains(ConnectivityResult.mobile);
     final startedAt = clock.now();
     final reachable = await probeServer(serverUrl);
     if (!ref.mounted) return;

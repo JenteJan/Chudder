@@ -31,8 +31,11 @@ class _User extends User {
 }
 
 class _On extends ConnectivityStatus {
-  _On(this.connection);
+  _On(this.connection, {this.named = true});
   final ConnectionState connection;
+  final bool named;
+  @override
+  bool get onMobileData => named && connection == ConnectionState.mobile;
   @override
   ConnectionState build() => connection;
 }
@@ -81,13 +84,14 @@ void main() {
   ProviderContainer container({
     ConnectionState connection = ConnectionState.wifi,
     Bitrate home = Bitrate.original,
+    bool named = true,
   }) {
     final made = ProviderContainer(
       overrides: [
         userProvider.overrideWith(_User.new),
         serverUrlProvider.overrideWith((ref) => 'https://media.example.com'),
         offlineStateProvider.overrideWithValue(false),
-        connectivityStatusProvider.overrideWith(() => _On(connection)),
+        connectivityStatusProvider.overrideWith(() => _On(connection, named: named)),
         homeSettingsProvider.overrideWith(_Home.new),
         lowMemoryProvider.overrideWith(_Memory.new),
         videoPlayerSettingsProvider.overrideWith(
@@ -153,6 +157,11 @@ void main() {
   test('no preview over mobile data', () {
     final app = container(connection: ConnectionState.mobile);
     expect(app.read(cardPreviewProvider).canPreview(film(app)), isFalse);
+  });
+
+  test('a preview on a PC whose system names no network', () {
+    final app = container(connection: ConnectionState.mobile, named: false);
+    expect(app.read(cardPreviewProvider).canPreview(film(app)), isTrue);
   });
 
   test('no preview of a film above the quality set for the connection', () {
