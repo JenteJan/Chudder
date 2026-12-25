@@ -28,4 +28,19 @@ void main() {
     // refuses to delete an open file).
     archiveFile.deleteSync();
   });
+
+  test('the pages of books left open long ago go, and nothing else', () async {
+    final temporary = await Directory.systemTemp.createTemp('book_pages_test');
+    addTearDown(() => temporary.delete(recursive: true));
+    final book = Directory('${temporary.path}/chudder-book-1234-0')..createSync();
+    File('${book.path}/001.jpg').writeAsBytesSync([1, 2, 3]);
+    final other = Directory('${temporary.path}/another-program')..createSync();
+
+    await clearLeftBooks(temporary);
+    expect(book.existsSync(), isTrue, reason: 'another copy of the app may have it open');
+
+    await clearLeftBooks(temporary, now: DateTime.now().add(const Duration(days: 8)));
+    expect(book.existsSync(), isFalse);
+    expect(other.existsSync(), isTrue);
+  });
 }
