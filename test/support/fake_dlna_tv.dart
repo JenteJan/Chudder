@@ -72,7 +72,7 @@ class FakeDlnaTv {
   /// Writes values as `<CurrentVolume dt:dt="ui2">`.
   final bool volumeAttributes;
 
-  late final HttpServer _server;
+  late HttpServer _server;
   final HttpClient _client = HttpClient();
 
   String state = 'NO_MEDIA_PRESENT';
@@ -85,11 +85,19 @@ class FakeDlnaTv {
   final Stopwatch _clock = Stopwatch();
 
   Uri _at(String path) => Uri.parse('http://127.0.0.1:${_server.port}$path');
+  /// Its service crashed and came back on another port.
+  Future<void> moves() async {
+    await _server.close(force: true);
+    await _listen();
+  }
+
   Uri get avTransport => _at('/avt');
   Uri get renderingControl => _at('/rc');
   Uri get renderingControlDescription => _at('/rc.xml');
 
-  Future<void> start() async {
+  Future<void> start() => _listen();
+
+  Future<void> _listen() async {
     _server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     _server.listen(_handle);
   }

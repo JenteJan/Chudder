@@ -32,11 +32,45 @@ final _log = Logger('Cast.dlna');
 /// on the remote device; this class sends commands and polls the renderer's
 /// transport/position state back into a [PlayerState] stream.
 class DlnaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPlayer, FedPlayer {
-  DlnaPlayer(this.renderer, this._streamBuilder,
+  DlnaPlayer(this._renderer, this._streamBuilder,
       {this.image, this.castServerBase, this.onSessionEnded, RemoteStreamLadder? ladder})
       : _ladder = ladder ?? RemoteStreamLadder();
 
-  final DlnaRenderer renderer;
+  DlnaRenderer get renderer => _renderer;
+  DlnaRenderer _renderer;
+
+  /// Looks for the television with an id: webOS starts its service again on
+  /// another port after a crash, and refused every command at the old one.
+  @visibleForTesting
+  Future<DlnaRenderer?> Function(String id) find = DlnaDiscovery.find;
+  Future<void>? _finding;
+  DateTime? _soughtAt;
+
+  /// Addresses a command was refused at: nothing listens there any more.
+  final _refusedAt = <Uri>{};
+
+  /// Where [url] is now, when its television refused the connection and is
+  /// found at another address; null when it is not.
+  Future<Uri?> _movedTo(Uri url) async {
+    if (!_refusedAt.remove(url) || _disposed) return null;
+    final before = _renderer;
+    final sought = _soughtAt;
+    if (_finding == null && (sought == null || time.clock.now().difference(sought) > const Duration(seconds: 10))) {
+      _soughtAt = time.clock.now();
+      _finding = find(before.id).then((found) {
+        if (found == null || _disposed || found.avTransportControlUrl == _renderer.avTransportControlUrl) return;
+        _log.info('"${found.name}" answers at port ${found.avTransportControlUrl.port} now');
+        _renderer = found;
+      }).whenComplete(() => _finding = null);
+    }
+    await _finding;
+    if (_disposed || identical(before, _renderer)) return null;
+    return url == before.avTransportControlUrl
+        ? _renderer.avTransportControlUrl
+        : url == before.renderingControlUrl
+        ? _renderer.renderingControlUrl
+        : null;
+  }
 
   /// Item backdrop/poster shown behind the casting placeholder (same as the
   /// Chromecast path).
@@ -1629,7 +1663,11 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPlayer,
     bool quiet = false,
   }) async {
     try {
-      return await _soapCall(controlUrl, serviceType, action, innerXml, quiet: quiet).timeout(timeout);
+      final reply = await _soapCall(controlUrl, serviceType, action, innerXml, quiet: quiet).timeout(timeout);
+      if (reply != null) return reply;
+      final moved = await _movedTo(controlUrl);
+      if (moved == null) return null;
+      return await _soapCall(moved, serviceType, action, innerXml, quiet: quiet).timeout(timeout);
     } on TimeoutException {
       if (!_disposed) {
         final message = '$action on "${renderer.name}" went unanswered for ${timeout.inSeconds}s';
@@ -1677,6 +1715,10 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPlayer,
       }
       return text;
     } catch (error) {
+      // Linux, Apple and Windows each have their own number for it.
+      if (error is SocketException && const {111, 61, 10061, 1225}.contains(error.osError?.errorCode)) {
+        _refusedAt.add(controlUrl);
+      }
       _log.warning('$action request to "${renderer.name}" threw: $error');
       return null;
     }

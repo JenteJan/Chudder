@@ -252,6 +252,41 @@ void main() {
     expect(await until(() => tv.state == 'PLAYING' && player.lastState.playing), isTrue);
   });
 
+  group('a TV whose service comes back on another port', () {
+    DlnaRenderer now(String id) =>
+        DlnaRenderer(id: id, name: 'TV', avTransportControlUrl: tv.avTransport, renderingControlUrl: tv.renderingControl);
+
+    test('is found again, and does what it is asked', () async {
+      await cast(FakeDlnaTv());
+      expect(await until(() => player.lastState.playing), isTrue);
+      final asked = <String>[];
+      player.find = (id) async {
+        asked.add(id);
+        return now(id);
+      };
+      await tv.moves();
+      await player.pause();
+      expect(tv.state, 'PAUSED_PLAYBACK');
+      await player.setSubtitleTrack(_subtitle(4), _Playback());
+      expect(await until(() => tv.streams.length == 2), isTrue);
+      expect(asked, ['tv']);
+      expect(ended, 0);
+    });
+
+    test('that stays away is looked for now and then, and the cast ends', () async {
+      await cast(FakeDlnaTv());
+      expect(await until(() => player.lastState.playing), isTrue);
+      var asked = 0;
+      player.find = (id) async {
+        asked++;
+        return null;
+      };
+      await tv.stop();
+      expect(await until(() => ended == 1, seconds: 40), isTrue);
+      expect(asked, inInclusiveRange(1, 5));
+    }, timeout: const Timeout(Duration(minutes: 1)));
+  });
+
   test('paused before the TV had the film: it stays paused, and plays when asked', () async {
     final first = cast(FakeDlnaTv()..takesItsTime = const Duration(milliseconds: 800));
     await until(() => built.isNotEmpty);

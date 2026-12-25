@@ -59,6 +59,23 @@ class DlnaDiscovery {
     'ssdp:all',
   ];
 
+  /// The renderer that calls itself [id], where it answers now; null when it
+  /// says nothing.
+  static Future<DlnaRenderer?> find(String id) {
+    final found = Completer<DlnaRenderer?>();
+    void done([DlnaRenderer? renderer]) {
+      if (!found.isCompleted) found.complete(renderer);
+    }
+
+    unawaited(discover(
+      timeout: const Duration(seconds: 3),
+      onRenderer: (renderer) {
+        if (renderer.id == id) done(renderer);
+      },
+    ).then((_) => done(), onError: (_) => done()));
+    return found.future;
+  }
+
   static Future<List<DlnaRenderer>> discover({
     Duration timeout = const Duration(seconds: 5),
     void Function(DlnaRenderer renderer)? onRenderer,
