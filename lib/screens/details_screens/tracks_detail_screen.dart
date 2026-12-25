@@ -8,6 +8,7 @@ import 'package:chudder/models/item_base_model.dart';
 import 'package:chudder/models/items/audio_model.dart';
 import 'package:chudder/models/playback/playback_queue_source.dart';
 import 'package:chudder/screens/shared/media/track_list.dart';
+import 'package:chudder/util/action_site.dart';
 import 'package:chudder/util/item_base_model/play_item_helpers.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/widgets/shared/look_panel.dart';
@@ -67,6 +68,13 @@ class _TracksDetailsScreenState extends ConsumerState<TracksDetailsScreen> {
     }
   }
 
+  /// Plays the songs listed here, as they are listed: asked for again, an
+  /// instant mix was another mix, and always began at its first song.
+  Future<void> _play(BuildContext context, {AudioModel? from}) async {
+    await playAudioQueue(ActionSite.of(context), tracks, first: from, queueSource: widget.queueSource);
+    if (context.mounted) Navigator.of(context).pop();
+  }
+
   @override
   Widget build(BuildContext context) {
     final label = switch (widget.queueSource) {
@@ -95,10 +103,7 @@ class _TracksDetailsScreenState extends ConsumerState<TracksDetailsScreen> {
                 SelectableIconButton(
                   onPressed: isLoading || tracks.isEmpty
                       ? null
-                      : () async {
-                          await widget.queueSource.play(context, ref);
-                          if (context.mounted) Navigator.of(context).pop();
-                        },
+                      : () => _play(context),
                   selected: false,
                   iconWidget: const ChudderPlayIcon(),
                 ),
@@ -114,10 +119,7 @@ class _TracksDetailsScreenState extends ConsumerState<TracksDetailsScreen> {
                   child: TrackList(
                     tracks: tracks,
                     showHeader: false,
-                    onTrackPlayTap: (track) async {
-                      await widget.queueSource.play(context, ref);
-                      if (context.mounted) Navigator.of(context).pop();
-                    },
+                    onTrackPlayTap: (track) => _play(context, from: track),
                   ),
                 ),
               ),

@@ -5,11 +5,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:chudder/models/item_base_model.dart';
 import 'package:chudder/models/items/audio_model.dart';
+import 'package:chudder/models/playback/playback_queue_source.dart';
 import 'package:chudder/providers/connectivity_provider.dart';
 import 'package:chudder/providers/music_dashboard_provider.dart';
 import 'package:chudder/providers/settings/client_settings_provider.dart';
 import 'package:chudder/providers/user_provider.dart';
-import 'package:chudder/providers/video_player_provider.dart';
 import 'package:chudder/providers/views_provider.dart';
 import 'package:chudder/routes/auto_router.gr.dart';
 import 'package:chudder/screens/dashboard/home_refresh.dart';
@@ -283,10 +283,15 @@ class _MusicDashboardScreenState extends ConsumerState<MusicDashboardScreen> {
 
   Future<void> _playTrackFromSection(AudioModel selectedTrack, {required MusicTrackSection section}) async {
     final site = ActionSite.of(context);
-    await site.read(videoPlayerProvider.notifier).init();
-
-    final fetchedQueue = await site.read(musicDashboardProvider.notifier).fetchTrackQueue(section: section);
-    final queue = fetchedQueue.isNotEmpty ? fetchedQueue : <ItemBaseModel>[selectedTrack];
-    await playAudioQueue(site, queue, first: queue.firstWhereOrNull((item) => item.id == selectedTrack.id));
+    final music = site.read(musicDashboardProvider.notifier);
+    await playTrackOf(
+      site,
+      selectedTrack,
+      source: MusicSectionQueueSource(
+        fetch: (startIndex, limit) => music.fetchTrackQueue(section: section, startIndex: startIndex, limit: limit),
+        limit: 200,
+      ),
+      shown: 20,
+    );
   }
 }

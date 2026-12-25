@@ -1998,6 +1998,10 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
   /// The stop report of the item that was just left, if it is still on its way.
   Future<void>? _pendingStopReport;
 
+  /// The start report of the song the audio queue went on to last. Its own
+  /// stop goes after it.
+  Future<void>? _queueStartReport;
+
   /// Tells the rows at once what the stop report is about to tell the server:
   /// played just now, and how far, or to the end.
   ///

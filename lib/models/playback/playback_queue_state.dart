@@ -1,4 +1,4 @@
-import 'dart:math' show Random;
+import 'dart:math' show Random, max;
 
 import 'package:chudder/models/item_base_model.dart';
 import 'package:chudder/models/media_playback_model.dart';
@@ -18,6 +18,11 @@ class PlaybackQueueState {
   final String? mainQueueCurrentId;
   final bool playingFromNextUp;
 
+  /// Set while only the first of a long list is here and the rest is still
+  /// being fetched, to whatever fetches it: only that may complete the queue,
+  /// and not once something else plays, which has a queue without it.
+  final Object? growing;
+
   const PlaybackQueueState({
     this.queue = const [],
     this.originalQueue = const [],
@@ -26,6 +31,7 @@ class PlaybackQueueState {
     this.repeatMode = AudioRepeatMode.off,
     this.mainQueueCurrentId,
     this.playingFromNextUp = false,
+    this.growing,
   });
 
   factory PlaybackQueueState.fromQueue(
@@ -274,6 +280,32 @@ class PlaybackQueueState {
     );
   }
 
+  /// The queue once the [whole] list it was [started] from is in: what goes
+  /// before and after put around it. What was added, moved or taken out in
+  /// the meantime stays that way.
+  PlaybackQueueState completedWith(List<ItemBaseModel> whole, {required Set<String> started}) {
+    final byId = {for (final item in whole) item.id: item};
+    final from = max(0, whole.indexWhere((item) => started.contains(item.id)));
+    List<ItemBaseModel> around(List<ItemBaseModel> now) {
+      final here = {for (final item in now) item.id};
+      return [
+        ...whole.take(from).where((item) => !here.contains(item.id)),
+        for (final item in now) byId[item.id] ?? item,
+        ...whole.skip(from).where((item) => !started.contains(item.id) && !here.contains(item.id)),
+      ];
+    }
+
+    return PlaybackQueueState(
+      queue: around(queue),
+      originalQueue: List<ItemBaseModel>.unmodifiable(around(originalQueue)),
+      nextUpQueue: nextUpQueue,
+      shuffleEnabled: shuffleEnabled,
+      repeatMode: repeatMode,
+      mainQueueCurrentId: mainQueueCurrentId,
+      playingFromNextUp: playingFromNextUp,
+    );
+  }
+
   PlaybackQueueState clearNextUp() {
     if (nextUpQueue.isEmpty) return this;
     return copyWith(nextUpQueue: const []);
@@ -405,6 +437,7 @@ class PlaybackQueueState {
     AudioRepeatMode? repeatMode,
     String? mainQueueCurrentId,
     bool? playingFromNextUp,
+    Object? growing,
   }) {
     return PlaybackQueueState(
       queue: queue ?? this.queue,
@@ -414,6 +447,7 @@ class PlaybackQueueState {
       repeatMode: repeatMode ?? this.repeatMode,
       mainQueueCurrentId: mainQueueCurrentId ?? this.mainQueueCurrentId,
       playingFromNextUp: playingFromNextUp ?? this.playingFromNextUp,
+      growing: growing ?? this.growing,
     );
   }
 }

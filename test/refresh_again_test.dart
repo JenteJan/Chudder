@@ -23,11 +23,10 @@ void main() {
         home: Scaffold(
           body: RefreshIndicator(
             key: key,
-            onRefresh: () async {
-              again.started();
+            onRefresh: () => again.run(() async {
               runs++;
               await Future<void>.delayed(const Duration(seconds: 2));
-            },
+            }),
             child: ListView(children: const [SizedBox(height: 40)]),
           ),
         ),
@@ -66,10 +65,9 @@ void main() {
         home: Scaffold(
           body: RefreshIndicator(
             key: key,
-            onRefresh: () async {
-              again.started();
+            onRefresh: () => again.run(() async {
               runs++;
-            },
+            }),
             child: ListView(children: const [SizedBox(height: 40)]),
           ),
         ),

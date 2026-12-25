@@ -67,6 +67,9 @@ class Catalogue {
   /// What the collection holds. Four films; a render that needs a collection
   /// of several rows hands it more.
   List<String> collectionMembers = const ['movie-0', 'movie-4', 'movie-8', 'movie-12'];
+
+  /// What each playlist holds, in its order. None, unless a render has some.
+  final Map<String, List<String>> playlists = {};
   final List<BaseItemDto> people = [];
 
   List<BaseItemDto> get all => byId.values.toList();
@@ -1299,7 +1302,8 @@ class ScreenFakeApi implements JellyfinOpenApi {
         final item = cat.byId[a[#itemId]];
         return _f(PlaybackInfoResponse(mediaSources: item?.mediaSources ?? const [], playSessionId: 'play'));
       case 'playlistsPlaylistIdItemsGet':
-        return _f(const BaseItemDtoQueryResult(items: []));
+        if (cat.fails?.call(name, a) ?? false) return Future<Never>.error(Exception('connection lost'));
+        return _f(_page([for (final id in cat.playlists[a[#playlistId]] ?? const <String>[]) cat.get(id)], a));
       case 'localizationCulturesGet':
         return _f<List<CultureDto>>([
           const CultureDto(

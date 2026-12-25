@@ -229,7 +229,7 @@ extension AudioQueueHandler on MediaControlsWrapper {
     if (isChangingItem && !remoteReportsProgress) {
       final stopPosition = _player?.lastState.position ?? Duration.zero;
       final stopDuration = _player?.lastState.duration ?? currentModel.item.overview.runTime;
-      await currentModel.playbackStopped(stopPosition, stopDuration, ref);
+      _pendingStopReport = _reportSongStopped(currentModel, stopPosition, stopDuration, after: _queueStartReport);
     }
 
     final nextModel = await ref.read(playbackModelHelper).createPlaybackModel(
@@ -282,11 +282,26 @@ extension AudioQueueHandler on MediaControlsWrapper {
       ref.read(windowTitleProvider.notifier).setPlayTitle(item.windowTitle(context.localized));
     }
 
-    if (!remoteReportsProgress) {
-      await updatedModel.playbackStarted(startPosition, ref);
-    }
+    if (!remoteReportsProgress) _queueStartReport = _reportStarted(updatedModel, startPosition);
     unawaited(ref.read(audioLyricsProvider.notifier).loadForTrack(item.id));
     await _refreshMediaControls(model: updatedModel, playing: true);
+  }
+
+  /// Tells the server a song of the queue was left, once it has heard of its
+  /// start. Not waited for by the next song: that one is up a round trip
+  /// sooner, and its own start report waits for this instead.
+  Future<void> _reportSongStopped(
+    PlaybackModel model,
+    Duration position,
+    Duration? duration, {
+    required Future<void>? after,
+  }) async {
+    try {
+      await after;
+      await model.playbackStopped(position, duration, ref);
+    } catch (error) {
+      log('Failed to report a song stopped: $error');
+    }
   }
 
   int? temporaryQueueStartInDisplay({required bool wrapAround}) {
