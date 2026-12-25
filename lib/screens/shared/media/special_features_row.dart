@@ -61,7 +61,7 @@ class SpecialFeaturesRow extends ConsumerWidget {
             specialFeature,
             actions: specialFeature.generateActions(context, ref, exclude: {ItemActions.details}),
           ),
-          actions: specialFeature.generateActions(context, ref, exclude: {ItemActions.details}),
+          actions: () => specialFeature.generateActions(context, ref, exclude: {ItemActions.details}),
         );
       },
     );
@@ -74,7 +74,9 @@ class SpecialFeaturePoster extends ConsumerWidget {
   final Function()? onTap;
   final Function()? onLongPress;
   final bool blur;
-  final List<ItemAction> actions;
+
+  /// What the card's menu offers, made when it is opened.
+  final List<ItemAction> Function() actions;
   final Function(bool value)? onFocusChanged;
   final Object? heroTag;
 
@@ -110,7 +112,7 @@ class SpecialFeaturePoster extends ConsumerWidget {
               onLongPress: onLongPress,
               onFocusChanged: onFocusChanged,
               onSecondaryTapDown: (details) async {
-                await showItemActionsSheet(context, ref, specialFeature, actions: actions);
+                await showItemActionsSheet(context, ref, specialFeature, actions: actions());
               },
               child: Hero(
                 tag: heroTag ?? UniqueKey(),
@@ -162,12 +164,12 @@ class SpecialFeaturePoster extends ConsumerWidget {
                   ),
               ],
               focusedOverlays: [
-                if (AdaptiveLayout.inputDeviceOf(context) == InputDevice.pointer && actions.isNotEmpty)
+                if (AdaptiveLayout.inputDeviceOf(context) == InputDevice.pointer)
                   ExcludeFocus(
                     child: Align(
                       alignment: Alignment.bottomRight,
                       child: CardHoverOptions(
-                        onPressed: () => showItemActionsSheet(context, ref, specialFeature, actions: actions),
+                        onPressed: () => showItemActionsSheet(context, ref, specialFeature, actions: actions()),
                       ),
                     ),
                   ),

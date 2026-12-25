@@ -278,7 +278,7 @@ class _EpisodePosterState extends ConsumerState<EpisodePosters> {
               onLongPress: () =>
                   showItemActionsSheet(context, ref, episode, actions: episode.generateActions(context, ref)),
               onPlay: () => widget.playEpisode(episode),
-              actions: episode.generateActions(context, ref),
+              actions: () => episode.generateActions(context, ref),
               isCurrentEpisode: widget.selectedEpisode?.id == episode.id,
               tapPlays: widget.currentTapPlays && widget.selectedEpisode?.id == episode.id,
             );
@@ -351,7 +351,9 @@ class EpisodePoster extends ConsumerStatefulWidget {
   /// can hover. Without one the still has no play button.
   final Function()? onPlay;
   final bool blur;
-  final List<ItemAction> actions;
+  /// What the card's menu offers, made when it is opened. Null for a card
+  /// without one.
+  final List<ItemAction> Function()? actions;
   final Function(bool value)? onFocusChanged;
   final bool isCurrentEpisode;
   final Object? heroTag;
@@ -368,7 +370,7 @@ class EpisodePoster extends ConsumerStatefulWidget {
     this.onLongPress,
     this.onPlay,
     this.blur = false,
-    required this.actions,
+    this.actions,
     this.onFocusChanged,
     this.isCurrentEpisode = false,
     this.heroTag,
@@ -390,7 +392,7 @@ class _EpisodePosterTileState extends ConsumerState<EpisodePoster> {
   Function()? get onLongPress => widget.onLongPress;
   Function()? get onPlay => widget.onPlay;
   bool get blur => widget.blur;
-  List<ItemAction> get actions => widget.actions;
+  List<ItemAction> Function()? get actions => widget.actions;
   Function(bool value)? get onFocusChanged => widget.onFocusChanged;
   bool get isCurrentEpisode => widget.isCurrentEpisode;
   Object? get heroTag => widget.heroTag;
@@ -440,7 +442,7 @@ class _EpisodePosterTileState extends ConsumerState<EpisodePoster> {
                   onFocusChanged?.call(focused);
                 },
                 onSecondaryTapDown: (details) async {
-                  await showItemActionsSheet(context, ref, episode, actions: actions);
+                  await showItemActionsSheet(context, ref, episode, actions: actions?.call() ?? const []);
                 },
                 child: Hero(
                   tag: heroTag ?? UniqueKey(),
@@ -544,12 +546,12 @@ class _EpisodePosterTileState extends ConsumerState<EpisodePoster> {
                         child: CardHoverPlay(onPressed: onPlay),
                       ),
                     ),
-                  if (inputDevice == InputDevice.pointer && actions.isNotEmpty)
+                  if (inputDevice == InputDevice.pointer && actions != null)
                     ExcludeFocus(
                       child: Align(
                         alignment: Alignment.bottomRight,
                         child: CardHoverOptions(
-                          onPressed: () => showItemActionsSheet(context, ref, episode, actions: actions),
+                          onPressed: () => showItemActionsSheet(context, ref, episode, actions: actions?.call()),
                         ),
                       ),
                     ),
