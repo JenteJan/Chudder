@@ -172,7 +172,11 @@ class JellyRequest implements Interceptor {
         final isConnectionError = _isConnectionError(e);
         // A ClientException may come after the request was sent; only what
         // can be sent twice is.
-        final retryable = isConnectionError && (e is! http.ClientException || _isIdempotent(chain.request));
+        // One that waited out its limit has been sent twice already.
+        final retryable =
+            isConnectionError &&
+            e is! TimeoutException &&
+            (e is! http.ClientException || _isIdempotent(chain.request));
         if (!retryable || attempt == _maxRetries) {
           // Only a connection failure is evidence of being offline. Anything
           // else - a parse error, a server error - says nothing about the

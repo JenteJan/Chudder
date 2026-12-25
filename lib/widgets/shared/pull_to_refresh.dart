@@ -354,6 +354,7 @@ class _PullToRefreshState extends ConsumerState<PullToRefresh> {
   }
 
   Future<void> _onIndicatorRefresh() {
+    ref.read(connectivityStatusProvider.notifier).refreshAsked();
     final load = _load;
     if (load == null) return _refresh();
     // The indicator the load brought down has snapped into place. Right after
@@ -451,6 +452,8 @@ class _PullToRefreshState extends ConsumerState<PullToRefresh> {
         onKeyEvent: (node, event) {
           if (event is KeyDownEvent) {
             if (event.logicalKey == LogicalKeyboardKey.f5) {
+              // With the indicator down already, show() only waits with it.
+              ref.read(connectivityStatusProvider.notifier).refreshAsked();
               refreshKey.currentState?.show();
               return KeyEventResult.handled;
             }
