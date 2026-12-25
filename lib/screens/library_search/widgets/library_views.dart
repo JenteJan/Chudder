@@ -272,7 +272,7 @@ class _LibraryViewsState extends ConsumerState<LibraryViews> {
         }
 
         if (groupByType != GroupBy.none) {
-          final groupedItems = groupItemsBy(context, items, groupByType);
+          final groupedItems = _grouped(context);
           return SliverMainAxisGroup(
               slivers: groupedItems.entries.map(
             (element) {
@@ -327,7 +327,7 @@ class _LibraryViewsState extends ConsumerState<LibraryViews> {
           );
         }
         if (groupByType != GroupBy.none) {
-          final groupedItems = groupItemsBy(context, items, groupByType);
+          final groupedItems = _grouped(context);
           return SliverMainAxisGroup(
               slivers: groupedItems.entries.map(
             (element) {
@@ -361,7 +361,7 @@ class _LibraryViewsState extends ConsumerState<LibraryViews> {
               ),
             );
         if (groupByType != GroupBy.none) {
-          final groupedItems = groupItemsBy(context, items, groupByType);
+          final groupedItems = _grouped(context);
           return SliverMainAxisGroup(
               slivers: groupedItems.entries.map(
             (element) {
@@ -426,6 +426,14 @@ class _LibraryViewsState extends ConsumerState<LibraryViews> {
     );
   }
 
+  final _groups = LibraryGroups();
+
+  Map<String, List<ItemBaseModel>> _grouped(BuildContext context) => _groups.of(
+        items,
+        (groupByType, Localizations.localeOf(context)),
+        () => groupItemsBy(context, items, groupByType),
+      );
+
   Map<String, List<ItemBaseModel>> groupItemsBy(BuildContext context, List<ItemBaseModel> list, GroupBy groupOption) {
     switch (groupOption) {
       case GroupBy.dateAdded:
@@ -480,6 +488,44 @@ class _LibraryViewsState extends ConsumerState<LibraryViews> {
         action.call();
         break;
     }
+  }
+}
+
+/// A library's titles in their groups, as last made.
+///
+/// The view is built about three times for every page that loads, and with a
+/// few thousand titles putting them all in their groups each time was felt in
+/// a fling.
+class LibraryGroups {
+  List<ItemBaseModel>? _items;
+  Object? _by;
+  Map<String, List<ItemBaseModel>> _groups = const {};
+
+  /// The groups of [items] made [by] something, from [make] when the ones at
+  /// hand are not those.
+  Map<String, List<ItemBaseModel>> of(
+    List<ItemBaseModel> items,
+    Object by,
+    Map<String, List<ItemBaseModel>> Function() make,
+  ) {
+    if (_by != by || !_isLast(items)) {
+      _groups = make();
+      _items = items;
+      _by = by;
+    }
+    return _groups;
+  }
+
+  /// The page may hand over a new list of the very same titles, when it leaves
+  /// the empty shows out.
+  bool _isLast(List<ItemBaseModel> items) {
+    final last = _items;
+    if (identical(last, items)) return true;
+    if (last == null || last.length != items.length) return false;
+    for (var i = 0; i < items.length; i++) {
+      if (!identical(last[i], items[i])) return false;
+    }
+    return true;
   }
 }
 
