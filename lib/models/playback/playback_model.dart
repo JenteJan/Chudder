@@ -354,7 +354,8 @@ class PlaybackModelHelper {
   /// Called near the end of [current] (see [nextItemIsDue]); a second call
   /// for the same next item does nothing.
   ///
-  /// Not in a group, whose next item is the server's to name and load; not
+  /// Not in a group, whose next item is the server's to name (see
+  /// [SyncPlayController.prepareNext]); not
   /// offline or for a file on the device, which go their own ways; and a
   /// transcode's stream is not opened ahead - that would set the server
   /// converting a film nobody may watch.
@@ -757,6 +758,11 @@ class PlaybackModelHelper {
     /// play pressed among the downloads means. Without a copy on disk it plays
     /// the usual way.
     bool preferDownloaded = false,
+
+    /// Let the server open a source that has to be opened first, as a
+    /// channel's does. Not for an item that may never play: only a play that
+    /// ends closes it again. Such a source then makes no server model.
+    bool openLiveStream = true,
   }) async {
     try {
       if (item == null) return null;
@@ -904,6 +910,7 @@ class PlaybackModelHelper {
           libraryQueue: queueRequest,
           queueSource: effectiveQueueSource,
           startPosition: actualStartPosition,
+          openLiveStream: openLiveStream,
         );
         await queueRequest;
         return model;
@@ -983,6 +990,7 @@ class PlaybackModelHelper {
     required Future<List<ItemBaseModel>> libraryQueue,
     PlaybackQueueSource? queueSource,
     Duration? startPosition,
+    bool openLiveStream = true,
   }) async {
     try {
       final userId = ref.read(userProvider)?.id;
@@ -1063,7 +1071,7 @@ class PlaybackModelHelper {
               audioStreamIndex ?? (type == PlaybackType.tv ? null : newStreamModel?.fileAudioStream?.index),
           subtitleStreamIndex: serverSubtitleIndex(subStreamIndex),
           enableTranscoding: true,
-          autoOpenLiveStream: true,
+          autoOpenLiveStream: openLiveStream,
           deviceProfile: type != PlaybackType.tv
               ? withPictureSubtitlesDrawnIn(
                   await loadVideoProfile(ref, browser: newStreamModel?.currentVersionStream?.browser),
@@ -1094,6 +1102,7 @@ class PlaybackModelHelper {
       if (mediaSource == null) {
         return null;
       }
+      if (!openLiveStream && mediaSource.requiresOpening == true) return null;
 
       final mediaStreamsWithUrls = MediaStreamsModel.fromMediaStreamsList(
         playbackInfo.mediaSources,

@@ -12,12 +12,20 @@ import 'package:chudder/models/items/season_model.dart';
 import 'package:chudder/models/items/series_model.dart';
 import 'package:chudder/models/media_playback_model.dart';
 import 'package:chudder/models/playback/direct_playback_model.dart';
+import 'package:chudder/models/playback/next_item_prepare.dart';
 import 'package:chudder/models/playback/playback_model.dart';
 import 'package:chudder/models/playback/playback_queue_state.dart';
+import 'package:chudder/models/playback/transcode_playback_model.dart';
+import 'package:chudder/models/settings/language_preferences_model.dart';
 import 'package:chudder/models/syncplay/syncplay_models.dart';
+import 'package:chudder/profiles/default_profile.dart';
 import 'package:chudder/providers/api_provider.dart';
+import 'package:chudder/providers/connectivity_provider.dart';
 import 'package:chudder/providers/router_provider.dart';
+import 'package:chudder/providers/service_provider.dart';
+import 'package:chudder/providers/settings/language_preferences_provider.dart';
 import 'package:chudder/providers/settings/syncplay_settings_provider.dart';
+import 'package:chudder/providers/settings/video_player_settings_provider.dart';
 import 'package:chudder/providers/syncplay/handlers/syncplay_command_handler.dart';
 import 'package:chudder/providers/syncplay/handlers/syncplay_message_handler.dart';
 import 'package:chudder/providers/syncplay/syncplay_group_gone.dart';
@@ -28,9 +36,35 @@ import 'package:chudder/providers/websocket/jellyfin_websocket.dart';
 import 'package:chudder/providers/websocket/jellyfin_websocket_provider.dart';
 import 'package:chudder/providers/user_provider.dart';
 import 'package:chudder/providers/video_player_provider.dart';
+import 'package:chudder/util/bitrate_helper.dart';
 import 'package:chudder/util/list_extensions.dart';
 import 'package:chudder/l10n/generated/app_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+/// See [SyncPlayController._modelBasis].
+typedef _ModelBasis = ({
+  String? userId,
+  UserConfiguration? userConfiguration,
+  LanguagePreferences languages,
+  LanguageScope? origin,
+  DeviceProfile profile,
+  Bitrate maxHomeBitrate,
+  Bitrate maxInternetBitrate,
+  bool homeInternet,
+  bool casting,
+});
+
+/// The group's next item set up ahead. See [SyncPlayController.prepareNext].
+class _PreparedNext {
+  _PreparedNext({required this.placeId, required this.basis, required this.at});
+
+  final String placeId;
+  final _ModelBasis basis;
+  final DateTime at;
+
+  /// Null until the server has answered.
+  PlaybackModel? model;
+}
 
 /// Controller for SyncPlay synchronized playback
 class SyncPlayController {
@@ -1244,6 +1278,7 @@ class SyncPlayController {
   void _onGroupStopped() {
     log('SyncPlay: the group was stopped; closing the player');
     _groupStops++;
+    _preparedNext = null;
     // Whatever is still loading ends here, and must not stand in for a start
     // of the same item that comes after this.
     _currentlyStartingPlaylistItemId = null;
@@ -1296,6 +1331,7 @@ class SyncPlayController {
   /// leaveGroup, which silently debounced the first `setNewQueue` after
   /// rejoin within 1s.
   void _resetGroupLifecycleState() {
+    _preparedNext = null;
     _lastSetNewQueueAt = null;
     _currentlyStartingPlaylistItemId = null;
     _inFlightStartCompleter = null;
@@ -1571,6 +1607,85 @@ class SyncPlayController {
     // A transcode is set up for the position it was asked at.
     if ((prepared.positionTicks - positionTicks).abs() > ticksPerSecond) return null;
     return prepared.model;
+  }
+
+  _PreparedNext? _preparedNext;
+
+  /// Sets up the group's next item near the end of the one playing, for
+  /// [_startPlayback] to pick up when the group goes on: the item and its
+  /// playback info were asked for only then, one after the other, while
+  /// everybody waited. A second call for the same place in the queue does
+  /// nothing.
+  ///
+  /// The group is told nothing, and the server only answers questions: a
+  /// conversion starts when its stream is opened, which this does not do.
+  void prepareNext() {
+    final itemId = nextQueuedItemId;
+    final placeId = _nextPlaceId;
+    if (!_state.isInGroup || _state.startPlaybackInProgress || itemId == null || placeId == null) return;
+    // Another item here than the group's is about to be replaced, and the
+    // same item once more is not loaded again.
+    final playingId = _ref.read(playBackModel)?.item.id;
+    if (playingId == null || playingId != _state.playingItemId || playingId == itemId) return;
+    if (_ref.read(offlineStateProvider)) return;
+    final asked = _preparedNext;
+    if (asked?.placeId == placeId && identical(asked?.basis.languages, _ref.read(languagePreferencesProvider))) return;
+    log('SyncPlay: setting up the next item $itemId ahead');
+    final next = _preparedNext = _PreparedNext(placeId: placeId, basis: _modelBasis(), at: clock.now());
+    unawaited(_buildNext(next, itemId));
+  }
+
+  Future<void> _buildNext(_PreparedNext next, String itemId) async {
+    try {
+      final item = await _ref.read(jellyApiProvider).itemOrNull(itemId);
+      if (item == null || !identical(_preparedNext, next)) return;
+      final model = await _ref.read(playbackModelHelper).createPlaybackModel(
+            null,
+            item,
+            libraryQueue: _knownGroupQueue(item),
+            startPosition: Duration.zero,
+            itemIsFresh: true,
+            openLiveStream: false,
+          );
+      // A show stands for whichever episode is next by then, and a download
+      // only stood in for a server that did not answer.
+      if (model?.item.id != itemId) return;
+      if (model is DirectPlaybackModel || model is TranscodePlaybackModel) next.model = model;
+    } catch (e) {
+      log('SyncPlay: setting up the next item failed: $e');
+    }
+  }
+
+  /// The server's id for the place in the queue a step forward lands on.
+  String? get _nextPlaceId => groupQueue.placeIds.elementAtOrNull(groupQueue.index + 1);
+
+  /// What a playback model is made from besides the item: made from anything
+  /// else, one set up ahead is not what would be made now.
+  _ModelBasis _modelBasis() {
+    final user = _ref.read(userProvider);
+    final settings = _ref.read(videoPlayerSettingsProvider);
+    return (
+      userId: user?.id,
+      userConfiguration: user?.userConfiguration,
+      languages: _ref.read(languagePreferencesProvider),
+      origin: _ref.read(playbackOriginProvider),
+      profile: _ref.read(videoProfileProvider),
+      maxHomeBitrate: settings.maxHomeBitrate,
+      maxInternetBitrate: settings.maxInternetBitrate,
+      homeInternet: _ref.read(connectivityStatusProvider).homeInternet,
+      casting: _ref.read(videoPlayerProvider).isCasting,
+    );
+  }
+
+  /// The model [prepareNext] made, when it is for the very place the group is
+  /// starting, from the top, and would come out the same now. One still on its
+  /// way is not waited for: its request may be stuck. Handed out once.
+  PlaybackModel? _takePreparedNext(int positionTicks) {
+    final next = _preparedNext;
+    _preparedNext = null;
+    if (next?.model == null || next!.placeId != _state.playlistItemId || positionTicks != 0) return null;
+    if (clock.now().difference(next.at) > PreparedNextItem.maxAge) return null;
+    return next.basis == _modelBasis() ? next.model : null;
   }
 
   /// Leave the current SyncPlay group.
@@ -2399,12 +2514,14 @@ class SyncPlayController {
       // The item is asked for before the player is rebuilt, not after: the
       // two have nothing to do with each other, and the round trip used to
       // wait on the teardown.
-      final prepared = _takePreparedStart(itemId, startPositionTicks);
+      final preparedNext = _takePreparedNext(startPositionTicks);
+      final prepared = _takePreparedStart(itemId, startPositionTicks) ??
+          (preparedNext?.item.id == itemId ? Future.value(preparedNext) : null);
       final api = _ref.read(jellyApiProvider);
       final itemRequest = prepared == null ? (api.usersUserIdItemsItemIdGet(itemId: itemId)..ignore()) : null;
       log(prepared == null
           ? 'SyncPlay: Fetching item from API...'
-          : 'SyncPlay: Using the playback model prepared when play was pressed');
+          : 'SyncPlay: Using the playback model prepared ahead');
       if (!playerRouteAlreadyOpen) {
         // The minimized player's item goes without a stop report too.
         final left = _ref.read(playBackModel);

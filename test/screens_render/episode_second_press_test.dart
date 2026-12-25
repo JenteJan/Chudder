@@ -33,6 +33,7 @@ class _Spy extends PlaybackModelHelper {
     bool itemIsFresh = false,
     bool preferDownloaded = false,
     bool startAheadOfFullItem = false,
+    bool openLiveStream = true,
   }) async {
     if (item != null) asked.add(item.id);
     return null;

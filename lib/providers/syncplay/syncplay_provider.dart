@@ -85,6 +85,9 @@ class SyncPlay extends _$SyncPlay {
   void prepareStart(ItemBaseModel item, Duration startPosition, {List<ItemBaseModel>? queue}) =>
       controller.prepareStart(item, startPosition, queue: queue);
 
+  /// See [SyncPlayController.prepareNext].
+  void prepareNext() => controller.prepareNext();
+
   /// See [SyncPlayController.followGroupIfPlaying].
   void followGroupIfPlaying() => controller.followGroupIfPlaying();
 

@@ -10,6 +10,7 @@ import 'package:chopper/chopper.dart' show Response;
 import 'package:clock/clock.dart';
 import 'package:flutter/material.dart' hide ConnectionState;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/legacy.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -29,6 +30,8 @@ import 'package:chudder/models/playback/direct_playback_model.dart';
 import 'package:chudder/models/playback/playback_model.dart';
 import 'package:chudder/models/playback/playback_recovery.dart';
 import 'package:chudder/models/settings/video_player_settings.dart';
+import 'package:chudder/models/syncing/sync_item.dart';
+import 'package:chudder/models/syncing/sync_settings_model.dart';
 import 'package:chudder/models/syncplay/syncplay_models.dart';
 import 'package:chudder/models/video_stream_model.dart';
 import 'package:chudder/providers/api_provider.dart';
@@ -36,6 +39,7 @@ import 'package:chudder/providers/connectivity_provider.dart';
 import 'package:chudder/providers/service_provider.dart';
 import 'package:chudder/providers/shared_provider.dart';
 import 'package:chudder/providers/syncplay/syncplay_provider.dart';
+import 'package:chudder/providers/sync_provider.dart';
 import 'package:chudder/providers/user_provider.dart';
 import 'package:chudder/providers/video_player_provider.dart';
 import 'package:chudder/providers/syncplay/syncplay_session_record.dart';
@@ -282,6 +286,17 @@ class _User extends User {
   Future<Response<UserData>?> markAsPlayed(bool enable, String itemId) async => null;
 }
 
+/// Nothing is downloaded.
+class _Sync extends StateNotifier<SyncSettingsModel> implements SyncNotifier {
+  _Sync() : super(SyncSettingsModel());
+
+  @override
+  Future<SyncedItem?> getSyncedItem(String? id) async => null;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
 class _Connectivity extends ConnectivityStatus {
   _Connectivity(this.member);
   final SimMember member;
@@ -319,9 +334,26 @@ class _Helper extends PlaybackModelHelper {
     bool itemIsFresh = false,
     bool startAheadOfFullItem = false,
     bool preferDownloaded = false,
+    bool openLiveStream = true,
   }) async {
     if (item == null) return null;
+    member.builds.add((itemId: item.id, startPosition: startPosition, at: clock.now()));
+    if (member.serverModels) {
+      return super.createPlaybackModel(
+        context,
+        item,
+        oldModel: oldModel,
+        libraryQueue: libraryQueue,
+        startPosition: startPosition,
+        itemIsFresh: itemIsFresh,
+        openLiveStream: openLiveStream,
+      );
+    }
     await Future<void>.delayed(member.world.upLatency(member));
+    if (member.buildsToFail > 0) {
+      member.buildsToFail--;
+      return null;
+    }
     final queue = libraryQueue ?? await collectQueue(item);
     final target = item is SeriesModel || item is SeasonModel ? queue.whereType<EpisodeModel>().toList().nextUp : item;
     if (target == null) return null;
@@ -409,6 +441,7 @@ class SimMember {
     container = ProviderContainer(overrides: [
       sharedPreferencesProvider.overrideWithValue(prefs),
       userProvider.overrideWith(() => _User(account)),
+      syncProvider.overrideWith((ref) => _Sync()),
       connectivityStatusProvider.overrideWith(() => _Connectivity(this)),
       jellyApiProvider.overrideWith(() => _Api(this)),
       jellyfinWebSocketControllerProvider.overrideWith(() => SimSocket(this)),
@@ -452,6 +485,16 @@ class SimMember {
   Duration joinDelay = Duration.zero;
   int _connection = 0;
   DateTime _lastDelivery = clock.now();
+
+  /// The playback models this member asked for.
+  final builds = <({String itemId, Duration? startPosition, DateTime at})>[];
+
+  /// How many of its next playback models come to nothing.
+  int buildsToFail = 0;
+
+  /// Its playback models are the app's own, made from what [SimWorld.route]
+  /// answers, instead of a stand-in.
+  bool serverModels = false;
 
   /// How often this member asked for every episode of the show.
   int showsListed = 0;
@@ -539,6 +582,12 @@ class SimWorld {
   final SimServer server;
   final members = <SimMember>[];
 
+  /// Every request that reached the server.
+  final routes = <({DateTime at, String route, Map<String, dynamic> body})>[];
+
+  /// Said of every media source in a PlaybackInfo, over what it says itself.
+  Map<String, Object?> mediaSource = const {};
+
   Duration upLatency(SimMember m) =>
       Duration(milliseconds: m.link.baseMs + (m.link.jitterMs == 0 ? 0 : random.nextInt(m.link.jitterMs)));
   Duration downLatency(SimMember m) => upLatency(m);
@@ -563,6 +612,7 @@ class SimWorld {
     final path = request.url.path;
     debugRoutes?.add('${m.name} ${request.method} ${request.url}');
     final Map<String, dynamic> body = request.body.isEmpty ? {} : json.decode(request.body) as Map<String, dynamic>;
+    routes.add((at: clock.now(), route: path, body: body));
     final s = m.session;
     http.Response ok([Object? value]) => value == null
         ? http.Response('', 204)
@@ -632,7 +682,7 @@ class SimWorld {
     if (info != null) {
       return ok({
         'MediaSources': [
-          {'Id': info[1], 'SupportsDirectPlay': true, 'SupportsDirectStream': true, 'MediaStreams': <Object>[]},
+          {'Id': info[1], 'SupportsDirectPlay': true, 'SupportsDirectStream': true, 'MediaStreams': <Object>[], ...mediaSource},
         ],
       });
     }
