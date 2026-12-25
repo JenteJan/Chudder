@@ -411,6 +411,13 @@ class LibraryEntry {
     return LibraryEntry._(id, jsonEncode(fields), fields, terms);
   }
 
+  /// Whether [data] already says [user] of it. Looked for in the text as it
+  /// is stored: a page has a hundred of them, and nearly all are as they were.
+  bool saysOfUser(UserItemDataDto user) {
+    final compact = compactUserData(user);
+    return compact.isEmpty ? !data.contains('"u":') : data.contains('"u":${jsonEncode(compact)}');
+  }
+
   /// The same thing with what the account has done with it now.
   LibraryEntry withUserData(UserItemDataDto user, LibraryTerms terms) {
     final fields = jsonDecode(data) as Map<String, dynamic>;

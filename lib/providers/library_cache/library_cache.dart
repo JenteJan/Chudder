@@ -620,12 +620,9 @@ class LibraryCache {
       final id = item.id;
       final data = item.userData;
       final entry = id == null ? null : list[id];
-      if (entry == null || data == null || toldSince(id!, asked)) continue;
-      final fresh = compactUserData(data);
-      final kept = entry.withUserData(data, list.terms);
-      if (kept.data == entry.data) continue;
-      list._replace(kept);
-      changed[id] = fresh;
+      if (entry == null || data == null || toldSince(id!, asked) || entry.saysOfUser(data)) continue;
+      list._replace(entry.withUserData(data, list.terms));
+      changed[id] = compactUserData(data);
     }
     final owner = _owner;
     if (changed.isNotEmpty && owner != null) _run(userDataTask(owner, changed)).ignore();

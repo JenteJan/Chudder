@@ -489,6 +489,14 @@ void main() {
     item['UserData'] = {...data.toJson(), 'PlayedPercentage': 50};
     expect(LibraryEntry.fromServer(item, terms).data, entry.data);
     expect(entry.withUserData(data, terms).data, entry.data);
+
+    // Seen in the text itself, for the hundred of a page.
+    expect(entry.saysOfUser(data), isTrue);
+    expect(entry.saysOfUser(const UserItemDataDto(playedPercentage: 50, playCount: 2, key: 'k')), isFalse);
+    expect(entry.saysOfUser(const UserItemDataDto(key: 'k')), isFalse);
+    final untouched = entry.withUserData(const UserItemDataDto(key: 'k'), terms);
+    expect(untouched.saysOfUser(const UserItemDataDto(key: 'k', played: false)), isTrue);
+    expect(untouched.saysOfUser(data), isFalse);
   });
 
   test('a write says what it wrote, not what was kept before', () async {
