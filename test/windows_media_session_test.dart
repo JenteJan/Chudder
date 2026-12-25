@@ -1,0 +1,85 @@
+// Windows' media session is told what changed - a pause, a jump - at once,
+// and the place in the film every few seconds, not at every frame.
+
+import 'dart:async';
+import 'dart:math';
+
+import 'package:fake_async/fake_async.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:smtc_windows/smtc_windows.dart';
+
+import 'package:chudder/providers/video_player_provider.dart';
+import 'package:chudder/wrappers/media_control_wrapper.dart';
+
+import 'syncplay_sim/sim_world.dart';
+
+class _Session implements SMTCWindows {
+  final places = <Duration>[];
+  final statuses = <PlaybackStatus>[];
+
+  @override
+  Future<void> setPosition(Duration position) async => places.add(position);
+
+  @override
+  Future<void> setPlaybackStatus(PlaybackStatus status) async => statuses.add(status);
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => Future<void>.value();
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+  MediaControlsWrapper.useSystemMediaSession = false;
+
+  test('the place now and then, a pause and a jump at once', () async {
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMessageHandler(
+      'dev.flutter.pigeon.wakelock_plus_platform_interface.WakelockPlusApi.toggle',
+      (_) async => const StandardMessageCodec().encodeMessage(<Object?>[null]),
+    );
+    FakeAsync(initialTime: DateTime.utc(2026, 12, 25, 20)).run((async) {
+      final world = SimWorld(Random(3), prefs);
+      final member = SimMember(world, 'pc', Link.lan, prefs);
+      world.members.add(member);
+      final controls = member.container.read(videoPlayerProvider);
+      final session = controls.smtc = _Session();
+      async.elapse(const Duration(milliseconds: 100));
+      unawaited(
+        member.player.loadPlaybackItem(
+          member.lonelyModel(member.firstEpisodes.first),
+          Duration.zero,
+          openFullScreen: true,
+        ),
+      );
+      async.elapse(const Duration(seconds: 5));
+      expect(member.sim.lastState.playing, isTrue);
+      expect(session.statuses.last, PlaybackStatus.playing);
+
+      session.places.clear();
+      session.statuses.clear();
+      async.elapse(const Duration(seconds: 30));
+      expect(session.places.length, inInclusiveRange(5, 7));
+      expect(session.statuses.toSet(), {PlaybackStatus.playing});
+
+      session.places.clear();
+      unawaited(controls.seek(const Duration(minutes: 10)));
+      async.elapse(const Duration(seconds: 1));
+      expect(session.places, isNotEmpty);
+      expect(session.places.last, greaterThan(const Duration(minutes: 9)));
+
+      session.statuses.clear();
+      unawaited(controls.pause());
+      async.elapse(const Duration(seconds: 1));
+      expect(session.statuses.last, PlaybackStatus.paused);
+      unawaited(controls.play());
+      async.elapse(const Duration(seconds: 1));
+      expect(session.statuses.last, PlaybackStatus.playing);
+      world.server.close();
+    });
+  });
+}

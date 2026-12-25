@@ -93,7 +93,6 @@ class _VideoPlayerNextWrapperState extends ConsumerState<VideoPlayerNextWrapper>
   String? _cardFocusedFor;
   late RestartableTimerController timerController = RestartableTimerController(
     const Duration(seconds: 30),
-    const Duration(milliseconds: 33),
     keepsScreenOn: false,
     onTimeout: () {
       if (!inGroup) unawaited(goOnByItself());

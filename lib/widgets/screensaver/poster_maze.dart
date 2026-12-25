@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:collection';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
@@ -489,7 +490,7 @@ class _FlatColumns {
 /// The maze screensaver: a walk through a maze walled with posters from the
 /// library, after the desktop screensaver of the nineties.
 ///
-/// Kept cheap for a television: drawn at most [fps] times a second, posters
+/// Kept cheap for a television: drawn some [fps] times a second, posters
 /// decoded small, and nothing drawn at all while its ticker is muted (the app
 /// in the background, or the screensaver taken away).
 class PosterMaze extends ConsumerStatefulWidget {
@@ -508,7 +509,8 @@ class _PosterMazeState extends ConsumerState<PosterMaze> with SingleTickerProvid
   late final MazeWalker _walker = MazeWalker(random: widget.random);
   late final Ticker _ticker = createTicker(_tick);
   final _Frames _frames = _Frames();
-  Duration _lastFrame = Duration.zero;
+  Duration? _lastFrame;
+  Timer? _rest;
 
   List<ui.Image?> _posters = const [];
   final List<ImageInfo?> _infos = [];
@@ -523,6 +525,7 @@ class _PosterMazeState extends ConsumerState<PosterMaze> with SingleTickerProvid
 
   @override
   void dispose() {
+    _rest?.cancel();
     _ticker.dispose();
     _frames.dispose();
     _release();
@@ -530,11 +533,14 @@ class _PosterMazeState extends ConsumerState<PosterMaze> with SingleTickerProvid
   }
 
   void _tick(Duration elapsed) {
-    final since = elapsed - _lastFrame;
-    // Vsync comes sixty or more times a second; the walk is drawn on only
-    // some of them.
-    if (since.inMicroseconds < Duration.microsecondsPerSecond ~/ widget.fps) return;
-    _lastFrame = elapsed;
+    final now = SchedulerBinding.instance.currentFrameTimeStamp;
+    final since = now - (_lastFrame ?? now);
+    _lastFrame = now;
+    // A ticker left running asks for a frame at every vsync, and the engine
+    // draws the whole screen again for each, moved or not. So it rests until
+    // shortly before the next step is due, and takes the vsync after that.
+    _ticker.stop();
+    _rest = Timer(Duration(microseconds: Duration.microsecondsPerSecond * 5 ~/ (widget.fps * 6)), _ticker.start);
     // A long gap (the ticker muted, a slow frame) is not a leap across the maze.
     _walker.step(math.min(since.inMicroseconds / Duration.microsecondsPerSecond, 0.1));
     _frames.frame();

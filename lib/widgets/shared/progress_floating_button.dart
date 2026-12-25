@@ -24,7 +24,6 @@ bool get _isDesktop {
 }
 
 class RestartableTimerController {
-  late Duration _steps = const Duration(milliseconds: 32);
   RestartableTimer? _timer;
   late Duration _duration = const Duration(seconds: 1);
   late Function()? _onTimeout;
@@ -43,11 +42,15 @@ class RestartableTimerController {
   /// closed left the screen to go dark in the middle of the film.
   final bool keepsScreenOn;
 
-  RestartableTimerController(Duration duration, Duration steps, {Function()? onTimeout, this.keepsScreenOn = true}) {
-    _steps = steps;
+  RestartableTimerController(Duration duration, {Function()? onTimeout, this.keepsScreenOn = true}) {
     _duration = duration;
     _onTimeout = onTimeout;
   }
+
+  /// How often the time left is told: often enough that the ring round the
+  /// button, some 140 pixels long, moves on by about half a pixel. Each step
+  /// draws the screen again.
+  Duration get _step => Duration(milliseconds: (_duration.inMilliseconds ~/ 300).clamp(32, 100));
 
   void playPause() {
     if (_timer?.isActive == true) {
@@ -67,14 +70,15 @@ class RestartableTimerController {
     if (keepsScreenOn && !_isDesktop) {
       WakelockPlus.enable();
     }
+    final step = _step;
     return RestartableTimer(
-      _steps,
+      step,
       () {
-        if (_timeLeft < _steps) {
+        if (_timeLeft < step) {
           setTimeLeft = _duration;
           _onTimeout?.call();
         } else {
-          setTimeLeft = _timeLeft - _steps;
+          setTimeLeft = _timeLeft - step;
         }
         _timer?.reset();
       },
@@ -87,9 +91,12 @@ class RestartableTimerController {
 
   Stream<Duration> get timeLeft => _timeLeftController.stream;
 
-  void setDuration(Duration value) => {
-        _duration = value,
-      };
+  void setDuration(Duration value) {
+    _duration = value;
+    if (_timer?.isActive != true) return;
+    _timer?.cancel();
+    _timer = _startTimer();
+  }
 
   void cancel() {
     if (keepsScreenOn && _timer?.isActive == true) {
@@ -117,7 +124,16 @@ class ProgressFloatingButton extends ConsumerStatefulWidget {
   final RestartableTimerController? controller;
   final Function()? onTimeOut;
   final Function(Duration? newDuration)? onLongPress;
-  const ProgressFloatingButton({this.controller, this.onTimeOut, this.onLongPress, super.key});
+
+  /// Whether it can be seen: faded out, the ring is not drawn for nobody.
+  final bool visible;
+  const ProgressFloatingButton({
+    this.controller,
+    this.onTimeOut,
+    this.onLongPress,
+    this.visible = true,
+    super.key,
+  });
 
   @override
   ConsumerState<ConsumerStatefulWidget> createState() => _ProgressFloatingButtonState();
@@ -125,7 +141,6 @@ class ProgressFloatingButton extends ConsumerStatefulWidget {
 
 class _ProgressFloatingButtonState extends ConsumerState<ProgressFloatingButton> {
   late RestartableTimerController timer;
-  late Duration timeLeft = timer._duration;
   late bool isActive = false;
 
   List<StreamSubscription> subscriptions = [];
@@ -136,11 +151,12 @@ class _ProgressFloatingButtonState extends ConsumerState<ProgressFloatingButton>
     timer = widget.controller ??
         RestartableTimerController(
           const Duration(seconds: 1),
-          const Duration(milliseconds: 32),
           onTimeout: widget.onTimeOut ?? () {},
         );
     subscriptions.addAll([
-      timer.timeLeft.listen((event) => setState(() => timeLeft = event)),
+      timer.timeLeft.listen((_) {
+        if (widget.visible) setState(() {});
+      }),
       timer.isActive.listen((event) => setState(() => isActive = event))
     ]);
   }
@@ -177,7 +193,7 @@ class _ProgressFloatingButtonState extends ConsumerState<ProgressFloatingButton>
             }
           : null,
       child: _CountdownButton(
-        fraction: timer._duration.inMilliseconds == 0 ? 0 : timeLeft.inMilliseconds / timer._duration.inMilliseconds,
+        fraction: timer._duration.inMilliseconds == 0 ? 0 : timer._timeLeft.inMilliseconds / timer._duration.inMilliseconds,
         counting: isActive,
         onTap: isActive ? timer.cancel : timer.play,
       ),

@@ -33,14 +33,13 @@ void main() {
   test("a countdown over a film leaves the player's screen lock alone", () {
     countAndClose(RestartableTimerController(
       const Duration(seconds: 30),
-      const Duration(milliseconds: 33),
       keepsScreenOn: false,
     ));
     expect(toggles, 0);
   });
 
   test('a slideshow keeps the screen on while it runs', () {
-    countAndClose(RestartableTimerController(const Duration(seconds: 5), const Duration(milliseconds: 32)));
+    countAndClose(RestartableTimerController(const Duration(seconds: 5)));
     expect(toggles, 2);
   });
 }

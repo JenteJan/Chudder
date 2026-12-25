@@ -40,7 +40,9 @@ object VideoPlayerObject {
     val endTime = combine(position, duration) { pos, dur ->
         val nowMs = System.currentTimeMillis()
         val remainingMs = (dur - pos).coerceAtLeast(0L)
-        val endMs = nowMs + remainingMs
+        // To the minute, as it is shown: the milliseconds had it asked of the app
+        // anew every second, for the same words.
+        val endMs = (nowMs + remainingMs) / 60_000L * 60_000L
         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
             val instant = java.time.Instant.ofEpochMilli(endMs)
             val zoneId = java.time.ZoneId.systemDefault()

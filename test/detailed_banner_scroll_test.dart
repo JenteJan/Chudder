@@ -213,6 +213,32 @@ void main() {
     expect(shown, hasLength(picked + 1));
   });
 
+  testWidgets('scrolled off the top of the page the banner waits, and goes on once it is seen again', (tester) async {
+    final shown = <String>[];
+    final controller = await _pumpHome(tester, input: InputDevice.pointer, onSelect: (item) => shown.add(item.id));
+    final height = tester.getSize(find.byType(DetailedBanner)).height;
+
+    // Its last strip still in view, it turns.
+    controller.jumpTo(height - 20);
+    await tester.pump();
+    await tester.pump(kDetailedBannerInterval + const Duration(milliseconds: 100));
+    expect(shown, ['banner-1']);
+
+    controller.jumpTo(height + 20);
+    await tester.pump();
+    await tester.pump(kDetailedBannerInterval * 4);
+    expect(find.byType(DetailedBanner, skipOffstage: false), findsOneWidget, reason: 'kept, just above the view');
+    expect(shown, ['banner-1']);
+
+    // Back, the card gets its whole time in view first.
+    controller.jumpTo(0);
+    await tester.pump();
+    await tester.pump(kDetailedBannerInterval - const Duration(milliseconds: 500));
+    expect(shown, ['banner-1']);
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(shown, ['banner-1', 'banner-2']);
+  });
+
   testWidgets('stepping along the row leaves its cards alone and turns the banner once at rest', (tester) async {
     final shown = <String>[];
     await _pumpHome(tester, onSelect: (item) => shown.add(item.id));

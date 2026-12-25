@@ -333,6 +333,7 @@ class _PhotoViewerScreenState extends ConsumerState<PhotoViewerScreen> with Widg
             duration: const Duration(milliseconds: 500),
             opacity: showInterface ? 1 : 0,
             child: PhotoViewerControls(
+              visible: showInterface,
               padding: EdgeInsets.only(top: topPadding, bottom: bottomPadding),
               currentIndex: currentPage,
               itemCount: photos.length,

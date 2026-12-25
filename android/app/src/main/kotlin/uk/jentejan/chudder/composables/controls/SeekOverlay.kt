@@ -18,9 +18,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
 import io.github.rabehx.iconsax.Iconsax
 import io.github.rabehx.iconsax.outline.Refresh
@@ -65,7 +65,9 @@ internal fun BoxScope.SeekOverlay(
             modifier = Modifier
                 .size(65.dp)
                 .scale(scaleX = if (value < 0) 1f else -1f, scaleY = 1f)
-                .rotate(-rotation),
+                // Read as it is drawn: read above, the angle composed all of this
+                // again for every frame of the film, out of sight too.
+                .graphicsLayer { rotationZ = -rotation },
             contentDescription = "SkipLogoRotating",
             tint = Color.White,
 
