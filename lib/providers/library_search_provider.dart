@@ -1825,13 +1825,8 @@ class LibrarySearchNotifier extends StateNotifier<LibrarySearchModel> {
     final site = ActionSite.of(context);
     if (state.selectedPosters.isEmpty) {
       final queueSource = _createMusicQueueSource(shuffle: shuffle);
-      if (queueSource != null) {
-        final started = await _playMusicFromQueueSource(site, queueSource);
-        if (started) {
-          return;
-        } else {
-          site.snack(site.l10n.libraryFetchNoItemsFound);
-        }
+      if (queueSource == null || !await _playMusicFromQueueSource(site, queueSource)) {
+        site.snack(site.l10n.libraryFetchNoItemsFound);
       }
     } else {
       List<ItemBaseModel> itemsToPlay = [];
@@ -1880,15 +1875,18 @@ class LibrarySearchNotifier extends StateNotifier<LibrarySearchModel> {
       );
     }
 
+    if (state.filters.searchQuery.isEmpty && state.filters.favourites != true) return null;
+
+    // What was searched for, or the favourites, of all libraries at once.
     return _buildLibraryMusicQueueSource(
-      parentId: [],
+      parentId: [null],
       recursive: true,
       shuffle: shuffle,
     );
   }
 
   LibraryMusicQueueSource _buildLibraryMusicQueueSource({
-    required List<String> parentId,
+    required List<String?> parentId,
     required bool? recursive,
     required bool shuffle,
   }) {

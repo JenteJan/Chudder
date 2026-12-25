@@ -335,4 +335,27 @@ void main() {
       expect(s.playing, isNull);
     });
   });
+
+  testWidgets('music from a search over all libraries plays what was found', (tester) async {
+    await withLibrary(tester, 'lib-movies', (s) async {
+      final songs = {for (final item in s.r.cat.all) if (item.type == BaseItemKind.audio) item.id!};
+      final page = s.r.container.read(librarySearchProvider(Key(s.library)).notifier);
+      final element = tester.element(find.byType(LibrarySearchScreen).first);
+      Future<void> playFrom(String search) async {
+        page.state = page.state.copyWith(
+          views: {},
+          folderOverwrite: {},
+          filters: page.state.filters.copyWith(searchQuery: search),
+        );
+        unawaited(page.playMusicItems(element, element as WidgetRef));
+        await s.r.settle(rounds: 12);
+      }
+
+      await playFrom('');
+      expect(s.playing, isNull, reason: 'nothing was asked for: not every song there is');
+      await playFrom('a');
+      expect(s.queue, isNotEmpty);
+      expect(songs, containsAll(s.queue));
+    });
+  });
 }
