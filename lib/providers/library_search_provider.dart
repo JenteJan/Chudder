@@ -275,18 +275,18 @@ class LibrarySearchNotifier extends StateNotifier<LibrarySearchModel> {
   /// in [loadMore]. Made again for every first page.
   SortedPagesMerge<String, ItemBaseModel>? _merge;
 
-  LanguageQuery get _languageQuery => LanguageQuery(
-        original: state.filters.originalLanguages.included.toSet(),
-        audio: state.filters.audioLanguages.included.toSet(),
-        subtitles: state.filters.subtitleLanguages.included.toSet(),
+  static LanguageQuery _languageQuery(LibraryFilterModel filters) => LanguageQuery(
+        original: filters.originalLanguages.included.toSet(),
+        audio: filters.audioLanguages.included.toSet(),
+        subtitles: filters.subtitleLanguages.included.toSet(),
       );
 
   /// The ids of [items], once each, narrowed to what the language filters
-  /// keep - after reading the languages of any of them not known yet. Only
+  /// keep (those of [filters], the page's unless given) - after reading the languages of any of them not known yet. Only
   /// these are read, not the whole server.
-  Future<List<String>> _keepLanguages(Iterable<LanguageWanted> items) async {
+  Future<List<String>> _keepLanguages(Iterable<LanguageWanted> items, {LibraryFilterModel? filters}) async {
     final unique = {for (final item in items) item.id: item}.values.toList();
-    final query = _languageQuery;
+    final query = _languageQuery(filters ?? state.filters);
     if (query.isEmpty) return unique.map((item) => item.id).toList();
     await ref.read(languageIndexProvider.notifier).ensure(unique);
     final index = ref.read(languageIndexProvider);
@@ -1697,12 +1697,17 @@ class LibrarySearchNotifier extends StateNotifier<LibrarySearchModel> {
   /// What the page lists, and whether that is [all] of it: with [limit] only
   /// the first of each library, enough to start playing. [from] the page as it
   /// was then, for a list finished once somebody may have filtered it anew.
+  ///
+  /// With a language ticked always all of it: the server cannot say which
+  /// titles are in one, so the list is narrowed here, as the page's is.
   Future<({List<ItemBaseModel> items, bool all})> _loadAllItems({
     bool shuffle = false,
     int? limit,
     LibrarySearchModel? from,
   }) async {
     final state = from ?? this.state;
+    final languages = state.filters.hasLanguageFilters;
+    if (languages) limit = null;
     List<ItemBaseModel> itemsToPlay = [];
     var all = true;
     bool isAll(ServerQueryResult? result) => limit == null || (result?.items.length ?? 0) < limit;
@@ -1755,6 +1760,11 @@ class LibrarySearchNotifier extends StateNotifier<LibrarySearchModel> {
         itemsToPlay = response?.items ?? [];
         all = isAll(response);
       }
+    }
+
+    if (languages) {
+      final keep = (await _keepLanguages(itemsToPlay.map(_languageWanted), filters: state.filters)).toSet();
+      itemsToPlay = itemsToPlay.where((item) => keep.contains(item.id)).toList();
     }
 
     return (items: itemsToPlay, all: all);

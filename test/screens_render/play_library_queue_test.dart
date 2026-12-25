@@ -18,6 +18,7 @@ import 'package:chudder/models/items/media_streams_model.dart';
 import 'package:chudder/models/items/playlist_model.dart';
 import 'package:chudder/models/playback/direct_playback_model.dart';
 import 'package:chudder/models/playback/playback_model.dart';
+import 'package:chudder/providers/language_index_provider.dart';
 import 'package:chudder/providers/library_search_provider.dart';
 import 'package:chudder/providers/syncplay/syncplay_provider.dart';
 import 'package:chudder/providers/video_player_provider.dart';
@@ -32,6 +33,21 @@ import 'harness/fake_play.dart';
 import 'harness/screen_app.dart';
 
 const _count = 90;
+
+/// Every seventh film is in Dutch.
+class _Dutch extends LanguageIndexNotifier {
+  _Dutch(super.ref);
+
+  static bool isDutch(String id) => id.startsWith('zz-') && int.parse(id.substring(3)) % 7 == 0;
+
+  @override
+  Future<void> ensure(Iterable<LanguageWanted> wanted) async => state = LanguageIndex(
+    items: {
+      ...state.items,
+      for (final film in wanted) film.id: LanguageEntry(audio: {isDutch(film.id) ? 'nl' : 'en'}),
+    },
+  );
+}
 
 class _Scene {
   _Scene(this.r, this.library, this.models, this.group);
@@ -105,6 +121,7 @@ void main() {
     String library,
     Future<void> Function(_Scene s) body, {
     bool inGroup = false,
+    LanguageIndexNotifier Function(Ref ref)? languages,
   }) async {
     final r = ScreenRender(tester, look: ButtonLook.values.first, size: ScreenSize.desktop);
     for (var i = 0; i < _count; i++) {
@@ -119,6 +136,7 @@ void main() {
         playbackModelHelper.overrideWith((ref) => models = FakeModels(ref: ref)),
         floatingVideoWindowOverrideProvider.overrideWith((ref) => true),
         syncPlayProvider.overrideWith(() => group),
+        if (languages != null) languageIndexProvider.overrideWith(languages),
         if (inGroup) isSyncPlayActiveProvider.overrideWith((ref) => true),
       ],
       player: FakePlayer.new,
@@ -191,6 +209,19 @@ void main() {
       expect(s.queue, unorderedEquals(s.episodes));
     });
   });
+
+  for (final shuffle in [false, true]) {
+    testWidgets('with a language ticked, only what is in it plays${shuffle ? ', shuffled' : ''}', (tester) async {
+      await withLibrary(tester, 'lib-movies', languages: _Dutch.new, (s) async {
+        final page = s.r.container.read(librarySearchProvider(Key(s.library)).notifier);
+        page.setLanguages(audio: {'nl': true});
+        await s.play(shuffle: shuffle);
+        await s.r.settle(rounds: 80);
+        final dutch = s.titles.where(_Dutch.isDutch);
+        expect(s.queue, shuffle ? unorderedEquals(dutch) : dutch);
+      });
+    });
+  }
 
   testWidgets('something else played meanwhile keeps the queue it has', (tester) async {
     await withLibrary(tester, 'lib-movies', (s) async {
