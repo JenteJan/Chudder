@@ -286,15 +286,7 @@ class AppDatabase extends _$AppDatabase {
     return [for (final id in parentIds) ...?byParent[id]];
   }
 
-  Future<int> insertItem(SyncedItem item) async {
-    final itemExists = await getItem(item.id).getSingleOrNull();
-    if (itemExists != null) {
-      return (update(databaseItems)..where((tbl) => tbl.id.equals(item.id) & tbl.userId.equals(userId)))
-          .write(toDataBaseItem(item));
-    } else {
-      return into(databaseItems).insert(toDataBaseItem(item));
-    }
-  }
+  Future<int> insertItem(SyncedItem item) => into(databaseItems).insertOnConflictUpdate(toDataBaseItem(item));
 
   Future<List<SyncedItem>> getNestedChildren(SyncedItem root) async {
     final itemType = root.createItemModel(ref)?.type;

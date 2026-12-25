@@ -269,12 +269,7 @@ extension EpisodeListExtensions on List<EpisodeModel> {
       groupedItems.putIfAbsent(seasonIndex, () => []).add(this[i]);
     }
 
-    String addPadding(int value) => value.toString().padLeft(6, '0');
-
-    return SplayTreeMap<int, List<EpisodeModel>>.from(
-      groupedItems,
-      (a, b) => addPadding(a).compareTo(addPadding(b)),
-    );
+    return SplayTreeMap<int, List<EpisodeModel>>.from(groupedItems);
   }
 
   /// Where you left off: the episode watched last, by when, not by its
@@ -288,10 +283,13 @@ extension EpisodeListExtensions on List<EpisodeModel> {
     final episodes = where((e) => e.season > 0 && e.status == EpisodeStatus.available).toList();
     if (episodes.isEmpty) return null;
 
-    final last = episodes
-        .where((e) => e.userData.lastPlayed != null && (e.userData.played || e.userData.progress > 0))
-        .sorted((a, b) => a.userData.lastPlayed!.compareTo(b.userData.lastPlayed!))
-        .lastOrNull;
+    EpisodeModel? last;
+    for (final e in episodes) {
+      final played = e.userData.lastPlayed;
+      if (played == null || !(e.userData.played || e.userData.progress > 0)) continue;
+      // The later one in the list where two have the same time.
+      if (last == null || !played.isBefore(last.userData.lastPlayed!)) last = e;
+    }
     if (last != null) {
       if (!last.userData.played) return last;
       // The one after it, seen before or not - a rewatch goes on where it

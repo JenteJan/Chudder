@@ -74,6 +74,22 @@ void main() {
     expect((await answer).map((collection) => collection.id), ['set3']);
   });
 
+  test('the lists of them are asked for by name only, and no further than the first too many', () async {
+    final answer = cache.collectionsOf('film');
+    await answerListings(MembershipCache.maxLookups + 1);
+    expect(await answer, isEmpty);
+
+    final listings = service.named('usersUserIdItemsGet').toList();
+    expect(listings, hasLength(2));
+    for (final listing in listings) {
+      expect(listing.arg<int>('limit'), MembershipCache.maxLookups + 1);
+      expect(listing.arg<bool>('enableImages'), isFalse);
+      expect(listing.arg<bool>('enableUserData'), isFalse);
+      expect(listing.arg<List<ItemFields>>('fields'), isEmpty);
+    }
+    expect(cache.knownCollectionsOf('film'), isNull, reason: 'too many to look in');
+  });
+
   group('the collections dialog', () {
     Map<String, bool?> ticks() => {
           for (final entry in container.read(collectionsProvider).collections.entries) entry.key.id: entry.value,

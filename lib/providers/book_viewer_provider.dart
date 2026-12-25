@@ -10,6 +10,7 @@ import 'package:chopper/chopper.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
 import 'package:http/http.dart' as http;
+import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
 import 'package:chudder/jellyfin/jellyfin_open_api.swagger.dart';
@@ -111,6 +112,30 @@ Future<Response<Stream<List<int>>>> requestBookArchive(ChopperClient client, Str
       responseConverter: (response) => response as Response<Stream<List<int>>>,
     );
 
+/// What the folder of an open book's pages starts with, in the system's
+/// temporary folder.
+const _bookFolder = 'chudder-book-';
+
+/// Deletes the pages in [temporary] of books that were open when the app
+/// ended, hundreds of megabytes for a comic: Windows keeps its temporary
+/// folder as it is. Not those of the last week, which another copy of the app
+/// may have open.
+Future<void> clearLeftBooks(Directory temporary, {DateTime? now}) async {
+  final before = (now ?? DateTime.now()).subtract(const Duration(days: 7));
+  try {
+    await for (final entry in temporary.list(followLinks: false)) {
+      if (entry is! Directory || !p.basename(entry.path).startsWith(_bookFolder)) continue;
+      try {
+        if ((await entry.stat()).modified.isBefore(before)) await entry.delete(recursive: true);
+      } catch (_) {
+        // In use, or somebody else's.
+      }
+    }
+  } catch (e) {
+    log('The pages of old books were not cleared: $e');
+  }
+}
+
 /// Writes the archive [request] answers with to [file], piece by piece, and
 /// stops once [closed] completes. A line that drops halfway starts the
 /// download over, [attempts] times in all. Whatever goes wrong, no half
@@ -178,6 +203,8 @@ class BookViewerNotifier extends StateNotifier<BookViewerModel> {
   Completer<void>? _fetching;
   int _fetches = 0;
 
+  bool _leftoversCleared = false;
+
   void _stopFetching() {
     if (_fetching?.isCompleted == false) _fetching?.complete();
     _fetching = null;
@@ -199,9 +226,13 @@ class BookViewerNotifier extends StateNotifier<BookViewerModel> {
     Directory? directory;
     try {
       final tempDir = (await getTemporaryDirectory()).path;
+      if (!_leftoversCleared) {
+        _leftoversCleared = true;
+        unawaited(clearLeftBooks(Directory(tempDir)));
+      }
       // One of its own for each fetch: the same book closed and opened again
       // must not have its pages cleared away by the fetch that was stopped.
-      directory = await Directory('$tempDir/$bookId-${_fetches++}').create();
+      directory = await Directory('$tempDir/$_bookFolder$bookId-${_fetches++}').create();
       final bookFile = File('${directory.path}/archive.book');
       try {
         await writeBookArchive(

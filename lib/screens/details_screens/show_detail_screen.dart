@@ -442,7 +442,9 @@ class _ShowDetailScreenState extends ConsumerState<ShowDetailScreen> {
     // In order of authority: what you picked, what the episode list says is
     // next, the early stand-in fetched on its own for exactly this moment, and
     // finally whatever handed us the page.
-    final baseHeaderEpisode = selectedEpisode ?? fullest(details?.nextUp) ?? details?.selectedEpisode ?? handedEpisode;
+    // Worked out from every episode there is, so once for the page.
+    final nextUp = details?.nextUp;
+    final baseHeaderEpisode = selectedEpisode ?? fullest(nextUp) ?? details?.selectedEpisode ?? handedEpisode;
 
     // Whatever was last chosen in the pickers, laid over whichever copy of the
     // episode the header is reading. The provider is told as well, but the
@@ -465,7 +467,7 @@ class _ShowDetailScreenState extends ConsumerState<ShowDetailScreen> {
     // where there is nothing to show yet and the page is placeholders anyway.
     final ItemBaseModel? playTarget = headerEpisode ?? details;
 
-    final activeSeason = seasonChosen ? selectedSeason : details?.nextUp?.season;
+    final activeSeason = seasonChosen ? selectedSeason : nextUp?.season;
 
     // What the rating sites know about the show, for the links row.
     final ratingsRequest = details == null ? null : RatingsRow.requestFor(details);
@@ -674,7 +676,7 @@ class _ShowDetailScreenState extends ConsumerState<ShowDetailScreen> {
                     // The show's name or logo picks the episode you left off
                     // at - what the page shows before anything is picked, and
                     // the way back to it.
-                    onTitleClicked: details.nextUp == null ? null : () => _selectEpisode(details.nextUp),
+                    onTitleClicked: nextUp == null ? null : () => _selectEpisode(nextUp),
                     originalTitle: details.originalTitle.isEmpty ? null : details.originalTitle,
                     productionYear: focused
                         ? (selectedEpisode.dateAired != null
@@ -832,7 +834,7 @@ class _ShowDetailScreenState extends ConsumerState<ShowDetailScreen> {
                   allEpisodes: allEpisodes,
                   seasonEpisodes: seasonEpisodes,
                   seasons: details.seasons ?? const [],
-                  selectedEpisode: selectedEpisode ?? details.nextUp,
+                  selectedEpisode: selectedEpisode ?? nextUp,
                   selectedSeason: activeSeason,
                   // Remembered: a show opens as the last one was left.
                   viewType: ref.watch(clientSettingsProvider.select((s) => s.episodeViewType)),

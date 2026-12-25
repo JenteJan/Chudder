@@ -4,7 +4,7 @@
 
 import 'dart:io';
 
-import 'package:drift/drift.dart' show Variable;
+import 'package:drift/drift.dart' show ApplyInterceptor, QueryExecutor, QueryInterceptor, Variable;
 import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -17,6 +17,16 @@ import 'package:chudder/models/syncing/sync_item.dart';
 import 'package:chudder/providers/user_provider.dart';
 
 import 'dpad/dpad_fakes.dart';
+
+class _Reads extends QueryInterceptor {
+  int count = 0;
+
+  @override
+  Future<List<Map<String, Object?>>> runSelect(QueryExecutor executor, String statement, List<Object?> args) {
+    count++;
+    return super.runSelect(executor, statement, args);
+  }
+}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -83,6 +93,30 @@ void main() {
     final after = raw();
     expect(after.$1, before.$1);
     expect(after.$2, before.$2);
+  });
+
+  test('a row is written over without being read first, and only this account\'s', () async {
+    final userId = container.read(userProvider)!.id;
+    final reads = _Reads();
+    final db = container.read(
+      Provider.autoDispose((ref) => AppDatabase(ref, NativeDatabase(file).interceptWith(reads))),
+    );
+    final film = SyncedItem(id: 'film', userId: userId, sortName: 'film', fileSize: 5, path: 'here');
+    await db.insertItem(film);
+    await db.customStatement(
+      "INSERT INTO database_items (user_id, id, sort_name) VALUES ('someone else', 'film', 'theirs')",
+    );
+    reads.count = 0;
+    await db.insertItem(film.copyWith(sortName: 'other', path: null));
+    expect(reads.count, 0);
+    await db.close();
+
+    final rows = {for (final row in raw().$1) row['user_id']: row};
+    expect(rows, hasLength(2));
+    expect(rows[userId]!['sort_name'], 'other');
+    expect(rows[userId]!['file_size'], 5);
+    expect(rows[userId]!['path'], isNull, reason: 'what is gone is written too');
+    expect(rows['someone else']!['sort_name'], 'theirs');
   });
 
   test('a file the index cannot be made in still opens', () async {
