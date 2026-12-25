@@ -1,9 +1,9 @@
-import 'package:async/async.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import 'package:chudder/jellyfin/jellyfin_open_api.swagger.dart';
 import 'package:chudder/providers/api_provider.dart';
 import 'package:chudder/providers/service_provider.dart';
+import 'package:chudder/util/watched_poll.dart';
 
 part 'control_active_tasks_provider.g.dart';
 
@@ -11,28 +11,9 @@ part 'control_active_tasks_provider.g.dart';
 class ControlActiveTasks extends _$ControlActiveTasks {
   JellyService get api => ref.read(jellyApiProvider);
 
-  RestartableTimer? _refreshTimer;
-
   @override
   List<TaskInfo> build() {
-    if (_refreshTimer == null) {
-      _refreshTimer = RestartableTimer(const Duration(seconds: 5), () async {
-        // Rearmed whatever the fetch did: one failed poll (the connection
-        // dropping for a moment) used to end the polling for good.
-        try {
-          await fetchActiveTasks();
-        } catch (_) {
-        } finally {
-          _refreshTimer?.reset();
-        }
-      });
-      fetchActiveTasks();
-    }
-
-    ref.onDispose(() {
-      _refreshTimer?.cancel();
-      _refreshTimer = null;
-    });
+    pollWhileWatched(ref, const Duration(seconds: 5), fetchActiveTasks);
     return [];
   }
 
@@ -41,7 +22,7 @@ class ControlActiveTasks extends _$ControlActiveTasks {
 
   Future<void> fetchActiveTasks() async {
     final activeTasks = (await api.getActiveTasks()).body;
-    state = activeTasks ?? [];
+    if (ref.mounted) state = activeTasks ?? [];
   }
 
   Future<bool> updateTaskTriggers({required String taskId, required List<TaskTriggerInfo> triggers}) async {

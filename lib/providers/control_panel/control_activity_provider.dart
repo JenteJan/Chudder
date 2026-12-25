@@ -1,4 +1,3 @@
-import 'package:async/async.dart';
 import 'package:freezed_annotation/freezed_annotation.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
@@ -9,32 +8,26 @@ import 'package:chudder/models/items/trick_play_model.dart';
 import 'package:chudder/providers/api_provider.dart';
 import 'package:chudder/providers/image_provider.dart';
 import 'package:chudder/providers/service_provider.dart';
+import 'package:chudder/util/watched_poll.dart';
 
 part 'control_activity_provider.freezed.dart';
 part 'control_activity_provider.g.dart';
 
 @riverpod
 class ControlActivity extends _$ControlActivity {
-  RestartableTimer? _refreshTimer;
-
   JellyService get api => ref.read(jellyApiProvider);
 
   @override
   List<ControlActivityModel> build() {
-    if (_refreshTimer == null) {
-      _refreshTimer = RestartableTimer(const Duration(seconds: 2), () async {
-        await fetchActivity();
-        _refreshTimer?.reset();
-      });
-      fetchActivity();
-    }
-
-    ref.onDispose(() {
-      _refreshTimer?.cancel();
-      _refreshTimer = null;
-    });
+    pollWhileWatched(ref, const Duration(seconds: 2), fetchActivity);
     return [];
   }
+
+  /// The previews of what is playing, by item: the same at every round.
+  Map<String, TrickPlayModel> _trickPlay = {};
+
+  Future<TrickPlayModel?> _trickPlayOf(ItemBaseModel item) async =>
+      _trickPlay[item.id] ?? (await api.getTrickPlay(item: item, ref: ref))?.body;
 
   Future<void> fetchActivity() async {
     final activities = (await api.getActiveSessions()).bodyOrThrow
@@ -42,13 +35,12 @@ class ControlActivity extends _$ControlActivity {
         (a, b) => (b.lastActivityDate ?? DateTime.now()).compareTo(a.lastActivityDate ?? DateTime.now()),
       );
 
-    state = await Future.wait(
+    final models = await Future.wait(
       activities.map(
         (activity) async {
           final itemModel =
               activity.nowPlayingItem != null ? ItemBaseModel.fromBaseDto(activity.nowPlayingItem!, ref) : null;
-          final trickPlayModel =
-              activity.nowPlayingItem != null ? (await api.getTrickPlay(item: itemModel, ref: ref))?.body : null;
+          final trickPlayModel = itemModel != null ? await _trickPlayOf(itemModel) : null;
           return ControlActivityModel(
             user: activity.userId != null
                 ? AccountModel(
@@ -76,6 +68,12 @@ class ControlActivity extends _$ControlActivity {
         },
       ),
     );
+    if (!ref.mounted) return;
+    _trickPlay = {
+      for (final model in models)
+        if (model.nowPlayingItem case final item?) item.id: ?model.trickPlay,
+    };
+    state = models;
   }
 }
 
