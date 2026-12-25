@@ -46,16 +46,18 @@ class MediaStreamsModel {
   List<AudioStreamModel> get audioStreams => currentVersionStream?.audioStreams ?? [];
   List<SubStreamModel> get subStreams => currentVersionStream?.subStreams ?? [];
 
+  /// The one a player that is left to itself starts the file with, whatever
+  /// was picked. The server has to be told of it: in a file whose tracks are
+  /// none of them marked as the default it does not look at the sound at all,
+  /// and says that a film plays whose sound does not.
+  AudioStreamModel? get fileAudioStream =>
+      audioStreams.firstWhereOrNull((stream) => stream.isDefault) ?? audioStreams.firstOrNull;
+
   /// Only -1 means somebody turned the audio off. No index at all means the
   /// server never said which track is the default - a film whose tracks carry
   /// no default flag and no language the account asks for - and that is the
   /// first track, not silence. Read as "off", it travelled through a reload
   /// as a remembered selection and muted the film.
-  /// The one a player that is left to itself starts the file with, whatever
-  /// was picked.
-  AudioStreamModel? get fileAudioStream =>
-      audioStreams.firstWhereOrNull((stream) => stream.isDefault) ?? audioStreams.firstOrNull;
-
   AudioStreamModel? get currentAudioStream {
     if (defaultAudioStreamIndex == -1) {
       return AudioStreamModel.no();

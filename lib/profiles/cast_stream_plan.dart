@@ -51,9 +51,8 @@ class CastStreamRequest {
   final int? audioStreamIndex;
 
   /// The audio track the file starts with. The server is told even when nothing
-  /// else was picked: left to find it itself it says that a file with a
-  /// subtitle beside it plays, whatever its sound is, and the television then
-  /// shows it in silence.
+  /// else was picked (see fileAudioStream): the television
+  /// showed such a film in silence.
   final int? fileAudioIndex;
 
   /// A subtitle that has to be drawn into the picture; null for none.

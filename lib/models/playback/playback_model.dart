@@ -1059,7 +1059,8 @@ class PlaybackModelHelper {
         request: (body) => api.itemsItemIdPlaybackInfoPost(itemId: item.id, body: body),
         body: PlaybackInfoDto(
           startTimeTicks: startPosition?.toRuntimeTicks,
-          audioStreamIndex: audioStreamIndex,
+          audioStreamIndex:
+              audioStreamIndex ?? (type == PlaybackType.tv ? null : newStreamModel?.fileAudioStream?.index),
           subtitleStreamIndex: serverSubtitleIndex(subStreamIndex),
           enableTranscoding: true,
           autoOpenLiveStream: true,
@@ -1648,7 +1649,7 @@ class PlaybackModelHelper {
         request: (body) => api.itemsItemIdPlaybackInfoPost(itemId: item.id, body: body),
         body: reloadPlaybackInfoBody(
           position: currentPosition,
-          audioIndex: audioIndex,
+          audioIndex: audioIndex ?? playbackModel.mediaStreams?.fileAudioStream?.index,
           subIndex: subIndex,
           // A picture track a browser could not read: drawn in by the server.
           deviceProfile: withPictureSubtitlesDrawnIn(
