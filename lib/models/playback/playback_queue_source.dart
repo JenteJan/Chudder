@@ -1,4 +1,5 @@
 import 'dart:collection';
+import 'dart:math' show min;
 
 import 'package:chudder/jellyfin/jellyfin_open_api.swagger.dart';
 import 'package:chudder/jellyfin/row_item_fields.dart';
@@ -99,16 +100,20 @@ class ArtistFavoriteQueueSource extends PlaybackQueueSource {
 class ArtistCatalogQueueSource extends PlaybackQueueSource {
   final String artistId;
 
-  const ArtistCatalogQueueSource({
+  ArtistCatalogQueueSource({
     required this.artistId,
     required super.limit,
   });
+
+  final _places = _ListPlaces();
 
   @override
   bool get supportsRefill => true;
 
   @override
   Future<List<ItemBaseModel>> fetchQueue(ProviderReader read, {int? limit, int? startIndex}) async {
+    final from = startIndex ?? 0;
+    final place = _places.at(from, lists: 1).single ?? 0;
     final response = await read(jellyApiProvider).itemsGet(
       artistIds: [artistId],
       includeItemTypes: [BaseItemKind.audio],
@@ -122,11 +127,31 @@ class ArtistCatalogQueueSource extends PlaybackQueueSource {
       sortOrder: [SortOrder.ascending],
       enableTotalRecordCount: false,
       collapseBoxSetItems: false,
-      startIndex: startIndex,
+      startIndex: place,
       limit: limit ?? this.limit,
     );
 
-    return response.body?.items.whereType<AudioModel>().toList() ?? [];
+    final songs = response.body?.items.whereType<AudioModel>().toList() ?? [];
+    _places.note(from + songs.length, [place + songs.length]);
+    return songs;
+  }
+}
+
+/// The songs one of the music home's lists goes on with: the first [limit] of
+/// it, and no further.
+class MusicSectionQueueSource extends PlaybackQueueSource {
+  const MusicSectionQueueSource({required this.fetch, required super.limit});
+
+  final Future<List<ItemBaseModel>> Function(int startIndex, int limit) fetch;
+
+  @override
+  bool get supportsRefill => true;
+
+  @override
+  Future<List<ItemBaseModel>> fetchQueue(ProviderReader read, {int? limit, int? startIndex}) async {
+    final from = startIndex ?? 0;
+    final left = this.limit - from;
+    return left <= 0 ? const [] : fetch(from, min(limit ?? this.limit, left));
   }
 }
 

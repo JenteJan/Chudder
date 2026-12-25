@@ -241,12 +241,19 @@ extension ArtistModelLatestTracksPlayback on ArtistModel? {
     }
 
     final queueSource = ArtistCatalogQueueSource(artistId: artist.id, limit: 300);
-    final queue = await queueSource.fetchQueue(site.read);
+    // In order the first few start it, and the player asks for the rest as it
+    // goes. Shuffled, or from one song on, the songs around it count too.
+    final fromTheTop =
+        startTrack == null && !site.read(mediaPlaybackProvider).shuffleEnabled && !_queueWholeAtStart(site);
+    var queue = await queueSource.fetchQueue(site.read, limit: fromTheTop ? _playlistAudioInitialQueueLimit : null);
+    // Further into a long catalogue than was asked for: ahead of the rest,
+    // not another song in its place.
+    if (startTrack != null && !queue.any((track) => track.id == startTrack.id)) queue = [startTrack, ...queue];
 
     final selectedItem = queue.isEmpty
         ? null
         : startTrack != null
-            ? queue.firstWhereOrNull((element) => element.id == startTrack.id) ?? queue.first
+            ? queue.firstWhere((element) => element.id == startTrack.id)
             : (shuffleEnabled == true && queue.length > 1)
                 ? queue[Random().nextInt(queue.length)]
                 : queue.first;
@@ -260,6 +267,28 @@ extension ArtistModelLatestTracksPlayback on ArtistModel? {
       showPlaybackOption: showPlaybackOption,
     );
   }
+}
+
+/// Plays [track] in the list of songs [source] goes on with, of which the
+/// first [shown] were on the page it was picked from: those start it, and the
+/// player asks for the rest.
+Future<void> playTrackOf(
+  ActionSite site,
+  AudioModel track, {
+  required PlaybackQueueSource source,
+  required int shown,
+}) async {
+  Future<List<ItemBaseModel>> songs({int? limit}) => source.fetchQueue(site.read, limit: limit);
+  bool has(List<ItemBaseModel> queue) => queue.any((song) => song.id == track.id);
+
+  final whole = site.read(mediaPlaybackProvider).shuffleEnabled || _queueWholeAtStart(site);
+  final (_, first) = await (
+    site.read(videoPlayerProvider.notifier).init(),
+    songs(limit: whole ? null : shown),
+  ).wait;
+  var queue = whole || has(first) ? first : await songs();
+  if (!has(queue)) queue = [track, ...queue];
+  await playAudioQueue(site, queue, first: queue.firstWhere((song) => song.id == track.id), queueSource: source);
 }
 
 extension AudioModelListPlayback on List<AudioModel> {

@@ -71,7 +71,11 @@ class MusicDashboardNotifier extends StateNotifier<MusicDashboardModel> {
 
   late final JellyService api = ref.read(jellyApiProvider);
 
-  Future<List<ItemBaseModel>> fetchTrackQueue({required MusicTrackSection section, int limit = 200}) async {
+  Future<List<ItemBaseModel>> fetchTrackQueue({
+    required MusicTrackSection section,
+    int limit = 200,
+    int startIndex = 0,
+  }) async {
     final isFavorite = section == MusicTrackSection.recentlyFavorited;
     final isRecentlyAdded = section == MusicTrackSection.recentlyAdded;
 
@@ -86,6 +90,7 @@ class MusicDashboardNotifier extends StateNotifier<MusicDashboardModel> {
       enableImages: true,
       imageTypeLimit: 1,
       fields: rowItemFields(),
+      startIndex: startIndex,
       limit: limit,
     );
 

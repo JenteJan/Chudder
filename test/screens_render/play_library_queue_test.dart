@@ -13,10 +13,8 @@ import 'package:chudder/jellyfin/jellyfin_open_api.swagger.dart';
 import 'package:chudder/models/item_base_model.dart';
 import 'package:chudder/models/items/media_streams_model.dart';
 import 'package:chudder/models/items/playlist_model.dart';
-import 'package:chudder/models/media_playback_model.dart';
 import 'package:chudder/models/playback/direct_playback_model.dart';
 import 'package:chudder/models/playback/playback_model.dart';
-import 'package:chudder/models/video_stream_model.dart';
 import 'package:chudder/providers/library_search_provider.dart';
 import 'package:chudder/providers/syncplay/syncplay_provider.dart';
 import 'package:chudder/providers/video_player_provider.dart';
@@ -26,109 +24,19 @@ import 'package:chudder/theme/button_look.dart';
 import 'package:chudder/util/item_base_model/play_item_helpers.dart';
 import 'package:chudder/widgets/navigation_scaffold/components/floating_video_window.dart';
 import 'package:chudder/widgets/shared/look_panel.dart';
-import 'package:chudder/wrappers/media_control_wrapper.dart';
 
+import 'harness/fake_play.dart';
 import 'harness/screen_app.dart';
 
 const _count = 90;
-
-/// Builds a model at once, and notes the queue it was given.
-class _Models extends PlaybackModelHelper {
-  _Models({required super.ref});
-
-  final queues = <List<String>>[];
-
-  @override
-  Future<PlaybackModel?> createPlaybackModel(
-    BuildContext? context,
-    ItemBaseModel? item, {
-    PlaybackModel? oldModel,
-    List<ItemBaseModel>? libraryQueue,
-    PlaybackQueueSource? queueSource,
-    bool showPlaybackOptions = false,
-    PlaybackType? forcedPlaybackType,
-    Duration? startPosition,
-    bool itemIsFresh = false,
-    bool preferDownloaded = false,
-    bool startAheadOfFullItem = false,
-  }) async {
-    if (item == null) return null;
-    queues.add([for (final item in libraryQueue ?? const <ItemBaseModel>[]) item.id]);
-    return DirectPlaybackModel(
-      item: item,
-      media: Media(url: item.id),
-      mediaStreams: MediaStreamsModel(versionStreams: const []),
-      queue: libraryQueue ?? const [],
-    );
-  }
-}
-
-class _Player extends VideoPlayerNotifier {
-  _Player(super.ref) {
-    state = _Wrapper(ref: ref);
-  }
-
-  @override
-  Future<void> init() async {}
-
-  @override
-  Future<bool> loadPlaybackItem(
-    PlaybackModel model,
-    Duration startPosition, {
-    bool waitForSyncPlayCommand = true,
-    bool openFullScreen = false,
-    void Function()? onOpened,
-    bool goesOn = false,
-    bool previousFinished = false,
-    bool recovering = false,
-  }) async {
-    ref
-        .read(mediaPlaybackProvider.notifier)
-        .update((state) => state.copyWith(state: VideoPlayerState.fullScreen, playing: true));
-    ref.read(playBackModel.notifier).state = model;
-    return true;
-  }
-}
-
-class _Wrapper extends MediaControlsWrapper {
-  _Wrapper({required super.ref});
-
-  @override
-  Widget? videoWidget(Key key, BoxFit fit, {FilterQuality filterQuality = FilterQuality.low}) =>
-      ColoredBox(key: key, color: Colors.blueGrey);
-
-  @override
-  Future<void> pause() async {}
-
-  @override
-  Future<void> play() async {}
-}
-
-/// A group, or none: notes the queues it is handed.
-class _Group extends SyncPlay {
-  final queues = <List<String>>[];
-
-  @override
-  void prepareStart(ItemBaseModel item, Duration startPosition, {List<ItemBaseModel>? queue}) {}
-
-  @override
-  Future<bool> setNewQueue({
-    required List<String> itemIds,
-    int playingItemPosition = 0,
-    int startPositionTicks = 0,
-  }) async {
-    queues.add(itemIds);
-    return true;
-  }
-}
 
 class _Scene {
   _Scene(this.r, this.library, this.models, this.group);
 
   final ScreenRender r;
   final String library;
-  final _Models models;
-  final _Group group;
+  final FakeModels models;
+  final FakeGroup group;
 
   Future<void> play({bool shuffle = false}) async {
     final page = r.tester.element(find.byType(LibrarySearchScreen).first);
@@ -200,17 +108,17 @@ void main() {
       final name = 'zz ${'$i'.padLeft(3, '0')}';
       r.cat.byId['zz-$i'] = r.cat.get('movie-1').copyWith(id: 'zz-$i', name: name, sortName: name);
     }
-    late _Models models;
-    final group = _Group();
+    late FakeModels models;
+    final group = FakeGroup();
     await r.open(
       '/dashboard',
       overrides: [
-        playbackModelHelper.overrideWith((ref) => models = _Models(ref: ref)),
+        playbackModelHelper.overrideWith((ref) => models = FakeModels(ref: ref)),
         floatingVideoWindowOverrideProvider.overrideWith((ref) => true),
         syncPlayProvider.overrideWith(() => group),
         if (inGroup) isSyncPlayActiveProvider.overrideWith((ref) => true),
       ],
-      player: _Player.new,
+      player: FakePlayer.new,
       settings: (settings) => settings.copyWith(libraryPageSize: 30),
     );
     try {
