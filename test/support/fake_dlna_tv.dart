@@ -258,7 +258,8 @@ class FakeMediaServer {
         _ => 'video/mp4',
       };
       request.response.headers.set('content-type', type);
-      final data = List.filled(4096, 7);
+      final list = request.uri.path.endsWith('.m3u8');
+      final data = list ? '#EXTM3U\nfilm.mp4\n'.codeUnits : List.filled(4096, 7);
       request.response.headers.contentLength = data.length;
       if (request.method != 'HEAD') request.response.add(data);
       await request.response.close();

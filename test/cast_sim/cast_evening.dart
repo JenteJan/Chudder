@@ -82,6 +82,8 @@ List<String> runEvening(
   bool? queued,
   bool direct = false,
   TvWay way = TvWay.open,
+  bool playlists = true,
+  bool sharesSignIn = false,
 }) {
   final problems = <String>[];
   fakeAsync((async) {
@@ -89,7 +91,10 @@ List<String> runEvening(
       ..route = direct ? DirectRoute(resolve: (url) async => url) : null
       ..server.tvWay = way;
     try {
-      evening.start();
+      evening
+        ..playlists = playlists
+        ..sharesSignIn = sharesSignIn
+        ..start();
       script(evening);
     } on _Stop {
       // Said in the problems.
@@ -153,6 +158,7 @@ class CastEvening {
   DateTime? _pausedAt;
   int _slowSeen = 0;
   int _awaySeen = 0;
+  int _leftSeen = 0;
   bool _eitherWay = false;
   int errors = 0;
   bool _handledError = false;
@@ -163,6 +169,13 @@ class CastEvening {
 
   /// Whether the television is sent to the server itself.
   DirectRoute? route;
+
+  /// Whether the television plays a playlist.
+  bool playlists = true;
+
+  /// Whether it may get the pieces of one from the server itself.
+  bool sharesSignIn = false;
+  late final _refusedPlaylists = <String?>{};
 
   /// What the television was said not to play, by kind of file.
   final learned = <String>[];
@@ -209,7 +222,9 @@ class CastEvening {
     _watching = Timer.periodic(const Duration(seconds: 1), (_) => _watch());
   }
 
-  SimDevice _newDevice() => switch (kind) {
+  SimDevice _newDevice() => _device()..tv.refusesPlaylists = !playlists;
+
+  SimDevice _device() => switch (kind) {
     EveningDevice.chromecast => SimChromecast(server, () => _http!, random),
     EveningDevice.receiver => SimReceiver(server, () => _http!, random),
     EveningDevice.dlna => SimDlnaTv(server, () => _http!, random)..now = () => now,
@@ -289,6 +304,8 @@ class CastEvening {
         subtitleBuilder: _sidecar,
         knownDuration: _length,
         route: route,
+        refusedPlaylists: _refusedPlaylists,
+        sharesSignIn: sharesSignIn,
         ladder: _newLadder(),
         initialAudioStreamIndex: audio,
         initialSubtitleStreamIndex: subtitle,
@@ -440,6 +457,11 @@ class CastEvening {
     if (tv.slowStarts > _slowSeen) {
       _slowSeen = tv.slowStarts;
       disturb(loads: 2);
+    }
+    // As one stream then, and it is not handed one again.
+    if (tv.playlistsLeft > _leftSeen) {
+      _leftSeen = tv.playlistsLeft;
+      disturb(loads: 1);
     }
     // Once more through the app, now and again.
     if (server.turnedAway > _awaySeen) {

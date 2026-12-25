@@ -15,13 +15,60 @@ class RemoteStream {
     this.subtitleStreamIndex,
     this.drawsSubtitle = false,
     this.playlistSubtitle,
+    this.wholeFilm = false,
+    this.playlist,
+    this.onItsPicture,
   });
 
   final String url;
 
   /// Whether the server converts it. A conversion is generated from
-  /// [startOffset] on and cannot be sought in; the original file can.
+  /// [startOffset] on and cannot be sought in, unless it is the [wholeFilm];
+  /// the original file can.
   final bool transcoding;
+
+  /// A conversion that runs from the start of the film to its end, wherever it
+  /// is begun: the playlist that [playlist] names.
+  final bool wholeFilm;
+
+  /// The same conversion as a playlist of the whole film, for a device that
+  /// gets it from the server itself: a television then shows the place in the
+  /// film, and goes to another by itself. Null where there is none that plays.
+  final String? playlist;
+
+  /// This conversion moved to where its picture begins (see
+  /// [conversionOnKeyframe]). It takes the server a second or two, so only once
+  /// this stream is the one to go out.
+  final Future<RemoteStream> Function()? onItsPicture;
+
+  /// This stream as it can be handed over.
+  Future<RemoteStream> ready() async => await onItsPicture?.call() ?? this;
+
+  /// This stream by its [playlist].
+  RemoteStream asPlaylist() => RemoteStream(
+    playlist!,
+    transcoding: true,
+    wholeFilm: true,
+    format: format,
+    step: step,
+    subtitleStreamIndex: subtitleStreamIndex,
+    drawsSubtitle: drawsSubtitle,
+  );
+
+  /// This stream begun at [address], [startOffset] into the film.
+  RemoteStream begunAt(String address, Duration startOffset) => RemoteStream(
+    address,
+    transcoding: transcoding,
+    startOffset: startOffset,
+    format: format,
+    step: step,
+    subtitleStreamIndex: subtitleStreamIndex,
+    drawsSubtitle: drawsSubtitle,
+    playlistSubtitle: playlistSubtitle,
+  );
+
+  /// Whether a device can be sent to any place in it.
+  bool get canSeek => !transcoding || wholeFilm;
 
   /// Media position the stream begins at; zero for the original file.
   final Duration startOffset;
@@ -69,6 +116,28 @@ const Duration pastKeyframe = Duration(milliseconds: 200);
   _ => (url, keyframe),
 };
 
+/// The conversion at [url] as a playlist of the whole film, with [keptPicture]
+/// the codec of a picture that is only copied; null for one a Chromecast does not play that way, such as with AC-3,
+/// which it plays in a file only.
+String? conversionPlaylist(String url, {String? keptPicture}) {
+  final uri = Uri.parse(url);
+  List<String> asked(String name) => [
+    for (final MapEntry(:key, :value) in uri.queryParameters.entries)
+      if (key.toLowerCase() == name) ...value.toLowerCase().split(','),
+  ];
+  final sound = asked('audiocodec');
+  final codec = keptPicture?.toLowerCase() ?? asked('videocodec').firstOrNull;
+  if (!uri.path.toLowerCase().endsWith('/stream.mkv') || !sound.contains('aac')) return null;
+  if (sound.any(const {'ac3', 'eac3'}.contains)) return null;
+  if (codec != 'hevc' && codec != 'h264') return null;
+  final path = '${uri.path.substring(0, uri.path.length - 'stream.mkv'.length)}master.m3u8';
+  return _withQuery(
+    uri.replace(path: path).toString(),
+    {'VideoCodec': codec!, 'AudioCodec': 'aac', 'SegmentContainer': 'mp4', 'MinSegments': '1'},
+    without: const {'starttimeticks'},
+  );
+}
+
 /// The conversion at [url] on the film's own clock, to read where it begins
 /// (see `readConversionStart`). One whose picture is copied cannot begin where
 /// it was asked to, only at the keyframe before, up to ten seconds early, and
@@ -79,9 +148,9 @@ const Duration pastKeyframe = Duration(milliseconds: 200);
 String conversionToMeasure(String url, {required String session}) =>
     _withQuery(url, {'CopyTimestamps': 'true', 'PlaySessionId': session});
 
-String _withQuery(String url, Map<String, String> query) {
+String _withQuery(String url, Map<String, String> query, {Set<String> without = const {}}) {
   final uri = Uri.parse(url);
-  final replaced = {for (final key in query.keys) key.toLowerCase()};
+  final replaced = {for (final key in query.keys) key.toLowerCase(), ...without};
   return uri.replace(queryParameters: {
     for (final MapEntry(:key, :value) in uri.queryParametersAll.entries)
       if (!replaced.contains(key.toLowerCase())) key: value,

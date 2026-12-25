@@ -397,7 +397,7 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPlayer,
 
     // Ignore the app's local URL; resolve the renderer's URL lazily for the
     // current item with the active track/quality overrides applied.
-    final resolved = await _ladder.open((step) => _streamBuilder(
+    final found = await _ladder.open((step) => _streamBuilder(
           audioStreamIndex: _audioStreamIndex,
           subtitleStreamIndex: _subtitleStreamIndex,
           maxBitrate: _maxBitrate,
@@ -406,7 +406,7 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPlayer,
           subtitlePicked: _subtitlePicked,
         ));
     if (overtaken()) return;
-    if (resolved == null) {
+    if (found == null) {
       final away = _retries.anyBegan && !_ladder.exhausted;
       if (away && _tryAgain(startPosition, 'the server gave no stream', away: true)) return;
       _handingOver = false;
@@ -418,6 +418,8 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPlayer,
       _stateController.add(lastState);
       return;
     }
+    final resolved = await found.ready();
+    if (overtaken()) return;
     _subtitleStreamIndex = resolved.subtitleStreamIndex ?? _subtitleStreamIndex;
     _log.info('loadVideo on "${renderer.name}" (start ${startPosition.inSeconds}s, play=$_wantsPlay, '
         '${resolved.transcoding ? 'transcode from ${resolved.startOffset.inSeconds}s' : 'original file'})');
@@ -515,12 +517,12 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPlayer,
         );
     var accepted = await handOver();
     // A television still letting go of the stream before this one refuses the
-    // next (701), for some seconds even; a transcode the server has only just
-    // started can be too slow for its first look at the address (716). Asking
-    // again changes nothing for a file it does not play.
+    // next (701), for a quarter of a minute after it got stuck; a transcode the
+    // server has only just started can be too slow for its first look at the
+    // address (716). Asking again changes nothing for a file it does not play.
     bool busy() => _lastSoapErrors['SetAVTransportURI'] == '701';
     for (var retry = 1;
-        accepted == null && !overtaken() && (busy() ? retry <= 4 : retry == 1);
+        accepted == null && !overtaken() && (busy() ? retry <= 9 : retry == 1);
         retry++) {
       if (!_isTranscoding && _refusedFormat('SetAVTransportURI')) break;
       await Future<void>.delayed(const Duration(milliseconds: 1500));

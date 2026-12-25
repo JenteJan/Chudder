@@ -24,6 +24,8 @@ void _story(
   bool originals = false,
   bool direct = false,
   TvWay way = TvWay.open,
+  bool playlists = true,
+  bool sharesSignIn = false,
 }) {
   test('${kind.name}: $what', () {
     for (var seed = 0; seed < 4; seed++) {
@@ -36,6 +38,8 @@ void _story(
         queued: seed.isEven,
         direct: direct,
         way: way,
+        playlists: playlists,
+        sharesSignIn: sharesSignIn,
       );
       expect(problems, isEmpty, reason: problems.join('\n'));
     }
@@ -64,7 +68,7 @@ void main() {
   group('what the server made:', () {
     // Long enough on each for the server to be done with it.
     for (final kind in [chromecast, dlna]) {
-      _story(kind, 'every change throws the one before away, and the end the last', (e) {
+      _story(kind, 'every change throws the one before away, and the end the last', playlists: false, (e) {
         e.pass(minute * 10);
         e.pickAudio(otherAudio);
         e.settle();
@@ -74,7 +78,7 @@ void main() {
         expect(e.server.thrownAway, greaterThanOrEqualTo(2));
       });
 
-      _story(kind, 'without the server just as it is replaced, it goes with the next change', (e) {
+      _story(kind, 'without the server just as it is replaced, it goes with the next change', playlists: false, (e) {
         e.pass(minute * 10);
         e.seekTo(3000);
         while (e.tv.filmAt == null || e.tv.filmAt! < 2900) {
@@ -134,6 +138,53 @@ void main() {
       e.reconnect();
       e.settle();
       expect(e.server.leftBehind, isEmpty);
+    });
+  });
+
+  group('a playlist of the whole film:', () {
+    for (final (how, signIn) in [('through this app', false), ('from the server', true)]) {
+      _story(chromecast, '$how: goes to every place without another stream', direct: signIn, sharesSignIn: signIn, (e) {
+        e.pass(minute * 10);
+        for (final to in [4000.0, 300.0, 6900.0]) {
+          e.seekTo(to);
+          e.settle();
+        }
+        expect(e.loads, 1);
+      });
+      _story(chromecast, '$how: the server away for a while', direct: signIn, sharesSignIn: signIn, (e) {
+        e.pass(minute * 10);
+        e.serverAway(minute * 3);
+        e.settle();
+      });
+      _story(chromecast, '$how: a long pause, and the next film after it', direct: signIn, sharesSignIn: signIn, (e) {
+        e.pass(minute * 10);
+        e.pressPause();
+        e.pass(minute * 40);
+        e.pressPlay();
+        e.settle();
+        e.seekTo(7100);
+        e.pass(minute * 3);
+        e.settle();
+        expect(e.film, 1);
+      });
+      _story(chromecast, '$how: that the television refuses is refused once an evening', direct: signIn, sharesSignIn: signIn, playlists: false, (e) {
+        e.settle();
+        expect(e.loads, 2);
+        e.pickAudio(otherAudio);
+        e.settle();
+        expect(e.loads, 3);
+      });
+    }
+    _story(chromecast, 'given to a television that then loses its way there', direct: true, sharesSignIn: true, (e) {
+      e.pass(minute * 10);
+      e.tvLosesWay(TvWay.refused);
+      e.settle();
+      e.seekTo(3000);
+      e.settle();
+    });
+    _story(chromecast, 'given to one that hears nothing from the server', direct: true, sharesSignIn: true, way: TvWay.silent, (e) {
+      e.pass(minute * 2);
+      e.settle();
     });
   });
 
@@ -468,7 +519,7 @@ void main() {
       }
     }
 
-    _story(chromecast, 'stuck, it is started anew, and nothing else is held against the film', (e) {
+    _story(chromecast, 'stuck, it is started anew, and nothing else is held against the film', playlists: false, (e) {
       e.pass(minute * 20);
       stick(e, 3000);
       e.pass(seconds(35));
@@ -480,6 +531,38 @@ void main() {
       expect(e.tv.plan!['step'], CastStreamStep.keepVideo.name);
       expect(e.shown, greaterThan(3000));
     });
+    _story(chromecast, 'stuck with a playlist of the film, it is a playlist again after', (e) {
+      e.pass(minute * 20);
+      final refused = e.tv.playlistsLeft;
+      e.receiverSticks();
+      e.pickAudio(otherAudio);
+      e.settle();
+      expect(restarts(e), 1);
+      expect(e.ends, 0);
+      expect(e.errors, 0);
+      expect(e.tv.playlistsLeft, refused);
+      final loads = e.loads;
+      e.seekTo(4000);
+      e.settle();
+      expect(e.loads, loads);
+      expect(e.shown, inInclusiveRange(4000, 4200));
+    });
+    for (final playlists in [true, false]) {
+      _story(chromecast, 'two picks in a pause keep the place, ${playlists ? 'a playlist' : 'one stream'}', playlists: playlists, (e) {
+        e.pass(minute * 20);
+        e.pressPause();
+        e.pass(seconds(5));
+        final at = e.shown;
+        e.pickSubtitle(3);
+        for (var i = 0; i < 300; i++) {
+          e.pass(ms(100));
+          expect(e.shown, closeTo(at, 12));
+        }
+        e.pickAudio(otherAudio);
+        e.settle();
+        expect(e.shown, closeTo(at, 12));
+      });
+    }
     _story(chromecast, 'stuck with the file itself, that goes on too', (e) {
       e.pass(minute * 20);
       e.receiverSticks();
@@ -488,7 +571,7 @@ void main() {
       expect(restarts(e), 1);
       expect(e.tv.plan!['file'], isTrue);
     }, originals: true);
-    _story(chromecast, 'what is picked while it starts anew is what plays', (e) {
+    _story(chromecast, 'what is picked while it starts anew is what plays', playlists: false, (e) {
       e.pass(minute * 20);
       stick(e, 3000);
       untilRestart(e);
@@ -581,7 +664,7 @@ void main() {
       expect(restarts(e), 1);
       expect(e.ends, 0);
     });
-    _story(chromecast, 'a restart after a pause leaves the one for a receiver that is stuck', (e) {
+    _story(chromecast, 'a restart after a pause leaves the one for a receiver that is stuck', playlists: false, (e) {
       e.pass(minute * 20);
       e.pressPause();
       e.pass(minute * 12);

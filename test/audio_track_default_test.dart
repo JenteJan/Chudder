@@ -75,6 +75,11 @@ MovieModel _movie(MediaStreamsModel streams) => MovieModel(
     );
 
 void main() {
+  test('the server can be told what sound such a film starts with, also when another was picked', () {
+    expect(_streams().fileAudioStream?.index, 1);
+    expect(_streams(defaultAudioStreamIndex: 2).fileAudioStream?.index, 1);
+  });
+
   group('currentAudioStream', () {
     test('no index from the server means the first track, not off', () {
       final current = _streams().currentAudioStream;

@@ -54,6 +54,13 @@ void main() {
         }
       });
 
+      test('the server is told which sound the file starts with, and may still send the file', () {
+        final body = CastStreamRequest(device: device, fileAudioIndex: 2).playbackInfo();
+        expect(body.audioStreamIndex, 2);
+        expect(body.enableDirectPlay, !device.hls);
+        expect(CastStreamRequest(device: device, fileAudioIndex: 2, audioStreamIndex: 3).playbackInfo().audioStreamIndex, 3);
+      });
+
       test('the last step encodes for real', () {
         final body = CastStreamRequest(device: device, step: CastStreamStep.safe).playbackInfo();
         expect(body.allowVideoStreamCopy, isFalse);

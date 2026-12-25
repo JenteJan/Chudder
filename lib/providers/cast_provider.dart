@@ -1524,6 +1524,9 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
   /// Which televisions get films from the server themselves.
   final Map<String, DirectRoute> _routes = {};
 
+  /// What each television did not play as a playlist, by kind of file.
+  final Map<String, Set<String?>> _refusedPlaylists = {};
+
   /// What was found out before about [device] is kept, by television and server.
   DirectRoute _routeTo(String device) => DirectRoute(
     refused: {
@@ -1552,6 +1555,7 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
       streamBuilder: streamsFor(device),
       ladder: _ladderFor(device),
       route: _routes.putIfAbsent(device.id, () => _routeTo(device.id)),
+      refusedPlaylists: _refusedPlaylists.putIfAbsent(device.id, () => {}),
       subtitleBuilder: _remoteSubtitle,
       media: _remoteMedia,
       knownDuration: () => ref.read(playBackModel)?.item.overview.runTime,
@@ -1763,6 +1767,9 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
       device: device,
       step: step,
       audioStreamIndex: current.isAudioPlayback ? null : audioStreamIndex,
+      fileAudioIndex: current.isAudioPlayback || current is TvPlaybackModel
+          ? null
+          : current.mediaStreams?.fileAudioStream?.index,
       burnInSubtitle: burnIn,
       playlistSubtitle: device.hls && burnIn == null && (beside ?? -1) >= 0 ? beside : null,
       // At or above the "original" sentinel nothing was picked.
@@ -1808,19 +1815,28 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
       if (!drawn) _convertedAnyway = request.encodesVideo(stream.decision) ? current.item.id : null;
       _log.info('Stream for ${device.name}: ${stream.decision} (step ${stream.step.name})');
       if (stream.conversionUrl case final conversion?) {
-        var address = buildServerUrl(ref, relativeUrl: conversion);
-        var begins = request.startPosition;
-        if (begins > Duration.zero &&
-            Uri.parse(conversion).path.toLowerCase().endsWith('.mkv') &&
-            !request.encodesVideo(stream.decision)) {
-          final keyframe = await _keyframeBefore(address);
-          _log.info('The stream from ${begins.inMilliseconds}ms begins at ${keyframe?.inMilliseconds ?? 'an unknown place'}');
-          (address, begins) = conversionOnKeyframe(address, begins, keyframe);
-        }
-        return RemoteStream(
+        final address = buildServerUrl(ref, relativeUrl: conversion);
+        final begins = request.startPosition;
+        final keepsPicture = !request.encodesVideo(stream.decision);
+        final picture = stream.source.mediaStreams?.firstWhereOrNull((stream) => stream.type == MediaStreamType.video);
+        late final RemoteStream made;
+        return made = RemoteStream(
           address,
           transcoding: true,
           startOffset: begins,
+          playlist: current is! TvPlaybackModel && !current.isAudioPlayback
+              ? conversionPlaylist(address, keptPicture: keepsPicture ? picture?.codec ?? '' : null)
+              : null,
+          onItsPicture: keepsPicture && begins > Duration.zero && Uri.parse(address).path.toLowerCase().endsWith('.mkv')
+              ? () async {
+                  final keyframe = await _keyframeBefore(address);
+                  _log.info(
+                    'The stream from ${begins.inMilliseconds}ms begins at ${keyframe?.inMilliseconds ?? 'an unknown place'}',
+                  );
+                  final (onKeyframe, from) = conversionOnKeyframe(address, begins, keyframe);
+                  return made.begunAt(onKeyframe, from);
+                }
+              : null,
           format: _fileFormat(stream.source),
           step: stream.step,
           subtitleStreamIndex: insteadSubtitle,

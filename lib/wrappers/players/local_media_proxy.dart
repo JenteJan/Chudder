@@ -40,6 +40,21 @@ class LocalMediaProxy {
 
   /// Where in the film the stream begins that the sidecar goes with.
   Duration subtitleStart = Duration.zero;
+
+  /// The server's playlist of the whole film. Its pieces the server gives only
+  /// to who is signed in, so they come through here ([_piecesHere]), or the
+  /// renderer is told their full address with the sign-in in it. What a
+  /// Chromecast was told to play anyone on the network can read; what is in
+  /// this playlist only the renderer.
+  String? playlistUpstreamUrl;
+  bool _piecesHere = true;
+
+  /// The one the playlist is for: known from the start, or else the first to
+  /// ask for it.
+  String? _playlistFor;
+
+  /// The renderer got a playlist to read, so what it makes of it is its own.
+  bool playlistGiven = false;
   /// Upstream for the `/art.jpg` route: the picture a renderer shows beside
   /// what it plays. Null when there is none.
   String? artUpstreamUrl;
@@ -74,6 +89,135 @@ class LocalMediaProxy {
 
   /// The same sidecar as WebVTT, for a Chromecast.
   String vttUrlFor(Uri mediaUrl) => mediaUrl.replace(path: '/$_secret/sub.vtt', query: 't=$_token').toString();
+
+  /// The address of the playlist at [playlistUpstreamUrl], for [renderer] alone.
+  /// Its pieces come through here too, unless they are to come [fromServer].
+  String playlistUrlFor(Uri mediaUrl, {String? renderer, bool fromServer = false}) {
+    _piecesHere = !fromServer;
+    _playlistFor = renderer;
+    return mediaUrl.replace(path: '/$_secret/master.m3u8', query: 't=$_token').toString();
+  }
+
+  /// [playlist] from [address] as it can be read from elsewhere: the playlists
+  /// it names through [inner], and every other piece by its full address, or
+  /// with [here] by one of this proxy's, without the sign-in.
+  static String playlistFrom(String playlist, Uri address, {required String inner, bool here = false}) {
+    String full(String uri) => here
+        ? 'piece?of=${Uri.encodeQueryComponent(uri.replaceAll(_signIn, ''))}'
+        : address.resolve(uri).toString();
+    final named = RegExp('URI="([^"]*)"');
+    return playlist
+        .split('\n')
+        .map((line) => line.trimRight())
+        .map(
+          (line) => switch (line) {
+            '' => line,
+            _ when line.startsWith('#') =>
+              line
+                  .replaceAllMapped(named, (m) => 'URI="${full(m[1]!)}"')
+                  .replaceAllMapped(_avcLevel, (m) => int.parse(m[2]!, radix: 16) > 0x29 ? '${m[1]}29' : m[0]!),
+            _ when Uri.parse(line).path.toLowerCase().endsWith('.m3u8') => inner,
+            _ => full(line),
+          },
+        )
+        .join('\n');
+  }
+
+  static final _signIn = RegExp('[?&]api_?key=[^&]*', caseSensitive: false);
+
+  /// The address at the server of the piece [request] is for, when it is one of
+  /// the playlist's.
+  String? _pieceOf(HttpRequest request) {
+    final playlist = Uri.tryParse(playlistUpstreamUrl ?? '');
+    final name = request.uri.queryParameters['of'];
+    if (playlist == null || name == null || !_piecesHere) return null;
+    final piece = playlist.resolve(name);
+    final folder = playlist.resolve('hls1/').path;
+    if (piece.origin != playlist.origin || !piece.path.startsWith(folder)) return null;
+    final signIn = _signIn.firstMatch(playlist.query.isEmpty ? '' : '?${playlist.query}')?[0]?.substring(1);
+    if (signIn == null) return piece.toString();
+    return piece.replace(query: piece.hasQuery ? '${piece.query}&$signIn' : signIn).toString();
+  }
+
+  /// The level in the name of an H.264 picture. Many files are marked far above
+  /// what they need, and a Chromecast turns those down by the name alone, while
+  /// it plays the picture: up to 4.1 it takes the name.
+  static final _avcLevel = RegExp(r'(avc[13]\.[0-9a-f]{4})([0-9a-f]{2})', caseSensitive: false);
+
+  /// How long the server may be away before the renderer hears of it: it gives
+  /// up the whole film over one piece it did not get, with a minute of it still
+  /// to play.
+  @visibleForTesting
+  Duration pieceLimit = const Duration(seconds: 25);
+
+  /// What [fetch] brings, asked for again while the server is away.
+  Future<HttpClientResponse> _patiently(Future<HttpClientResponse> Function() fetch) async {
+    final until = time.clock.now().add(pieceLimit);
+    final secret = _secret;
+    bool over() => time.clock.now().isAfter(until) || secret != _secret;
+    while (true) {
+      try {
+        final response = await fetch();
+        if (response.statusCode < 500 || over()) return response;
+        await response.drain<void>();
+      } on IOException {
+        if (over()) rethrow;
+      }
+      _dryAt = null;
+      _askingAgain++;
+      try {
+        await Future<void>.delayed(const Duration(milliseconds: 1500));
+      } finally {
+        _askingAgain--;
+      }
+    }
+  }
+
+  /// A piece is being asked for again: the renderer waits for the server, and
+  /// has nothing to be helped with.
+  bool get asksAgain => _askingAgain > 0;
+  int _askingAgain = 0;
+
+  Future<void> _servePlaylist(HttpRequest request, {required bool master}) async {
+    final response = request.response;
+    final asks = request.connectionInfo?.remoteAddress.address;
+    final upstream = playlistUpstreamUrl;
+    if (upstream == null || asks == null || asks != (_playlistFor ??= asks)) {
+      if (upstream != null) _log.warning('Only the renderer gets the playlist, not $asks');
+      response.statusCode = HttpStatus.notFound;
+      await response.close();
+      return;
+    }
+    try {
+      final address = Uri.parse(upstream);
+      Future<(Uri, String)> read(Uri from) async {
+        final answer = await (await _client.getUrl(from)).close();
+        final text = await answer.transform(const Utf8Decoder(allowMalformed: true)).join();
+        if (answer.statusCode != HttpStatus.ok) throw HttpException('the server says ${answer.statusCode}');
+        return (from, text);
+      }
+
+      var (from, text) = await read(address);
+      if (!master) {
+        final inner = text.split('\n').map((line) => line.trim()).firstWhere((line) => line.isNotEmpty && line[0] != '#');
+        (from, text) = await read(address.resolve(inner));
+      }
+      final data = utf8.encode(playlistFrom(text, from, inner: 'main.m3u8?t=$_token', here: _piecesHere));
+      response.headers.set(HttpHeaders.contentTypeHeader, 'application/vnd.apple.mpegurl');
+      response.headers.set(HttpHeaders.cacheControlHeader, 'no-store');
+      response.headers.contentLength = data.length;
+      playlistGiven = true;
+      if (request.method != 'HEAD') response.add(data);
+      await response.close();
+      _log.info('${master ? 'Playlist' : 'Playlist of the film'} served to $asks');
+    } catch (error) {
+      _log.warning('Playlist request failed: ${error is HttpException ? error.message : error.runtimeType}');
+      try {
+        response.statusCode = HttpStatus.badGateway;
+        await response.close();
+      } catch (_) {}
+    }
+  }
 
   /// The subtitle sidecar's URL next to [mediaUrl], a URL from [start].
   String subtitleUrlFor(Uri mediaUrl) => mediaUrl.replace(path: '/$_secret/sub.srt').toString();
@@ -166,6 +310,8 @@ class LocalMediaProxy {
   /// With its [rendererPort] too, one outside that subnet is found by trying.
   Future<String?> start(String upstreamUrl, {String? rendererHost, int? rendererPort}) async {
     _upstreamUrl = upstreamUrl;
+    playlistUpstreamUrl = null;
+    playlistGiven = false;
     _mediaRequests++;
     _dryAt = null;
     upstreamBroke = false;
@@ -263,11 +409,17 @@ class LocalMediaProxy {
       await response.close();
       return;
     }
+    if (segments.length == 2 && segments[1].endsWith('.m3u8')) {
+      return _servePlaylist(request, master: segments[1] == 'master.m3u8');
+    }
     final isSubtitle = segments.length == 2 && (segments[1] == 'sub.srt' || segments[1] == 'sub.vtt');
     final asVtt = isSubtitle && segments[1] == 'sub.vtt';
     final own = isSubtitle ? subtitleText : null;
     final isArt = segments.length == 2 && segments[1] == 'art.jpg';
-    final upstream = isSubtitle ? (own != null ? '' : subtitleUpstreamUrl) : (isArt ? artUpstreamUrl : _upstreamUrl);
+    final isPiece = segments.length == 2 && segments[1] == 'piece';
+    final upstream = isPiece
+        ? _pieceOf(request)
+        : isSubtitle ? (own != null ? '' : subtitleUpstreamUrl) : (isArt ? artUpstreamUrl : _upstreamUrl);
     if (upstream == null) {
       response.statusCode = HttpStatus.notFound;
       await response.close();
@@ -320,9 +472,13 @@ class LocalMediaProxy {
     }
     var answered = false;
     try {
-      final upstreamReq = await _client.openUrl(request.method, Uri.parse(upstream));
-      if (range != null) upstreamReq.headers.set(HttpHeaders.rangeHeader, range);
-      final upstreamResp = await upstreamReq.close();
+      Future<HttpClientResponse> fetch() async {
+        final upstreamReq = await _client.openUrl(request.method, Uri.parse(upstream));
+        if (range != null) upstreamReq.headers.set(HttpHeaders.rangeHeader, range);
+        return upstreamReq.close();
+      }
+
+      final upstreamResp = isPiece ? await _patiently(fetch) : await fetch();
       answered = upstreamResp.statusCode < 400;
       if (!answered && mediaRequest == _mediaRequests) upstreamBroke = true;
 
