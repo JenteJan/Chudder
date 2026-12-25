@@ -1795,13 +1795,18 @@ class SyncNotifier extends StateNotifier<SyncSettingsModel> {
         progress: 0.0,
         lastPlayed: datePlayed ?? DateTime.now().toUtc(),
       );
-      SyncedItem updatedItem = item.copyWith(userData: updatedUserData, unSyncedData: !responseSuccessful);
+      // A mark that was waiting already keeps waiting: this answer was not
+      // about that one.
+      SyncedItem updatedItem =
+          item.copyWith(userData: updatedUserData, unSyncedData: item.unSyncedData || !responseSuccessful);
 
       List<SyncedItem> children = [];
       final shouldUpdateChildren = {FladderItemType.series, FladderItemType.season}.contains(item.itemModel?.type);
       if (shouldUpdateChildren) {
         // Update child items with the same played status, jellyfin server does this was well
-        // when marking a series or season as played
+        // when marking a series or season as played. Not with what
+        // [updateSyncStates] sends, which is about the one item: every
+        // episode goes by itself then.
         children = (await getNestedChildren(item))
             .map((e) => e.copyWith(
                   userData: e.userData?.copyWith(
@@ -1809,6 +1814,7 @@ class SyncNotifier extends StateNotifier<SyncSettingsModel> {
                     playbackPositionTicks: 0,
                     progress: 0.0,
                   ),
+                  unSyncedData: e.unSyncedData || !responseSuccessful,
                 ))
             .toList();
       }
@@ -1823,7 +1829,8 @@ class SyncNotifier extends StateNotifier<SyncSettingsModel> {
     syncedItem.then((item) async {
       if (item == null) return;
       final updatedUserData = item.userData?.copyWith(isFavourite: isFavorite);
-      final updatedItem = item.copyWith(userData: updatedUserData, unSyncedData: !responseSuccessful);
+      final updatedItem =
+          item.copyWith(userData: updatedUserData, unSyncedData: item.unSyncedData || !responseSuccessful);
       await _db.insertItem(updatedItem);
     });
   }

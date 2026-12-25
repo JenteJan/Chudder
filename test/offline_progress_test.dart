@@ -41,6 +41,9 @@ class _Server {
   final Map<String, int> refused = {};
   bool unreachable = false;
 
+  /// Marked watched.
+  final Set<String> played = {};
+
   /// Requests wait for this once they are noted.
   Completer<void>? held;
 
@@ -53,6 +56,7 @@ class _Server {
     await held?.future;
     if (unreachable) throw const SocketException('no route to host');
     final status = refused[id] ?? 200;
+    if (status == 200 && body['Played'] == true) played.add(id);
     return http.Response(
       status == 200 ? jsonEncode({'PlaybackPositionTicks': body['PlaybackPositionTicks']}) : 'Not found',
       status,
@@ -235,6 +239,34 @@ void main() {
     await settled();
     expect(server.sent.last, ('a', 900));
     expect(await unsent(app.db), isEmpty);
+  });
+
+  test('a season marked watched offline has all its episodes marked on the server', () async {
+    File(p.join(dir.path, 'season', 'data.json'))
+      ..createSync(recursive: true)
+      ..writeAsStringSync(jsonEncode({'Id': 'season', 'Name': 'Season 1', 'Type': 'Season'}));
+    final app = start(connection: ConnectionState.offline);
+    await app.db.insertMultipleEntries([
+      film('season').copyWith(videoFileName: null, fileSize: null),
+      for (final id in ['e1', 'e2']) film(id, ticks: 100).copyWith(parentId: 'season'),
+    ]);
+    await app.sync.updatePlayedItem('season', played: true);
+    await settled();
+    expect(await unsent(app.db), {'season', 'e1', 'e2'});
+
+    app.connection.now(ConnectionState.wifi);
+    await settled();
+    expect(server.asked.toSet(), {'season', 'e1', 'e2'});
+    expect(server.played, {'season', 'e1', 'e2'});
+    expect(await unsent(app.db), isEmpty);
+  });
+
+  test('a favourite the server took does not drop a place it has not', () async {
+    final app = start(connection: ConnectionState.offline);
+    await app.db.insertItem(film('a', ticks: 700, unsent: true));
+    await app.sync.updateFavoriteItem('a', isFavorite: true, responseSuccessful: true);
+    await settled();
+    expect(await unsent(app.db), {'a'});
   });
 
   group('a download that is playing', () {
