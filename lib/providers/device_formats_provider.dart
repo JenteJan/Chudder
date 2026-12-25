@@ -9,6 +9,7 @@ import 'package:chudder/profiles/cast_stream_plan.dart';
 import 'package:chudder/profiles/default_profile.dart';
 import 'package:chudder/profiles/format_choices.dart';
 import 'package:chudder/providers/settings/client_settings_provider.dart';
+import 'package:chudder/wrappers/players/cast/receiver_refusals.dart';
 import 'package:chudder/wrappers/players/remote_device.dart';
 
 /// Something films play on, as the choices about it are kept: one of this
@@ -123,6 +124,7 @@ extension DeviceFormatsSettings on ClientSettingsNotifier {
             castFormats: settings.castFormats.withoutChoicesFor(device.id),
             castFormatTests: settings.castFormatTests.withoutChoicesFor(device.id),
             castLearned: settings.castLearned.withoutChoicesFor(device.id),
+            castNoWay: settings.castNoWay.withoutRefusalsOf(device.id),
           )
         : settings.copyWith(
             playerFormats: settings.playerFormats.withoutChoicesFor(device.id),
