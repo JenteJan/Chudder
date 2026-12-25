@@ -59,6 +59,7 @@ class _NoPlayback extends PlaybackModelHelper {
     bool itemIsFresh = false,
     bool preferDownloaded = false,
     bool startAheadOfFullItem = false,
+    bool openLiveStream = true,
   }) async => null;
 }
 

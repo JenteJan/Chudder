@@ -93,6 +93,7 @@ class _Helper extends PlaybackModelHelper {
     bool itemIsFresh = false,
     bool preferDownloaded = false,
     bool startAheadOfFullItem = false,
+    bool openLiveStream = true,
   }) async => _Model(server, item! as AudioModel, const PlaybackQueueState());
 }
 

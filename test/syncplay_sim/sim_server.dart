@@ -704,6 +704,13 @@ class SimGroup {
     _sendUpdate(s, 'AllGroup', 'PlayQueue', _queueUpdate('Queue'));
   }
 
+  /// What comes next is taken out of the queue.
+  void removeNext(SimSession s) {
+    _queue.removeAt(_index + 1);
+    _lastChange = _now;
+    _sendUpdate(s, 'AllGroup', 'PlayQueue', _queueUpdate('RemoveItems'));
+  }
+
   void updatePing(SimSession s, int ping) => _participants[s.id]?.ping = ping.clamp(0, maxPing);
 }
 

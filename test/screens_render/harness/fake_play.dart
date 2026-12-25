@@ -32,6 +32,7 @@ class FakeModels extends PlaybackModelHelper {
     bool itemIsFresh = false,
     bool preferDownloaded = false,
     bool startAheadOfFullItem = false,
+    bool openLiveStream = true,
   }) async {
     if (item == null) return null;
     queues.add([for (final item in libraryQueue ?? const <ItemBaseModel>[]) item.id]);

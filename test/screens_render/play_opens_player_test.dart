@@ -59,6 +59,7 @@ class _Models extends PlaybackModelHelper {
     bool itemIsFresh = false,
     bool preferDownloaded = false,
     bool startAheadOfFullItem = false,
+    bool openLiveStream = true,
   }) => (pending[item!.id] = Completer<PlaybackModel?>()).future;
 
   void ready(String id) {

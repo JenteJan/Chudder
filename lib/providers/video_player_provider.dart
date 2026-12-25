@@ -655,9 +655,9 @@ class VideoPlayerNotifier extends StateNotifier<MediaControlsWrapper> {
   }
 
   /// Sets the next item up near the end of this one, so going on to it is
-  /// quick (see [PlaybackModelHelper.prepareNext]). Not in a group, whose
-  /// next item the server names, nor while casting, nor for music, which has
-  /// its own queue.
+  /// quick (see [PlaybackModelHelper.prepareNext], and in a group
+  /// [SyncPlayController.prepareNext]). Not while casting, nor for music,
+  /// which has its own queue.
   void _prepareNextNearTheEnd(Duration position, Duration duration) {
     final model = ref.read(playBackModel);
     if (model == null || model.isAudioPlayback) return;
@@ -666,7 +666,9 @@ class VideoPlayerNotifier extends StateNotifier<MediaControlsWrapper> {
       duration: duration,
       creditsStart: model.mediaSegments?.outro?.start,
     );
-    if (!due || _isSyncPlayActive || state.isCasting || model.nextVideo == null) return;
+    if (!due || state.isCasting) return;
+    if (_isSyncPlayActive) return ref.read(syncPlayProvider.notifier).prepareNext();
+    if (model.nextVideo == null) return;
     ref.read(playbackModelHelper).prepareNext(model);
   }
 

@@ -92,6 +92,7 @@ class _Helper extends PlaybackModelHelper {
     bool itemIsFresh = false,
     bool startAheadOfFullItem = false,
     bool preferDownloaded = false,
+    bool openLiveStream = true,
   }) async {
     if (item == null) return null;
     builds.add((id: item.id, startPosition: startPosition));
