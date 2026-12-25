@@ -8,7 +8,6 @@ import 'package:iconsax_plus/iconsax_plus.dart';
 import 'package:chudder/screens/shared/chudder_icon.dart';
 import 'package:chudder/models/items/audio_model.dart';
 import 'package:chudder/models/library_search/library_search_options.dart';
-import 'package:chudder/providers/sync/sync_provider_helpers.dart';
 import 'package:chudder/screens/syncing/sync_button.dart';
 import 'package:chudder/theme.dart';
 import 'package:chudder/theme/button_look.dart';
@@ -650,19 +649,10 @@ class _TrackListItemState extends ConsumerState<_TrackListItem> {
                         const SizedBox(width: _trackCellSpacing),
                         SizedBox(
                           width: _TrackColumn.sync.width,
-                          child: ref.watch(syncedItemProvider(widget.track)).when(
-                                error: (error, stackTrace) => const SizedBox.shrink(),
-                                data: (syncedItem) {
-                                  if (syncedItem == null) {
-                                    return const SizedBox.shrink();
-                                  }
-                                  return Align(
-                                    alignment: Alignment.centerRight,
-                                    child: SyncButton(item: widget.track, syncedItem: syncedItem),
-                                  );
-                                },
-                                loading: () => const SizedBox.shrink(),
-                              ),
+                          child: SyncButton(
+                            item: widget.track,
+                            frame: (badge) => Align(alignment: Alignment.centerRight, child: badge),
+                          ),
                         ),
                       ],
                       const SizedBox(width: _trackCellSpacing),

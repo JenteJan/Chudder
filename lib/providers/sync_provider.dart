@@ -767,6 +767,9 @@ class SyncNotifier extends StateNotifier<SyncSettingsModel> {
     return await _db.getItem(id).getSingleOrNull();
   }
 
+  /// Every row in short, for the marks on the cards.
+  Stream<List<DownloadRow>> watchRows() => _db.getRows.watch();
+
   Stream<SyncedItem?> watchItem(String id) => _db.getItem(id).watchSingleOrNull();
 
   Future<SyncedItem?> getParentItem(String id) async => await _db.getParent(id).getSingleOrNull();
@@ -1065,8 +1068,8 @@ class SyncNotifier extends StateNotifier<SyncSettingsModel> {
           return null;
       }
       final ids = {for (final dto in items) dto.id};
-      final files = [for (final file in await _db.getMediaFiles.get()) if (ids.contains(file.id)) file];
-      final sizes = await fileSizesOf([for (final file in files) file.path]);
+      final files = (await _db.getRows.get()).where((row) => row.path != null && ids.contains(row.id)).toList();
+      final sizes = await fileSizesOf([for (final file in files) file.path!]);
       final here = {for (final (index, file) in files.indexed) if (sizes[index] != null) file.id};
       final missing = items.where((dto) => !here.contains(dto.id)).toList();
       if (missing.isEmpty) return null;

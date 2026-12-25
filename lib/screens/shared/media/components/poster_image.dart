@@ -13,7 +13,6 @@ import 'package:chudder/models/items/photos_model.dart';
 import 'package:chudder/providers/arguments_provider.dart';
 import 'package:chudder/providers/low_memory_provider.dart';
 import 'package:chudder/providers/settings/client_settings_provider.dart';
-import 'package:chudder/providers/sync/sync_provider_helpers.dart';
 import 'package:chudder/screens/details_screens/components/detail_poster.dart';
 import 'package:chudder/screens/details_screens/components/item_toggle_buttons.dart';
 import 'package:chudder/screens/shared/look_style.dart';
@@ -276,18 +275,7 @@ class _PosterImageState extends ConsumerState<PosterImage> {
         if (showSyncStatus)
           Align(
             alignment: Alignment.topRight,
-            child: ref.watch(syncedItemProvider(poster)).when(
-                  error: (error, stackTrace) => const SizedBox.shrink(),
-                  data: (syncedItem) {
-                    if (syncedItem == null) {
-                      return const SizedBox.shrink();
-                    }
-                    return StatusCard(
-                      child: SyncButton(item: poster, syncedItem: syncedItem),
-                    );
-                  },
-                  loading: () => const SizedBox.shrink(),
-                ),
+            child: SyncButton(item: poster, frame: (badge) => StatusCard(child: badge)),
           ),
         if (selected == true)
           IgnorePointer(

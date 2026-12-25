@@ -5,9 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:chudder/models/items/episode_model.dart';
 import 'package:chudder/models/items/season_model.dart';
-import 'package:chudder/models/syncing/sync_item.dart';
 import 'package:chudder/providers/settings/client_settings_provider.dart';
-import 'package:chudder/providers/sync/sync_provider_helpers.dart';
 import 'package:chudder/screens/details_screens/components/item_toggle_buttons.dart';
 import 'package:chudder/screens/shared/look_style.dart';
 import 'package:chudder/screens/shared/media/components/card_hover_controls.dart';
@@ -412,7 +410,6 @@ class _EpisodePosterTileState extends ConsumerState<EpisodePoster> {
       child: const Icon(Icons.local_movies_outlined),
     );
     bool episodeAvailable = episode.status == EpisodeStatus.available;
-    final syncedDetails = ref.watch(syncedItemProvider(episode));
     final inputDevice = AdaptiveLayout.inputDeviceOf(context);
     final canPlay = onPlay != null && episodeAvailable;
     final tapPlays = widget.tapPlays && episodeAvailable;
@@ -492,18 +489,7 @@ class _EpisodePosterTileState extends ConsumerState<EpisodePoster> {
                     child: Row(
                       mainAxisAlignment: MainAxisAlignment.end,
                       children: [
-                        switch (syncedDetails) {
-                          AsyncValue<SyncedItem?>(:final value) => Builder(
-                              builder: (context) {
-                                if (value == null) {
-                                  return const SizedBox.shrink();
-                                }
-                                return StatusCard(
-                                  child: SyncButton(item: episode, syncedItem: value),
-                                );
-                              },
-                            ),
-                        },
+                        SyncButton(item: episode, frame: (badge) => StatusCard(child: badge)),
                         if (episode.userData.isFavourite)
                           const StatusCard(
                             color: kFavouriteRed,

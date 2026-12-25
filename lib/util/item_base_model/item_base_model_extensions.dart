@@ -475,7 +475,7 @@ extension ItemBaseModelExtensions on ItemBaseModel {
               builder: (context, snapshot) {
                 final syncedItem = snapshot.data;
                 if (syncedItem != null) {
-                  return IgnorePointer(child: SyncButton(item: this, syncedItem: syncedItem));
+                  return IgnorePointer(child: SyncButton(item: this));
                 }
                 return const Icon(IconsaxPlusLinear.import);
               },

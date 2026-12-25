@@ -15,7 +15,7 @@ import 'package:chudder/models/items/images_models.dart';
 import 'package:chudder/models/items/item_shared_models.dart';
 import 'package:chudder/models/items/overview_model.dart';
 import 'package:chudder/models/items/season_model.dart';
-import 'package:chudder/providers/sync/sync_provider_helpers.dart';
+import 'package:chudder/providers/sync/download_badge_provider.dart';
 import 'package:chudder/screens/shared/media/season_row.dart';
 import 'package:chudder/theme.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
@@ -51,7 +51,7 @@ Future<void> _pump(WidgetTester tester, SeasonModel season) async {
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
-        syncedItemProvider.overrideWith((ref, item) => Stream.value(null)),
+        downloadRowsProvider.overrideWith((ref) => Stream.value(DownloadRows(const []))),
       ],
       child: AdaptiveLayout(
         data: dpadLayout(tvSize),

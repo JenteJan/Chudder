@@ -25,6 +25,10 @@ part 'database_item.g.dart';
 
 const _databseName = 'syncedDatabase';
 
+/// A row as far as finding its file goes: [path] is that of the video or
+/// track, and [hasFile] whether there is one to have.
+typedef DownloadRow = ({String id, String? parentId, String? path, bool hasFile});
+
 @TableIndex(name: 'database_id', columns: {#userId, #id})
 class DatabaseItems extends Table {
   TextColumn get userId => text().withLength(min: 1)();
@@ -160,18 +164,28 @@ class AppDatabase extends _$AppDatabase {
         ..where(databaseItems.userId.equals(userId)))
       .map((row) => (id: row.read(databaseItems.id)!, path: row.read(databaseItems.path)));
 
-  /// The video or track of every row that has one, without reading anything
-  /// else of it. Whether it is there is for the disk to say.
-  Selectable<({String id, String path})> get getMediaFiles => (selectOnly(databaseItems)
-        ..addColumns([databaseItems.id, databaseItems.path, databaseItems.videoFileName])
-        ..where(databaseItems.userId.equals(userId) &
-            databaseItems.path.isNotNull() &
-            databaseItems.videoFileName.isNotNull() &
-            databaseItems.videoFileName.equals('').not()))
-      .map((row) => (
-            id: row.read(databaseItems.id)!,
-            path: p.join(row.read(databaseItems.path)!, row.read(databaseItems.videoFileName)!),
-          ));
+  /// Every row with its place and its video or track, without reading
+  /// anything else of it. Whether the file is there is for the disk to say.
+  Selectable<DownloadRow> get getRows => (selectOnly(databaseItems)
+        ..addColumns([
+          databaseItems.id,
+          databaseItems.parentId,
+          databaseItems.path,
+          databaseItems.videoFileName,
+          databaseItems.fileSize,
+        ])
+        ..where(databaseItems.userId.equals(userId)))
+      .map((row) {
+        final folder = row.read(databaseItems.path);
+        final name = row.read(databaseItems.videoFileName);
+        final named = name != null && name.isNotEmpty;
+        return (
+          id: row.read(databaseItems.id)!,
+          parentId: row.read(databaseItems.parentId),
+          path: folder != null && named ? p.join(folder, name) : null,
+          hasFile: named && (row.read(databaseItems.fileSize) ?? 0) > 0,
+        );
+      });
 
   /// The row of [item], and only while it is still in the same folder: the
   /// other accounts on this device can have downloaded the same item.
