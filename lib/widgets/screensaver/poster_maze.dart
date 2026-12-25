@@ -11,6 +11,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:chudder/jellyfin/jellyfin_open_api.enums.swagger.dart';
 import 'package:chudder/models/item_base_model.dart';
 import 'package:chudder/providers/api_provider.dart';
+import 'package:chudder/util/fladder_image.dart';
 
 /// How many posters the maze is walled with. A dozen is plenty of variety
 /// for a corridor, and each one costs a decode and memory on a television.
@@ -559,10 +560,9 @@ class _PosterMazeState extends ConsumerState<PosterMaze> with SingleTickerProvid
     _posters = List.filled(count, null);
     final configuration = createLocalImageConfiguration(context);
     for (var slot = 0; slot < count; slot++) {
-      final provider = ResizeImage(
+      final provider = decodedSmaller(
         items[slot].images!.primary!.imageProvider,
-        height: kPosterMazeDecodeHeight,
-        policy: ResizeImagePolicy.fit,
+        (provider) => ResizeImage(provider, height: kPosterMazeDecodeHeight, policy: ResizeImagePolicy.fit),
       );
       final stream = provider.resolve(configuration);
       final listener = ImageStreamListener(

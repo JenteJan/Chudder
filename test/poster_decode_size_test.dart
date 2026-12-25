@@ -1,8 +1,10 @@
 import 'dart:io';
+import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -101,6 +103,53 @@ void main() {
     final image = await _decoded(tester);
     expect(image.width, 100);
     expect(image.height, 150);
+  });
+
+  // The browser decodes a network picture at its own size whatever is asked,
+  // so every size asked for was the whole picture again.
+  test('in a browser a network picture is one copy, whatever the size asked for', () {
+    addTearDown(() => browserDecodes = false);
+    const network = CachedNetworkImageProvider('http://server/poster');
+    final other = MemoryImage(Uint8List(0));
+    ImageProvider at(ImageProvider provider, int height) =>
+        decodedSmaller(provider, (provider) => ResizeImage(provider, height: height));
+
+    expect(at(network, 64), isNot(at(network, 320)));
+    browserDecodes = true;
+    expect(at(network, 64), same(network));
+    expect(at(network, 320), same(network));
+    expect(at(other, 64), isA<ResizeImage>(), reason: 'those bytes are ours to decode');
+  });
+
+  testWidgets('in a browser a card and the page it opens draw the same copy', (tester) async {
+    browserDecodes = true;
+    addTearDown(() => browserDecodes = false);
+    Future<ImageProvider> drawn({int? decodeHeight, bool decodeToLayout = false}) async {
+      await tester.pumpWidget(
+        ProviderScope(
+          child: MaterialApp(
+            home: Center(
+              child: SizedBox(
+                width: 100,
+                height: 150,
+                child: FladderImage(
+                  image: ImageData(path: 'http://server/poster', key: 'poster'),
+                  decodeToLayout: decodeToLayout,
+                  decodeHeight: decodeHeight,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      return tester.widget<Image>(find.byType(Image)).image;
+    }
+
+    final card = await drawn(decodeToLayout: true);
+    expect(card, isA<CachedNetworkImageProvider>());
+    expect(await drawn(decodeHeight: 64), card);
+    expect(await drawn(), card);
+    await tester.pumpWidget(const SizedBox());
   });
 
   testWidgets('without it, the picture is decoded as sent', (tester) async {

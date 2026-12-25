@@ -5,6 +5,7 @@ import 'package:chudder/models/items/media_segments_model.dart';
 import 'package:chudder/providers/syncplay/syncplay_provider.dart';
 import 'package:chudder/providers/video_player_provider.dart';
 import 'package:chudder/util/duration_extensions.dart';
+import 'package:chudder/util/fladder_image.dart';
 import 'package:chudder/util/list_padding.dart';
 import 'package:chudder/util/string_extensions.dart';
 import 'package:chudder/widgets/gapped_container_shape.dart';
@@ -382,10 +383,12 @@ class _ChapterProgressSliderState extends ConsumerState<VideoProgressBar> {
                                 ? Image(
                                     // Decoded for the card, not at the size the server
                                     // keeps it.
-                                    image: ResizeImage.resizeIfNeeded(
-                                      (chapterCardWidth * MediaQuery.devicePixelRatioOf(context)).round(),
-                                      null,
+                                    image: decodedSmaller(
                                       chapter.imageProvider,
+                                      (provider) => ResizeImage(
+                                        provider,
+                                        width: (chapterCardWidth * MediaQuery.devicePixelRatioOf(context)).round(),
+                                      ),
                                     ),
                                     fit: BoxFit.contain,
                                   )

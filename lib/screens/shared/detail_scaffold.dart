@@ -134,7 +134,10 @@ class DetailArtworkGap extends StatelessWidget {
 Future<Color?> getDominantColor(ImageProvider imageProvider) async {
   final small = imageProvider is ResizeImage
       ? imageProvider
-      : ResizeImage(imageProvider, width: 64, height: 64, policy: ResizeImagePolicy.fit);
+      : decodedSmaller(
+          imageProvider,
+          (provider) => ResizeImage(provider, width: 64, height: 64, policy: ResizeImagePolicy.fit),
+        );
   final paletteGenerator = await PaletteGeneratorMaster.fromImageProvider(
     small,
     size: const Size(16, 16),
@@ -906,10 +909,13 @@ class _DetailArtworkBand extends StatelessWidget {
         // the picture's own width. In steps, so a resize does not decode it
         // again on every one, and never past the picture's own size: a 1080p
         // backdrop, as the server sends it, is decoded as it is.
-        picture: CoverResizeImage(
+        picture: decodedSmaller(
           image.imageProvider,
-          width: decodeBucket(size.width * ratio),
-          height: decodeBucket(height * ratio).clamp(1, 1440),
+          (provider) => CoverResizeImage(
+            provider,
+            width: decodeBucket(size.width * ratio),
+            height: decodeBucket(height * ratio).clamp(1, 1440),
+          ),
         ),
       );
     }
@@ -929,9 +935,12 @@ class _DetailArtworkBand extends StatelessWidget {
             // Decoded for the screen it is on: the wider layout's third-off
             // decode is a picture that is mostly blurred and scaled down
             // anyway, and on a phone at its full width it came out soft.
-            picture: ResizeImage(
+            picture: decodedSmaller(
               image.imageProvider,
-              height: decodeBucket(maxHeight * MediaQuery.devicePixelRatioOf(context)).clamp(1, 1440),
+              (provider) => ResizeImage(
+                provider,
+                height: decodeBucket(maxHeight * MediaQuery.devicePixelRatioOf(context)).clamp(1, 1440),
+              ),
             ),
           )
         : Stack(
@@ -970,12 +979,12 @@ class _DetailArtworkBand extends StatelessWidget {
                               top: topBarPadding > 0 ? 0.1 : 0.0,
                               bottom: 0.2,
                             ),
-                            image: ResizeImage(
+                            image: decodedSmaller(
                               image.imageProvider,
                               // In steps (see [decodeBucket]): decoded at every height the
                               // band passes through, a resize decoded the whole backdrop
                               // again on every step of it.
-                              height: decodeBucket(maxHeight / 1.5),
+                              (provider) => ResizeImage(provider, height: decodeBucket(maxHeight / 1.5)),
                             ),
                           ),
                         ),

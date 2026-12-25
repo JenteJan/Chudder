@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:chudder/models/items/images_models.dart';
@@ -65,7 +66,27 @@ const int kLeanBackPosterDecodeHeight = 320;
 ImageProvider leanBackDetailPoster(ImageData image) => _fitHeight(image.imageProvider, kLeanBackDecodeHeight);
 
 ImageProvider _fitHeight(ImageProvider provider, int height) =>
-    ResizeImage(provider, policy: ResizeImagePolicy.fit, height: height);
+    decodedSmaller(provider, (provider) => ResizeImage(provider, policy: ResizeImagePolicy.fit, height: height));
+
+/// Whether the app runs in a browser, which decodes the pictures itself.
+@visibleForTesting
+bool browserDecodes = kIsWeb;
+
+/// [provider] wrapped by [smaller] to be decoded smaller, where that is
+/// something it can be.
+///
+/// A network picture in a browser is not: it is an <img> the browser loads
+/// and decodes at its own size, and the size asked for is never looked at
+/// (cached_network_image's HtmlImage way, Flutter's HtmlImageElementCodec).
+/// Asking anyway only made every size its own entry in the image cache, each
+/// the whole picture: a page's backdrop two or three times over, and loaded
+/// again at every step of a window being resized. As it is, it is one copy
+/// for all of them, already there for the page a card opens.
+ImageProvider decodedSmaller(ImageProvider provider, ImageProvider Function(ImageProvider provider) smaller) =>
+    decodesSmaller(provider) ? smaller(provider) : provider;
+
+/// Whether [provider] can be decoded smaller than it is: see [decodedSmaller].
+bool decodesSmaller(ImageProvider provider) => !(browserDecodes && provider is CachedNetworkImageProvider);
 
 class FladderImage extends ConsumerWidget {
   final ImageData? image;
@@ -170,7 +191,7 @@ class FladderImage extends ConsumerWidget {
       return stack(_fitHeight(imageProvider, resizeTo));
     }
 
-    if (decodeToLayout && !blurOnly && imageProvider != null) {
+    if (decodeToLayout && !blurOnly && imageProvider != null && decodesSmaller(imageProvider)) {
       final pixelRatio = MediaQuery.devicePixelRatioOf(context);
       return LayoutBuilder(
         builder: (context, constraints) {
