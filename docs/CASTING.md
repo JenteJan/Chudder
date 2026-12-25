@@ -16,7 +16,7 @@ reporting and the playback model keep working against the same interface.
 | Path | Player | Who picks the stream |
 |---|---|---|
 | Chromecast, Jellyfin's receiver (`F007D354`) | `jellyfin_receiver_player.dart` | The receiver, with its own profile |
-| Chromecast, Google's receiver (`CC1AD845`), with "Play original files" on | `cast_media_player.dart` | Chudder |
+| Chromecast, Google's receiver (`CC1AD845`), with "Cast with Google's player" on | `cast_media_player.dart` | Chudder |
 | DLNA / UPnP | `dlna_player.dart` | Chudder |
 | AirPlay (iOS, macOS) | `airplay_video_player.dart` | Chudder, always a conversion |
 | Another Jellyfin app | `jellyfin_session_player.dart` | That app |
@@ -139,7 +139,7 @@ protocol.
 ### Changing receivers on a phone
 
 Google's SDK works with one receiver at a time. Chudder sets it when
-"Play original files" is turned on or off; a session of the old receiver has to
+"Cast with Google's player" is turned on or off; a session of the old receiver has to
 end first (`cast_session_start.dart`).
 
 ### Receiver hardware floor

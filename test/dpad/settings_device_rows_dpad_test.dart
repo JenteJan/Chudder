@@ -533,7 +533,7 @@ void main() {
     }, variant: _windows);
   });
 
-  testWidgets('"Original files" for a Chromecast is reached and picked by remote', (tester) async {
+  testWidgets('Google\'s player for a Chromecast is reached and picked by remote', (tester) async {
     final container = await _playerSettings(tester);
     expect(container.read(clientSettingsProvider).castOriginalFiles, isFalse);
     expect(container.read(castReceiverAppIdProvider), jellyfinReceiverAppId);
@@ -544,7 +544,7 @@ void main() {
     expect(container.read(castReceiverAppIdProvider), googleReceiverAppId);
     // And back, also with a server that does not list its receivers.
     await _open(tester, _english.castReceiverTitle);
-    await _pick(tester, 'Stable — Jellyfin\'s released receiver');
+    await _pick(tester, _english.castReceiverJellyfin('Stable'));
     await _saved(tester);
     expect(container.read(castReceiverAppIdProvider), jellyfinReceiverAppId);
   }, variant: _windows);

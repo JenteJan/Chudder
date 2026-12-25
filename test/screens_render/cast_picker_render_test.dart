@@ -1,5 +1,5 @@
 // The cast window while a Chromecast plays through Jellyfin's receiver: one
-// press has it play the original files, by touch or by remote.
+// press has it cast with Google's player, by touch or by remote.
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -52,7 +52,7 @@ class _Cast extends CastNotifier {
 }
 
 void main() {
-  final offer = find.widgetWithText(LookButton, 'Fewer transcodes? Play original files');
+  final offer = find.widgetWithText(LookButton, 'Convert less? Use Google\'s player');
 
   Future<_Cast> openPicker(ScreenRender r) async {
     late _Cast cast;

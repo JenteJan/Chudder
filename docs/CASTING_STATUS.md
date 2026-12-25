@@ -12,7 +12,7 @@ A short overview of the coming version. [CASTING.md](CASTING.md) explains how it
 
 ## What each path can do
 
-| | Jellyfin's receiver | Google's receiver ("Play original files") | DLNA | AirPlay |
+| | Jellyfin's receiver | Google's receiver ("Cast with Google's player") | DLNA | AirPlay |
 |---|---|---|---|---|
 | Original file | The receiver decides | Yes, where the device plays it | Yes, where the device plays it | No |
 | Only the sound converted | The receiver decides | Yes | Yes | Yes, where the device plays the picture |
@@ -30,7 +30,7 @@ The app's subtitle style is not sent from iOS yet.
 - AirPlay gets the film repacked by the server. The picture, HDR and surround
   sound stay as they are where the receiver takes them, and step down where it
   does not.
-- With "Play original files", a Chromecast fetches the film from your server
+- With "Cast with Google's player", a Chromecast fetches the film from your server
   itself when it can reach it. When it cannot, for example over a VPN that only
   the phone is on, the film goes through Chudder, which then has to stay open.
 - After a pause of more than five minutes the cast starts anew at the same

@@ -198,7 +198,7 @@ void main() {
     await r.settle();
     expect(find.text('AV1'), findsNothing);
     await r.capture('device_formats_off');
-    focusNodeIn(find.widgetWithText(SettingsListTile, 'Play original files')).requestFocus();
+    focusNodeIn(find.widgetWithText(SettingsListTile, 'Cast with Google\'s player')).requestFocus();
     await r.tester.pump();
     await press(r, LogicalKeyboardKey.enter);
     await r.settle();

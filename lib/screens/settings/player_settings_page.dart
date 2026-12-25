@@ -88,10 +88,10 @@ class _PlayerSettingsPageState extends ConsumerState<PlayerSettingsPage> {
 class _CastReceiverSetting extends ConsumerWidget {
   const _CastReceiverSetting();
 
-  static String _describe(CastReceiverApplication receiver) {
+  static String _describe(BuildContext context, CastReceiverApplication receiver) {
     final name = receiver.name ?? receiver.id ?? '';
     return switch (receiver.id) {
-      'F007D354' => '$name — Jellyfin\'s released receiver',
+      'F007D354' => context.localized.castReceiverJellyfin(name),
       '6F511C87' => '$name — the newest fixes first, including subtitle files next to the video; may break',
       _ => name,
     };
@@ -101,7 +101,7 @@ class _CastReceiverSetting extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final offered = ref.watch(castReceiverApplicationsProvider).value ?? const <CastReceiverApplication>[];
     // Never without one of Jellyfin's, also while the server has not said:
-    // there has to be a way back from "original files".
+    // there has to be a way back from Google's player.
     final receivers = offered.isNotEmpty
         ? offered
         : const [CastReceiverApplication(id: jellyfinReceiverAppId, name: 'Stable')];
@@ -118,7 +118,7 @@ class _CastReceiverSetting extends ConsumerWidget {
     return SettingsListTileEnum(
       label: Text(context.localized.castReceiverTitle),
       subLabel: Text(
-        original ? context.localized.castReceiverOriginalFiles : (current == null ? currentId : _describe(current)),
+        original ? context.localized.castReceiverOriginalFiles : (current == null ? currentId : _describe(context, current)),
       ),
       current: original ? context.localized.castReceiverOriginalFilesShort : (current?.name ?? currentId),
       itemBuilder: (context) => [
@@ -132,7 +132,7 @@ class _CastReceiverSetting extends ConsumerWidget {
         ),
         ...receivers.map(
             (receiver) => ItemActionButton(
-              label: Text(_describe(receiver)),
+              label: Text(_describe(context, receiver)),
               action: () async {
                 final id = receiver.id;
                 if (id == null || id == currentId) return;
