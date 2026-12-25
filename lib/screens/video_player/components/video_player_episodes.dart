@@ -52,7 +52,14 @@ List<EpisodeModel> browsableEpisodes(ItemBaseModel? current, List<ItemBaseModel>
 }
 
 /// Whether there is a show to browse. One episode is nowhere to go.
-bool canBrowseEpisodes(PlaybackModel? model) => browsableEpisodes(model?.item, model?.queue ?? const []).length > 1;
+///
+/// Stops at the second one: it is asked at every change of what is playing,
+/// and a long show's queue is not put in order only to be counted.
+bool canBrowseEpisodes(PlaybackModel? model) {
+  final current = model?.item;
+  if (model == null || current is! EpisodeModel) return false;
+  return model.queue.whereType<EpisodeModel>().where((episode) => episode.parentId == current.parentId).skip(1).isNotEmpty;
+}
 
 /// The show's episodes in a panel over the video, the way a streaming service
 /// does it: the picture keeps playing, the panel slides in from the side (up

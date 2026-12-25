@@ -1,10 +1,13 @@
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:chudder/models/item_base_model.dart';
 import 'package:chudder/models/items/episode_model.dart';
 import 'package:chudder/models/items/item_shared_models.dart';
 import 'package:chudder/models/items/media_streams_model.dart';
 import 'package:chudder/models/items/movie_model.dart';
 import 'package:chudder/models/items/overview_model.dart';
+import 'package:chudder/models/playback/direct_playback_model.dart';
+import 'package:chudder/models/playback/playback_model.dart';
 import 'package:chudder/screens/video_player/components/video_player_episodes.dart';
 
 MediaStreamsModel _streams() => MediaStreamsModel(versionStreams: const []);
@@ -74,5 +77,11 @@ void main() {
   test('a show of one episode is nowhere to go', () {
     expect(canBrowseEpisodes(null), isFalse);
     expect(browsableEpisodes(show[0], [show[0]]).length, 1);
+    bool browse(ItemBaseModel item, List<ItemBaseModel> queue) =>
+        canBrowseEpisodes(DirectPlaybackModel(item: item, media: const Media(url: 'x'), queue: queue));
+    expect(browse(show[0], [show[0]]), isFalse);
+    expect(browse(show[0], [_episode('Other', 1, 1), show[0], _movie('Film')]), isFalse);
+    expect(browse(_movie('Film'), [_movie('Film'), ...show]), isFalse);
+    expect(browse(show[0], show), isTrue);
   });
 }

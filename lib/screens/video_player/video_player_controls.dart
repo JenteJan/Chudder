@@ -229,7 +229,14 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> with TickerPr
   /// Nothing is sought until OK: the walk is only a proposal, read off the
   /// preview, and Back or leaving the bar withdraws it. The controls stay up
   /// for as long as one is pending - see [timer].
-  Duration? _scrubTarget;
+  ///
+  /// Only the bar listens: a held arrow moves it at every repeat, and each
+  /// one built every button of the controls again.
+  final ValueNotifier<Duration?> _scrubWalk = ValueNotifier(null);
+  Duration? get _scrubTarget => _scrubWalk.value;
+
+  /// What the bar shows besides the playback: the walk, and the ring round it.
+  late final Listenable _scrubberChanges = Listenable.merge([_scrubWalk, _scrubberFocus]);
 
   /// How far each press moves - a tap a nudge, a hold a ramp. See [ScrubRamp].
   final ScrubRamp _scrubRamp = ScrubRamp();
@@ -332,6 +339,7 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> with TickerPr
     _controlsScope.dispose();
     _playPauseFocus.dispose();
     _scrubberFocus.dispose();
+    _scrubWalk.dispose();
     _volumeFocus.dispose();
     _skipFocus.dispose();
     // Never cancelled before: it went on to fire after the player was gone and
@@ -690,14 +698,7 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> with TickerPr
               icon: const Icon(LookCloseButton.glyph),
             ),
           ],
-          progress: RepaintBoundary(
-            child: Consumer(
-              builder: (context, ref, child) {
-                ref.watch(mediaPlaybackProvider.select(_barFields));
-                return progressBar(ref.read(mediaPlaybackProvider), showName: false);
-              },
-            ),
-          ),
+          progress: _liveProgressBar(showName: false),
           transport: parts.transport,
           trackButtons: parts.trackButtons,
           // The TV's own volume: the phone's keys only reach it on some casts.
@@ -1462,24 +1463,26 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> with TickerPr
               // volume - see [_steer] - and leaves left and right to carry you
               // off it again.
               canRequestFocus: television,
-              onFocusChange: (_) => setState(() {}),
-              child: FocusRing(
-                visible: television && _volumeFocus.hasFocus,
-                // The shape of the button it is round - a circle in glass and
-                // spotlight - not the rounded square the ring falls back to.
-                borderRadius: ButtonLookData.of(context).radiusFor(playerControlRole(context)),
-                // One stop, this node: the mute button and the slider inside
-                // could take the selection themselves, and the slider then kept
-                // every arrow for its own steps.
-                child: ExcludeFocus(
-                  excluding: television,
-                  // One button; hovering pops the slider out above it and
-                  // scrolling over either turns it, as everywhere in the player.
-                  child: VideoVolumeSlider(
-                    forceOpen: television && _volumeFocus.hasFocus,
-                    collapsed: true,
-                    onChanged: () => resetTimer(),
-                    onPanelVisible: (open) => _volumePanelOpen = open,
+              child: ListenableBuilder(
+                listenable: _volumeFocus,
+                builder: (context, child) => FocusRing(
+                  visible: television && _volumeFocus.hasFocus,
+                  // The shape of the button it is round - a circle in glass and
+                  // spotlight - not the rounded square the ring falls back to.
+                  borderRadius: ButtonLookData.of(context).radiusFor(playerControlRole(context)),
+                  // One stop, this node: the mute button and the slider inside
+                  // could take the selection themselves, and the slider then kept
+                  // every arrow for its own steps.
+                  child: ExcludeFocus(
+                    excluding: television,
+                    // One button; hovering pops the slider out above it and
+                    // scrolling over either turns it, as everywhere in the player.
+                    child: VideoVolumeSlider(
+                      forceOpen: television && _volumeFocus.hasFocus,
+                      collapsed: true,
+                      onChanged: () => resetTimer(),
+                      onPanelVisible: (open) => _volumePanelOpen = open,
+                    ),
                   ),
                 ),
               ),
@@ -1580,14 +1583,7 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> with TickerPr
             children: [
               // Its own layer: the clock and the bar repaint with every tick,
               // the buttons under them do not.
-              RepaintBoundary(
-                child: Consumer(
-                  builder: (context, ref, child) {
-                    ref.watch(mediaPlaybackProvider.select(_barFields));
-                    return progressBar(ref.read(mediaPlaybackProvider));
-                  },
-                ),
-              ),
+              _liveProgressBar(),
               const SizedBox(height: 2),
               // Three parts: the playing choices on the left, playback in the
               // middle, the rest on the right. Left and right each get half of
@@ -1654,6 +1650,22 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> with TickerPr
     final showSpeed = speed != null && take(gap + width(speed));
     final showQuality = quality != null && take(gap + width(quality));
     return (subLabel: subLabel, audioLabel: audioLabel, speed: showSpeed, quality: showQuality);
+  }
+
+  /// The bar and its times, kept up with the playback and with the remote's
+  /// walk on it, without the controls round it being built along.
+  Widget _liveProgressBar({bool showName = true}) {
+    return RepaintBoundary(
+      child: Consumer(
+        builder: (context, ref, child) {
+          ref.watch(mediaPlaybackProvider.select(_barFields));
+          return ListenableBuilder(
+            listenable: _scrubberChanges,
+            builder: (context, child) => progressBar(ref.read(mediaPlaybackProvider), showName: showName),
+          );
+        },
+      ),
+    );
   }
 
   Widget progressBar(MediaPlaybackModel mediaPlayback, {bool showName = true}) {
@@ -1729,7 +1741,6 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> with TickerPr
                 // was the bar's, and OK anywhere else means something else.
                 onFocusChange: (focused) {
                   if (!focused) _cancelScrub();
-                  setState(() {});
                 },
                 child: FocusRing(
                   visible: _scrubberFocus.hasFocus,
@@ -2112,11 +2123,9 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> with TickerPr
 
   /// Parks the scrubber at [target], shown but not sought until OK.
   void _scrubTo(Duration target, MediaPlaybackModel playback) {
-    setState(() {
-      _scrubTarget = Duration(
-        milliseconds: target.inMilliseconds.clamp(0, playback.duration.inMilliseconds),
-      );
-    });
+    _scrubWalk.value = Duration(
+      milliseconds: target.inMilliseconds.clamp(0, playback.duration.inMilliseconds),
+    );
     timer.reset();
   }
 
@@ -2126,7 +2135,7 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> with TickerPr
     final target = _scrubTarget;
     if (!mounted || target == null) return;
     _jumpTo(target);
-    setState(() => _scrubTarget = null);
+    _scrubWalk.value = null;
   }
 
   /// Abandons the walk: the bar and the preview snap back to where the film
@@ -2134,7 +2143,7 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> with TickerPr
   void _cancelScrub() {
     _scrubRamp.reset();
     if (!mounted || _scrubTarget == null) return;
-    setState(() => _scrubTarget = null);
+    _scrubWalk.value = null;
     timer.reset();
   }
 

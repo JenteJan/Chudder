@@ -34,6 +34,7 @@ import 'package:chudder/theme.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout_model.dart';
 import 'package:chudder/util/poster_defaults.dart';
+import 'package:chudder/widgets/shared/focus_ring.dart';
 import 'package:chudder/widgets/shared/look_spinner.dart';
 
 import 'dpad_fakes.dart';
@@ -177,6 +178,59 @@ void main() {
     await tester.pump(const Duration(milliseconds: 50));
     expect(find.byType(DesktopControls), findsOneWidget, reason: 'back during a walk left the player');
     expect(walking(), isFalse, reason: 'the walk was not undone');
+
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 6));
+  });
+
+  testWidgets('an arrow held on the scrubber: the bar follows, the buttons are not built again', (tester) async {
+    await _pumpPlayer(tester);
+    Future<void> press(LogicalKeyboardKey key) async {
+      await tester.sendKeyEvent(key);
+      await tester.pump(const Duration(milliseconds: 16));
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+
+    VideoProgressBar bar() => tester.widget<VideoProgressBar>(find.byType(VideoProgressBar));
+    bool ringed() => tester
+        .widget<FocusRing>(find.ancestor(of: find.byType(VideoProgressBar), matching: find.byType(FocusRing)).first)
+        .visible;
+
+    await press(LogicalKeyboardKey.arrowDown);
+    expect(ringed(), isFalse);
+
+    final built = <String>[];
+    final previous = debugOnRebuildDirtyWidget;
+    debugOnRebuildDirtyWidget = (element, builtOnce) => built.add(element.widget.runtimeType.toString());
+    try {
+      await press(LogicalKeyboardKey.arrowUp);
+      expect(ringed(), isTrue, reason: 'nothing shows that the bar is selected');
+      expect(built, isNot(contains('DesktopControls')), reason: 'moving onto the bar built all the controls again');
+
+      built.clear();
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.arrowRight);
+      await tester.pump(const Duration(milliseconds: 50));
+      var last = bar().position;
+      expect(last, greaterThan(const Duration(minutes: 3)));
+      for (var i = 0; i < 5; i++) {
+        await tester.sendKeyRepeatEvent(LogicalKeyboardKey.arrowRight);
+        await tester.pump(const Duration(milliseconds: 50));
+        expect(bar().position, greaterThan(last), reason: 'the bar stood still at repeat $i');
+        last = bar().position;
+      }
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.arrowRight);
+      expect(bar().scrubbing, isTrue);
+      expect(bar().origin, const Duration(minutes: 3));
+      expect(built.where((name) => name == 'DesktopControls' || name.startsWith('Player')), isEmpty,
+          reason: 'the walk built the controls round the bar again');
+    } finally {
+      debugOnRebuildDirtyWidget = previous;
+    }
+
+    // Off the bar: the walk is withdrawn and the ring goes.
+    await press(LogicalKeyboardKey.arrowDown);
+    expect(bar().scrubbing, isFalse);
+    expect(ringed(), isFalse);
 
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(seconds: 6));
