@@ -11,7 +11,6 @@ import 'package:chudder/models/item_base_model.dart';
 import 'package:chudder/models/items/media_streams_model.dart';
 import 'package:chudder/models/items/movie_model.dart';
 import 'package:chudder/models/items/special_feature_model.dart';
-import 'package:chudder/models/settings/language_preferences_model.dart';
 import 'package:chudder/models/seerr/seerr_dashboard_model.dart';
 import 'package:chudder/providers/api_provider.dart';
 import 'package:chudder/providers/connectivity_provider.dart';
@@ -219,8 +218,7 @@ class MovieDetails extends _$MovieDetails with NotifiesEveryItem<MovieModel?> {
   /// player picks for it played on its own too.
   Future<MovieModel> _withCollectionLanguages(MovieModel film) async {
     // No lookup when no collection remembers anything.
-    final remembered = ref.read(languagePreferencesProvider).remembered.values;
-    if (!remembered.any((choice) => choice.kind == LanguageScopeKind.collection)) return film;
+    if (!ref.read(languagePreferencesProvider).rememberCollectionsOf(ref.read(userProvider)?.id)) return film;
     final collection = await ref.read(filmCollectionsProvider).collectionOf(film).catchError((Object _) => null);
     if (collection == null) return film;
     final streams = applyOriginLanguages(ref, film.mediaStreams, originId: collection.id);

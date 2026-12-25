@@ -169,6 +169,11 @@ class LanguagePreferences {
     return remembered[RememberedLanguages.keyFor(userId, scopeId)];
   }
 
+  /// Whether [userId] has languages remembered for any collection: without
+  /// one, which collection a film is in makes no difference to its tracks.
+  bool rememberCollectionsOf(String? userId) =>
+      remembered.values.any((choice) => choice.userId == userId && choice.kind == LanguageScopeKind.collection);
+
   /// The rule for [originalLanguage], or the one for any language.
   LanguageRule? ruleFor(String originalLanguage) {
     for (final rule in rules) {
