@@ -12,7 +12,7 @@ void main() {
         'http://server/videos/1/stream.mkv?VideoCodec=h264,hevc&AudioCodec=aac,mp3&PlaySessionId=p&StartTimeTicks=600&ApiKey=k';
 
     test('of the whole film, with the picture as it is', () {
-      final playlist = Uri.parse(conversionPlaylist(url, videoCodec: 'HEVC', videoLevel: 153)!);
+      final playlist = Uri.parse(conversionPlaylist(url, keptPicture: 'HEVC')!);
       expect(playlist.path, '/videos/1/master.m3u8');
       expect(playlist.queryParameters, {
         'PlaySessionId': 'p',
@@ -24,15 +24,21 @@ void main() {
       });
     });
 
+    test('with a picture the server encodes, in the first form asked for', () {
+      final playlist = Uri.parse(conversionPlaylist('$url&VideoBitrate=4000000&SubtitleStreamIndex=5')!);
+      expect(playlist.queryParameters['VideoCodec'], 'h264');
+      expect(playlist.queryParameters['VideoBitrate'], '4000000');
+      expect(playlist.queryParameters['SubtitleStreamIndex'], '5');
+    });
+
     test('is not for what a Chromecast only plays in a file', () {
-      expect(conversionPlaylist(url, videoCodec: 'h264', videoLevel: 42), isNotNull);
-      expect(conversionPlaylist(url, videoCodec: 'h264', videoLevel: 51), isNull);
-      expect(conversionPlaylist(url, videoCodec: 'vp9'), isNull);
-      expect(conversionPlaylist(url, videoCodec: null), isNull);
+      expect(conversionPlaylist(url, keptPicture: 'h264'), isNotNull);
+      expect(conversionPlaylist(url, keptPicture: 'vp9'), isNull);
+      expect(conversionPlaylist(url, keptPicture: ''), isNull);
       final dolby = url.replaceFirst('aac,mp3', 'eac3,ac3,aac');
-      expect(conversionPlaylist(dolby, videoCodec: 'hevc'), isNull);
+      expect(conversionPlaylist(dolby, keptPicture: 'hevc'), isNull);
       final other = url.replaceFirst('stream.mkv', 'stream.mp4');
-      expect(conversionPlaylist(other, videoCodec: 'hevc'), isNull);
+      expect(conversionPlaylist(other, keptPicture: 'hevc'), isNull);
     });
   });
 
@@ -54,6 +60,17 @@ void main() {
     );
     expect(master, isNot(contains('ApiKey')));
     expect(master, endsWith('main.m3u8?t=1'));
+  });
+
+  test('a picture marked above what a Chromecast takes by name is named lower', () {
+    String named(String codecs) => LocalMediaProxy.playlistFrom(
+      '#EXT-X-STREAM-INF:CODECS="$codecs",RESOLUTION=1x1',
+      Uri.parse('http://server/master.m3u8'),
+      inner: 'x',
+    ).split('"')[1];
+    expect(named('avc1.640033,mp4a.40.2'), 'avc1.640029,mp4a.40.2');
+    expect(named('avc1.64001F,mp4a.40.2'), 'avc1.64001F,mp4a.40.2');
+    expect(named('hvc1.2.4.L153.B0,mp4a.40.2'), 'hvc1.2.4.L153.B0,mp4a.40.2');
   });
 
   group('the playlist is given', () {

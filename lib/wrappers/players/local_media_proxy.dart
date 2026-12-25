@@ -112,7 +112,10 @@ class LocalMediaProxy {
         .map(
           (line) => switch (line) {
             '' => line,
-            _ when line.startsWith('#') => line.replaceAllMapped(named, (m) => 'URI="${full(m[1]!)}"'),
+            _ when line.startsWith('#') =>
+              line
+                  .replaceAllMapped(named, (m) => 'URI="${full(m[1]!)}"')
+                  .replaceAllMapped(_avcLevel, (m) => int.parse(m[2]!, radix: 16) > 0x29 ? '${m[1]}29' : m[0]!),
             _ when Uri.parse(line).path.toLowerCase().endsWith('.m3u8') => inner,
             _ => full(line),
           },
@@ -135,6 +138,11 @@ class LocalMediaProxy {
     if (signIn == null) return piece.toString();
     return piece.replace(query: piece.hasQuery ? '${piece.query}&$signIn' : signIn).toString();
   }
+
+  /// The level in the name of an H.264 picture. Many files are marked far above
+  /// what they need, and a Chromecast turns those down by the name alone, while
+  /// it plays the picture: up to 4.1 it takes the name.
+  static final _avcLevel = RegExp(r'(avc[13]\.[0-9a-f]{4})([0-9a-f]{2})', caseSensitive: false);
 
   Future<void> _servePlaylist(HttpRequest request, {required bool master}) async {
     final response = request.response;

@@ -116,20 +116,20 @@ const Duration pastKeyframe = Duration(milliseconds: 200);
   _ => (url, keyframe),
 };
 
-/// The conversion at [url] of a picture that is kept, as a playlist of the whole
-/// film; null for one a Chromecast does not play that way: its browser takes a
-/// playlist's pieces by their label. AC-3 it refuses, and H.264 marked above
-/// 4.2, both of which play in a file.
-String? conversionPlaylist(String url, {required String? videoCodec, double? videoLevel}) {
+/// The conversion at [url] as a playlist of the whole film, with [keptPicture]
+/// the codec of a picture that is only copied; null for one a Chromecast does not play that way, such as with AC-3,
+/// which it plays in a file only.
+String? conversionPlaylist(String url, {String? keptPicture}) {
   final uri = Uri.parse(url);
-  final codec = videoCodec?.toLowerCase();
-  final sound = [
+  List<String> asked(String name) => [
     for (final MapEntry(:key, :value) in uri.queryParameters.entries)
-      if (key.toLowerCase() == 'audiocodec') ...value.toLowerCase().split(','),
+      if (key.toLowerCase() == name) ...value.toLowerCase().split(','),
   ];
+  final sound = asked('audiocodec');
+  final codec = keptPicture?.toLowerCase() ?? asked('videocodec').firstOrNull;
   if (!uri.path.toLowerCase().endsWith('/stream.mkv') || !sound.contains('aac')) return null;
   if (sound.any(const {'ac3', 'eac3'}.contains)) return null;
-  if (codec != 'hevc' && (codec != 'h264' || (videoLevel ?? 0) > 42)) return null;
+  if (codec != 'hevc' && codec != 'h264') return null;
   final path = '${uri.path.substring(0, uri.path.length - 'stream.mkv'.length)}master.m3u8';
   return _withQuery(
     uri.replace(path: path).toString(),

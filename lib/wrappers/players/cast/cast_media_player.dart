@@ -124,7 +124,7 @@ class CastMediaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPl
   @visibleForTesting
   Duration directConversionLimit = const Duration(seconds: 14);
 
-  /// And to begin on a playlist, before it gets the same as one stream.
+  /// And to begin on a playlist whose pieces it gets from the server itself.
   @visibleForTesting
   Duration playlistLimit = const Duration(seconds: 25);
 
@@ -401,7 +401,7 @@ class CastMediaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPl
     _direct = direct == null ? null : stream.url;
     _opened = false;
     final limit = switch (stream.transcoding) {
-      _ when stream.wholeFilm => playlistLimit,
+      _ when stream.wholeFilm && direct != null => playlistLimit,
       final converted when direct != null && !route!.reached(stream.url) =>
         converted ? directConversionLimit : directLimit,
       true => conversionStartLimit,
@@ -690,7 +690,7 @@ class CastMediaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPl
     final tried = _ladder.current;
     _log.info('"$deviceName" does not play this (${tried?.format ?? 'unknown format'}, ${tried?.step.name}): $why');
     final from = _seekTarget ?? (_began ? lastState.position : _askedAt);
-    if (_leavesPlaylist(why, from, itself: !_began || reported == StreamFailure.format)) return;
+    if (_leavesPlaylist(why, from, itself: !_began || reported == StreamFailure.format, reported: reported)) return;
     if (_goesThroughApp(why, from)) {
       // Refused there too, it was the film.
       _ladder.onceMore(reported);
@@ -739,11 +739,13 @@ class CastMediaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPl
   /// Hands the film over as one stream when the device did not play it as a
   /// playlist, from [from]: that says nothing yet of the film, or of the way.
   /// Not for good when it had begun, as then something came between ([itself]).
-  bool _leavesPlaylist(String why, Duration from, {bool itself = false}) {
+  bool _leavesPlaylist(String why, Duration from, {bool itself = false, StreamFailure? reported}) {
     final handed = _handed;
     if (handed == null || !handed.wholeFilm || _held) return false;
     _log.info('$why - not as a playlist, but as one stream');
-    if (itself && _proxy.playlistGiven) _refusedPlaylists.add(handed.format);
+    // Slow with nothing delivered, it was the server.
+    final heard = _proxy.playlistGiven && (reported != StreamFailure.slow || _direct != null || _proxy.delivered);
+    if (itself && heard) _refusedPlaylists.add(handed.format);
     _asOneStream = true;
     unawaited(loadVideo('', _wantsPlay, startPosition: from));
     return true;

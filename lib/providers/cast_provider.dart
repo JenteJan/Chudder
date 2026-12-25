@@ -1818,14 +1818,14 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
         final address = buildServerUrl(ref, relativeUrl: conversion);
         final begins = request.startPosition;
         final keepsPicture = !request.encodesVideo(stream.decision);
-        final video = stream.source.mediaStreams?.firstWhereOrNull((stream) => stream.type == MediaStreamType.video);
+        final picture = stream.source.mediaStreams?.firstWhereOrNull((stream) => stream.type == MediaStreamType.video);
         late final RemoteStream made;
         return made = RemoteStream(
           address,
           transcoding: true,
           startOffset: begins,
-          playlist: keepsPicture && current is! TvPlaybackModel && !current.isAudioPlayback
-              ? conversionPlaylist(address, videoCodec: video?.codec, videoLevel: video?.level)
+          playlist: current is! TvPlaybackModel && !current.isAudioPlayback
+              ? conversionPlaylist(address, keptPicture: keepsPicture ? picture?.codec ?? '' : null)
               : null,
           onItsPicture: keepsPicture && begins > Duration.zero && Uri.parse(address).path.toLowerCase().endsWith('.mkv')
               ? () async {
