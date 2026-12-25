@@ -411,7 +411,7 @@ class SimDlnaTv extends SimDevice {
         tv.pause();
         _pausedAt = now();
       case 'Seek':
-        if (tv.state != TvState.playing) return _error(501);
+        if (tv.state != TvState.playing || tv.hung) return _error(501);
         final parts = _tag(body, 'Target').split(':').map(num.parse).toList();
         if (!tv.seek((parts[0] * 3600 + parts[1] * 60 + parts[2]).toDouble())) return _error(710);
       case 'GetVolume':

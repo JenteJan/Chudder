@@ -115,6 +115,16 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPlayer,
   /// Where a resume was sent, until the renderer is seen to be there.
   Duration? _resumeCheck;
 
+  /// The place it was last sent to in the file itself, and the first one it
+  /// told of after that: until it is there or plays on from elsewhere, that is
+  /// where a film handed over again goes on. webOS at times hangs seconds into
+  /// a file and refuses the seek, all the while saying that it plays.
+  Duration? _askedPlace;
+  Duration? _seenSinceAsked;
+
+  /// Whether this television tells how far it is, which not all do.
+  bool _hasClock = false;
+
   /// Until this time, ignore polled play-state/position so a just-issued local
   /// command (play/pause/seek) isn't immediately undone by a lagging poll. After
   /// it expires the renderer's reported state is authoritative again, so changes
@@ -386,6 +396,7 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPlayer,
     _stalledSince = null;
     _standstill.reset();
     _playedFrom = null;
+    _askedPlace = null;
     _pauseOwed = false;
     // Seeks from before are in [startPosition]; what is asked for from here on
     // comes after this load.
@@ -790,6 +801,8 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPlayer,
     // took the television back.
     final seek = ++_seeks;
     _pendingSeek = null;
+    _askedPlace = position;
+    _seenSinceAsked = null;
     var seeked = await _trySeek(position);
     if (seek != _seeks) return;
     // Renderers also reject seeks while still transitioning from a previous
@@ -1514,10 +1527,18 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPlayer,
     if (transportState == 'PLAYING' && position != null) {
       final from = _playedFrom ??= position;
       _retries.played(_ladder.current?.step, position - from);
-      // One whose clock never moved at all may simply have none.
-      if (_wantsPlay && position != from && _standstill.stands(position)) {
+      final asked = _askedPlace;
+      if (asked != null) {
+        final seen = _seenSinceAsked ??= position;
+        final there = (position - asked).abs() < const Duration(seconds: 10);
+        if (there || position - seen >= const Duration(seconds: 3)) _askedPlace = null;
+      }
+      // One whose clock has never left the start, whatever played, may simply
+      // have none.
+      _hasClock |= position != from || position > _streamStartOffset;
+      if (_wantsPlay && _hasClock && _standstill.stands(position)) {
         _standstill.reset();
-        if (_tryAgain(position, 'it stands still while it says it plays')) return;
+        if (_tryAgain(_askedPlace ?? position, 'it stands still while it says it plays')) return;
       }
     } else if (transportState != 'PLAYING') {
       _standstill.reset();
