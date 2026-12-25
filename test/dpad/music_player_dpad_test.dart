@@ -11,6 +11,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:chudder/models/items/audio_model.dart';
+import 'package:chudder/models/items/images_models.dart';
 import 'package:chudder/models/items/item_shared_models.dart';
 import 'package:chudder/models/items/media_streams_model.dart';
 import 'package:chudder/models/items/overview_model.dart';
@@ -28,13 +29,14 @@ import 'package:chudder/screens/details_screens/components/item_toggle_buttons.d
 import 'package:chudder/screens/video_player/audio_player_full_screen.dart';
 import 'package:chudder/screens/video_player/components/player_ui.dart';
 import 'package:chudder/screens/video_player/components/video_player_queue.dart';
+import 'package:chudder/util/fladder_image.dart';
 import 'package:chudder/util/focus_provider.dart';
 import 'package:chudder/widgets/navigation_scaffold/components/music_player_bar_content.dart';
 
 import 'dpad_fakes.dart';
 import 'dpad_walk.dart';
 
-AudioModel _track(int number) => AudioModel(
+AudioModel _track(int number, {ImagesData? images}) => AudioModel(
   name: 'Track $number',
   id: 'track-$number',
   album: 'Album',
@@ -42,7 +44,7 @@ AudioModel _track(int number) => AudioModel(
   overview: const OverviewModel(),
   parentId: 'album',
   playlistId: null,
-  images: null,
+  images: images,
   childCount: null,
   primaryRatio: null,
   userData: const UserData(),
@@ -221,6 +223,40 @@ void main() {
     expect(find.text('Up next'), findsOneWidget);
     expect(find.text('Clear'), findsOneWidget);
     expect(find.textContaining('items'), findsNothing);
+  });
+
+  testWidgets('the covers beside the queue are decoded as small as they are drawn', (tester) async {
+    final covered = [
+      // The one playing gives the page its colour, from a cover that is there.
+      _track(1),
+      for (var i = 2; i <= 5; i++)
+        _track(i, images: ImagesData(primary: ImageData(path: 'cover-$i.png', key: 'cover-$i'))),
+    ];
+    final PlaybackModel coveredPlaying = DirectPlaybackModel(
+      item: covered.first,
+      media: const Media(url: 'track'),
+      queue: covered,
+      playbackQueue: PlaybackQueueState.fromQueue(covered, initialItemId: covered.first.id),
+    );
+    await pumpDpad(
+      tester,
+      size: const Size(1920, 1700),
+      overrides: [
+        ...playerFakes,
+        sharedPreferencesProvider.overrideWithValue(preferences),
+        playBackModel.overrideWith((ref) => coveredPlaying),
+        audioLyricsProvider.overrideWith((ref) => _NoLyrics(ref)),
+        syncProvider.overrideWith((ref) => _NoSync()),
+      ],
+      child: _routed(const AudioPlayerFullScreen()),
+    );
+    final thumbs = find.descendant(of: find.byType(ListTile), matching: find.byType(FladderImage));
+    final decoded = tester
+        .widgetList<Image>(find.descendant(of: thumbs, matching: find.byType(Image)))
+        .map((picture) => picture.image)
+        .whereType<CoverResizeImage>();
+    expect(decoded, hasLength(4));
+    expect(decoded.map((picture) => picture.height), everyElement(lessThan(100)));
   });
 
   testWidgets('a long queue builds the rows in view, not all of them, and down still reaches the last', (tester) async {
