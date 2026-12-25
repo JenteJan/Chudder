@@ -164,6 +164,11 @@ class JellyfinWebSocket {
   /// When the server last said it was going away (see [kServerRestartGrace]).
   DateTime? _serverLeftAt;
 
+  /// Whether it was told that the socket cannot connect, since it last could.
+  /// Every try after that says the same: twice a minute with the server away,
+  /// they pushed everything else out of the error log.
+  bool _failureTold = false;
+
   bool get _restartExplains => serverRestartExplains(_serverLeftAt, DateTime.now());
 
   final _connectionStateController = StreamController<WebSocketConnectionState>.broadcast();
@@ -232,6 +237,7 @@ class JellyfinWebSocket {
       _keepAlivesAnswered = false;
       _updateState(WebSocketConnectionState.connected);
       _reconnectAttempts = 0;
+      _failureTold = false;
 
       channel.stream.listen(
         (data) {
@@ -242,7 +248,9 @@ class JellyfinWebSocket {
       );
     } catch (e) {
       if (generation != _generation) return;
-      log('WebSocket connection failed: $e', expected: _restartExplains);
+      final expected = _restartExplains || _failureTold;
+      log('WebSocket connection failed: $e', expected: expected);
+      if (!expected) _failureTold = true;
       _dropped();
     }
   }
