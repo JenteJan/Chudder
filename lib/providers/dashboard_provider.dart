@@ -1,6 +1,8 @@
 import 'dart:async';
 
-import 'package:chopper/chopper.dart' show ChopperHttpException;
+import 'package:flutter/foundation.dart' show mapEquals;
+
+import 'package:chopper/chopper.dart' show ChopperHttpException, Response;
 import 'package:clock/clock.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
@@ -22,6 +24,7 @@ import 'package:chudder/providers/api_provider.dart';
 import 'package:chudder/providers/connectivity_provider.dart';
 import 'package:chudder/providers/hidden_series_provider.dart';
 import 'package:chudder/providers/home_snapshot_provider.dart';
+import 'package:chudder/providers/items/item_prefetch_provider.dart';
 import 'package:chudder/providers/library_cache/library_cache.dart';
 import 'package:chudder/providers/sync_provider.dart';
 import 'package:chudder/providers/live_tv_provider.dart';
@@ -178,6 +181,18 @@ class DashboardNotifier extends StateNotifier<HomeModel> {
   /// When each show was last watched, from its most recently played episode:
   /// where a Next up episode never started goes among the films.
   Map<String, DateTime> _showsPlayedAt = const {};
+
+  /// Counts the fetches of the Continue rows: play dates that come in late
+  /// are for the rows of their own fetch only.
+  int _continueRound = 0;
+
+  /// How long the rows wait for the play dates once everything else is in. The
+  /// server goes through every episode for them, and they only say the order.
+  static const _playDatesPatience = Duration(milliseconds: 400);
+
+  /// How many cards of the Continue row have what their page needs fetched
+  /// before anyone goes there. Each is asked for once in a session.
+  static const _cardsReadied = 3;
 
   /// The same, for the libraries' own Continue rows.
   Map<String, DateTime> get showsPlayedAt => _showsPlayedAt;
@@ -483,6 +498,7 @@ class DashboardNotifier extends StateNotifier<HomeModel> {
 
   Future<void> _fetchContinueRows(bool Function() current) async {
     _rowsBuiltFor = null;
+    final round = ++_continueRound;
 
     // Every request below needs the server, and each one fails on its own
     // timeout offline, leaving a dashboard of empty rows and a spinner. Build
@@ -612,7 +628,12 @@ class DashboardNotifier extends StateNotifier<HomeModel> {
     final audioResult = await audioRequest;
     final booksResult = await booksRequest;
     final nextUpResult = await nextUpRequest;
-    final showsPlayedResult = await showsPlayedRequest;
+    final playDates = showsPlayedRequest.then(_playDatesOf);
+    var datesLate = false;
+    final showsPlayedAt = await playDates.timeout(_playDatesPatience, onTimeout: () {
+      datesLate = true;
+      return null;
+    });
     if (!current()) return;
 
     // A failure of anything that is shown fails the fetch, as it always has;
@@ -633,18 +654,8 @@ class DashboardNotifier extends StateNotifier<HomeModel> {
       ...resumeBooks,
     ];
 
-    // Only an aid to the order: without it the row is still built.
-    final showsPlayedAt = <String, DateTime>{};
-    try {
-      for (final episode in showsPlayedResult.value.body?.items ?? const <BaseItemDto>[]) {
-        final show = episode.seriesId;
-        final played = episode.userData?.lastPlayedDate;
-        if (show == null || played == null) continue;
-        final known = showsPlayedAt[show];
-        if (known == null || played.isAfter(known)) showsPlayedAt[show] = played;
-      }
-    } catch (_) {}
-    _showsPlayedAt = showsPlayedAt;
+    // Only an aid to the order: without it the dates known so far do.
+    if (showsPlayedAt != null) _showsPlayedAt = showsPlayedAt;
 
     // One state change for the lot, so the screen lays itself out once.
     state = state.copyWith(
@@ -652,12 +663,57 @@ class DashboardNotifier extends StateNotifier<HomeModel> {
       resumeAudio: resumeAudio,
       resumeBooks: resumeBooks,
       nextUp: next,
-      continueWatching: combineContinueRow(next, resumed, episodes: _continueEpisodes, showsPlayedAt: showsPlayedAt),
+      continueWatching: combineContinueRow(next, resumed, episodes: _continueEpisodes, showsPlayedAt: _showsPlayedAt),
       continueLoaded: true,
       fromSnapshot: false,
     );
     _continueAnswered = true;
     _offlineRows = false;
+    _snapshot.scheduleWrite();
+    if (ref.read(playBackModel) == null) {
+      state.continueWatching.take(_cardsReadied).forEach(ref.read(itemPrefetchProvider).prefetch);
+    }
+    if (datesLate) {
+      unawaited(playDates.then((dates) {
+        if (dates != null && current() && round == _continueRound && !_offlineRows) _orderBy(dates);
+      }));
+    }
+  }
+
+  /// When each show was last watched, out of the episodes played last; null
+  /// when the server did not say.
+  static Map<String, DateTime>? _playDatesOf(_Settled<Response<BaseItemDtoQueryResult>> answer) {
+    try {
+      final dates = <String, DateTime>{};
+      for (final episode in answer.value.bodyOrThrow.items ?? const <BaseItemDto>[]) {
+        final show = episode.seriesId;
+        final played = episode.userData?.lastPlayedDate;
+        if (show == null || played == null) continue;
+        final known = dates[show];
+        if (known == null || played.isAfter(known)) dates[show] = played;
+      }
+      return dates;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Puts the Continue row in the order of [dates], in after the row was up.
+  void _orderBy(Map<String, DateTime> dates) {
+    if (mapEquals(dates, _showsPlayedAt)) return;
+    // Something watched since then is newer than what the server knew.
+    _showsPlayedAt = {
+      for (final MapEntry(:key, :value) in dates.entries)
+        key: _showsPlayedAt[key]?.isAfter(value) ?? false ? _showsPlayedAt[key]! : value,
+    };
+    state = state.copyWith(
+      continueWatching: combineContinueRow(
+        state.nextUp,
+        [...state.resumeVideo, ...state.resumeAudio, ...state.resumeBooks],
+        episodes: _continueEpisodes,
+        showsPlayedAt: _showsPlayedAt,
+      ),
+    );
     _snapshot.scheduleWrite();
   }
 
@@ -1094,6 +1150,7 @@ class DashboardNotifier extends StateNotifier<HomeModel> {
     _lastFetchAnswered = false;
     _liveTvAsked = null;
     _liveTvKnownUntil = null;
+    _showsPlayedAt = const {};
     _serverRows = null;
     _offlineRows = false;
     state = HomeModel();

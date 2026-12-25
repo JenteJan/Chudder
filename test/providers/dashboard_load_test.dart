@@ -9,6 +9,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:chudder/jellyfin/jellyfin_open_api.swagger.dart';
@@ -29,6 +30,7 @@ import 'package:chudder/providers/api_provider.dart';
 import 'package:chudder/providers/connectivity_provider.dart';
 import 'package:chudder/providers/dashboard_provider.dart';
 import 'package:chudder/providers/hidden_series_provider.dart';
+import 'package:chudder/providers/items/item_prefetch_provider.dart';
 import 'package:chudder/providers/library_changes_provider.dart';
 import 'package:chudder/providers/service_provider.dart';
 import 'package:chudder/providers/settled_offline_provider.dart';
@@ -63,7 +65,18 @@ class _Counted extends ListBase<ItemBaseModel> {
 /// Every request the home dashboard sends, in the order it went out, each held
 /// until the test answers it.
 class _FakeService extends JellyService {
-  _FakeService(Ref ref) : super(ref, JellyfinOpenApi.create());
+  _FakeService(Ref ref)
+    : super(
+        ref,
+        JellyfinOpenApi.create(
+          baseUrl: Uri.parse('http://server.invalid'),
+          httpClient: MockClient((_) => playDates?.future ?? Future.value(http.Response('', 503))),
+        ),
+      );
+
+  /// What is not answered by name below: when the episodes were played.
+  /// Refused, unless a test holds it here.
+  static Completer<http.Response>? playDates;
 
   final sent = <String>[];
   final _pending = <String, List<Completer<Object?>>>{};
@@ -246,6 +259,16 @@ class _NoDownloads extends StateNotifier<SyncSettingsModel> implements SyncNotif
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
+/// The cards whose page was readied ahead.
+class _Readied extends ItemPrefetch {
+  _Readied(super.ref);
+
+  static final ids = <String>[];
+
+  @override
+  void prefetch(ItemBaseModel? item) => ids.add(item!.id);
+}
+
 class _NoUserDataUpdates extends UserDataUpdatesNotifier {
   _NoUserDataUpdates(super.ref);
 }
@@ -267,6 +290,8 @@ void main() {
 
   setUp(() async {
     _downloaded = const [];
+    _FakeService.playDates = null;
+    _Readied.ids.clear();
     SharedPreferences.setMockInitialValues({});
     preferences = await SharedPreferences.getInstance();
     container = ProviderContainer(overrides: [
@@ -276,6 +301,7 @@ void main() {
       connectivityStatusProvider.overrideWith(_Connectivity.new),
       userDataUpdatesProvider.overrideWith(_NoUserDataUpdates.new),
       syncProvider.overrideWith((ref) => _NoDownloads()),
+      itemPrefetchProvider.overrideWith(_Readied.new),
     ]);
     container.read(jellyApiProvider);
   });
@@ -359,6 +385,59 @@ void main() {
     api.answer('channels', _emptyItems);
     await settle();
     expect(container.read(dashboardProvider).activePrograms, isEmpty);
+  });
+
+  test('the row to carry on with does not wait for a slow list of play dates, and takes its order when it comes', () async {
+    final dates = _FakeService.playDates = Completer<http.Response>();
+    final done = refresh();
+    await settle();
+    api.answer('views', _libraries([('shows', CollectionType.tvshows), ('films', CollectionType.movies)]));
+    api.answer('me', _FakeService.ok(const UserDto(id: 'user')));
+    await settle();
+    api.answerAll('latest', _FakeService.ok(<BaseItemDto>[]));
+    api.answer(
+      'resume-Video',
+      _FakeService.ok(
+        BaseItemDtoQueryResult(
+          items: [
+            BaseItemDto(
+              id: 'film',
+              name: 'film',
+              type: BaseItemKind.movie,
+              userData: UserItemDataDto(
+                playbackPositionTicks: 1000,
+                playedPercentage: 20,
+                lastPlayedDate: DateTime.utc(2026, 12, 10),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+    api.answerAll('resume-Audio', _emptyItems);
+    api.answerAll('resume-Book', _emptyItems);
+    BaseItemDto episode(String show) =>
+        BaseItemDto(id: '$show-2', name: '$show 2', type: BaseItemKind.episode, seriesId: show, seriesName: show);
+    api.answer('nextup', _FakeService.ok(BaseItemDtoQueryResult(items: [episode('old'), episode('new')])));
+    await done;
+
+    List<String> row() => container.read(dashboardProvider).continueWatching.map((item) => item.id).toList();
+    expect(row(), unorderedEquals(['film', 'old-2', 'new-2']));
+    expect(container.read(dashboardProvider).continueLoaded, isTrue);
+    // What the first cards open is on its way before anyone goes there.
+    expect(_Readied.ids, unorderedEquals(['film', 'old-2', 'new-2']));
+
+    dates.complete(
+      http.Response(
+        '{"Items": ['
+        '{"Id": "new-1", "SeriesId": "new", "UserData": {"LastPlayedDate": "2026-12-20T00:00:00Z"}},'
+        '{"Id": "old-1", "SeriesId": "old", "UserData": {"LastPlayedDate": "2026-12-01T00:00:00Z"}}]}',
+        200,
+        headers: {'content-type': 'application/json'},
+      ),
+    );
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    expect(row(), ['new-2', 'film', 'old-2']);
   });
 
   test('what is on live TV follows the clock without asking, until the programmes run out', () async {
