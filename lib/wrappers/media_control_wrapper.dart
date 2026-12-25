@@ -980,8 +980,7 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
   /// default. Leaving it null keeps the original file direct-playable on DLNA
   /// instead of forcing a needless transcode.
   int? _audioOverrideFor(PlaybackModel model) {
-    final audio = model.mediaStreams?.audioStreams;
-    final nativeDefault = (audio?.firstWhereOrNull((stream) => stream.isDefault) ?? audio?.firstOrNull)?.index;
+    final nativeDefault = model.mediaStreams?.fileAudioStream?.index;
     final selected = model.mediaStreams?.defaultAudioStreamIndex;
     return (selected != null && selected != nativeDefault) ? selected : null;
   }

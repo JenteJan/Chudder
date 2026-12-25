@@ -1763,6 +1763,9 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
       device: device,
       step: step,
       audioStreamIndex: current.isAudioPlayback ? null : audioStreamIndex,
+      fileAudioIndex: current.isAudioPlayback || current is TvPlaybackModel
+          ? null
+          : current.mediaStreams?.fileAudioStream?.index,
       burnInSubtitle: burnIn,
       playlistSubtitle: device.hls && burnIn == null && (beside ?? -1) >= 0 ? beside : null,
       // At or above the "original" sentinel nothing was picked.

@@ -34,6 +34,7 @@ class CastStreamRequest {
     required this.device,
     this.step = CastStreamStep.original,
     this.audioStreamIndex,
+    this.fileAudioIndex,
     this.burnInSubtitle,
     this.playlistSubtitle,
     this.maxBitrate,
@@ -48,6 +49,12 @@ class CastStreamRequest {
   /// Another audio track than the one the file starts with, which no device
   /// here can switch to by itself.
   final int? audioStreamIndex;
+
+  /// The audio track the file starts with. The server is told even when nothing
+  /// else was picked: left to find it itself it says that a file with a
+  /// subtitle beside it plays, whatever its sound is, and the television then
+  /// shows it in silence.
+  final int? fileAudioIndex;
 
   /// A subtitle that has to be drawn into the picture; null for none.
   final int? burnInSubtitle;
@@ -105,7 +112,7 @@ class CastStreamRequest {
       deviceProfile: device.deviceProfile(step, encodesVideo: encodes, drawsSubtitle: burnInSubtitle != null),
       // Without the source the server ignores the track indexes.
       mediaSourceId: mediaSourceId,
-      audioStreamIndex: audioStreamIndex,
+      audioStreamIndex: audioStreamIndex ?? fileAudioIndex,
       // "None" has to be said: given no index the server picks a subtitle by
       // the account's preferences, and draws an image one into the picture.
       subtitleStreamIndex: burnInSubtitle ?? playlistSubtitle ?? -1,
