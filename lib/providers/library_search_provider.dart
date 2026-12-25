@@ -312,7 +312,7 @@ class LibrarySearchNotifier extends StateNotifier<LibrarySearchModel> {
     if (scope != null && scope.key == key) return scope.titles;
     final titles = searchTab
         ? Future.value(state.posters.map(_languageWanted).toList())
-        : _loadScopeSummaries()
+        : _loadScopeSummaries(fromDevice: true)
             .then((summaries) => {for (final item in summaries) item.id: _summaryWanted(item)}.values.toList());
     _languageScope = (key: key, titles: titles);
     return titles;
@@ -520,6 +520,16 @@ class LibrarySearchNotifier extends StateNotifier<LibrarySearchModel> {
             sent: {},
           );
     return true;
+  }
+
+  /// Puts the first page of a shuffled order on screen as the device has it,
+  /// until the server's titles are in. Only when it has all of it: a title put
+  /// in between later would move the ones after it.
+  void _showKept(List<String> ids) {
+    final view = _singleLibrary;
+    final list = view == null ? null : _cache.peekList(view.id);
+    if (list == null || ids.any((id) => list[id] == null)) return;
+    state = state.copyWith(posters: list.modelsOf(ids.take(pageSize > 0 ? pageSize : _localUnpagedLimit), ref));
   }
 
   /// The device's answer the page goes on with as it is scrolled, and what
@@ -916,15 +926,19 @@ class LibrarySearchNotifier extends StateNotifier<LibrarySearchModel> {
     Future<void> handleRandomLoading() async {
       var order = _randomOrder;
       if (isEmpty || order == null) {
-        final summaries = await _loadScopeSummaries();
+        final summaries = await _loadScopeSummaries(fromDevice: true);
         if (generation != _generation) return;
         order = (await _keepLanguages(summaries.map(_summaryWanted)))..shuffle();
         if (generation != _generation) return;
         _randomOrder = order;
+        // No page of this order is the library's own, so nothing else brings
+        // what is kept of it up to date - or has it kept.
+        if (_singleLibrary case final view?) _cache.opened(view);
       }
       final from = newLastIndices[_randomPagingKey] ?? 0;
       // No paging takes the rest at once.
       final ids = order.skip(from).take(pageSizeNow > 0 ? pageSizeNow : order.length).toList();
+      if (isEmpty) _showKept(ids);
       final items = await _loadByIds(ids);
       if (generation != _generation) return;
       newLastIndices[_randomPagingKey] = from + ids.length;
@@ -1257,11 +1271,40 @@ class LibrarySearchNotifier extends StateNotifier<LibrarySearchModel> {
   /// Every item the filters match in the libraries or folders shown, as
   /// summaries: what a Random order is dealt from and the language filters
   /// choose among. No page - all of them - so decoded off the UI thread.
-  Future<List<ItemSummary>> _loadScopeSummaries() async {
+  ///
+  /// [fromDevice]: a library kept on the device answers for itself, where it
+  /// can, rather than be downloaded for its ids. For what does not mind being
+  /// a sync behind.
+  Future<List<ItemSummary>> _loadScopeSummaries({bool fromDevice = false}) async {
     final results = state.folderOverwrite.isNotEmpty
         ? await Future.wait(state.folderOverwrite.included.map((folder) => _loadLibrarySummaries(parentId: folder.id)))
-        : await Future.wait(state.views.included.map((view) => _loadLibrarySummaries(parentId: view.id)));
+        : await Future.wait(state.views.included.map(
+            (view) async =>
+                (fromDevice ? await _keptSummaries(view) : null) ?? await _loadLibrarySummaries(parentId: view.id),
+          ));
     return [for (final result in results) ...result];
+  }
+
+  /// What the filters match in [view], from the library kept on the device;
+  /// null where only the server can say. The language filters are left out of
+  /// it, as they are of what the server is asked. So is anything the account
+  /// did with the titles: another app may have marked them since.
+  Future<List<ItemSummary>?> _keptSummaries(ViewModel view) async {
+    final filters = state.filters;
+    if (filters.favourites != null || filters.itemFilters.included.isNotEmpty) return null;
+    final query = LocalLibraryQuery(filters.copyWith(
+      originalLanguages: const {},
+      audioLanguages: const {},
+      subtitleLanguages: const {},
+      // Any order will do for a shuffle.
+      sortingOption: filters.sortingOption == SortingOptions.random ? SortingOptions.sortName : filters.sortingOption,
+    ));
+    final entries = (await _cache.loadList(view))?.answering(query);
+    if (entries == null) return null;
+    return [
+      for (final entry in query.run(entries))
+        ItemSummary(id: entry.id, name: entry.name, type: baseItemKindNullableFromJson(entry.type)),
+    ];
   }
 
   /// [_loadLibrary]'s filters, for every match under [parentId].
