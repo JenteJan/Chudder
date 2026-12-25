@@ -293,6 +293,10 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
   /// Last time the player's state stream pushed a state to the media session,
   /// see [_subscribePlayer].
   DateTime? _lastMediaSessionPush;
+
+  /// What the player's ticks last told Windows; null when it is to be told
+  /// again, place and all.
+  PlaybackStatus? _smtcStatus;
   static const _mediaSessionPushInterval = Duration(seconds: 5);
   static const _mediaSessionDriftTolerance = Duration(seconds: 2);
 
@@ -1426,6 +1430,7 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
           processingState != current.processingState ||
           drift > _mediaSessionDriftTolerance ||
           stale) {
+        _smtcStatus = null;
         _lastMediaSessionPush = now;
         playbackState.add(current.copyWith(
           bufferedPosition: value.buffer,
@@ -1439,8 +1444,13 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
       // A throwing Rust call here would otherwise vanish into the zone and
       // leave the media controls quietly stale.
       try {
-        smtc?.setPosition(value.position);
-        smtc?.setPlaybackStatus(value.playing ? PlaybackStatus.playing : PlaybackStatus.paused);
+        // As seldom as Android's above, not at every frame of the film.
+        final status = value.playing ? PlaybackStatus.playing : PlaybackStatus.paused;
+        if (status != _smtcStatus) {
+          _smtcStatus = status;
+          smtc?.setPosition(value.position);
+          smtc?.setPlaybackStatus(status);
+        }
         unawaited(_thumbnailControls.show(playing: value.playing));
       } catch (error, stack) {
         _log.warning('Updating the Windows media controls failed', error, stack);
@@ -1514,6 +1524,7 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
       await controls.enableSmtc();
       // A pause may have come in while the switch ran.
       final playing = _player?.lastState.playing ?? false;
+      _smtcStatus = null;
       await controls.setPlaybackStatus(playing ? PlaybackStatus.playing : PlaybackStatus.paused);
     } catch (error, stack) {
       _log.warning('Taking the Windows media keys back on play failed', error, stack);
@@ -1928,6 +1939,7 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
         playBackItem.images?.primary ?? (playBackItem is ItemStreamModel ? playBackItem.parentImages?.primary : null);
 
     //Windows setup
+    _smtcStatus = null;
     smtc?.updateMetadata(MusicMetadata(
       title: playBackItem.title,
       artist: mainContext != null ? playBackItem.label(mainContext.localized) : null,
@@ -1964,6 +1976,7 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
       await player?.stop();
     }
     unawaited(_applyWakelock(false));
+    _smtcStatus = null;
     smtc?.setPlaybackStatus(PlaybackStatus.stopped);
     smtc?.clearMetadata();
     unawaited(_thumbnailControls.hide());
