@@ -49,6 +49,26 @@ class RemoteStream {
 /// The conversion at [url] asked for from [start] on instead.
 String conversionFrom(String url, Duration start) => _withQuery(url, {'StartTimeTicks': '${start.inMicroseconds * 10}'});
 
+/// How far past a keyframe a copied picture is asked for to begin on it.
+/// FFmpeg looks for the keyframe three frames at 23 a second (0.13 s) before
+/// the place asked for when the picture has B-frames, as nearly every film's
+/// has: asked for closer than that, the stream began a whole keyframe earlier,
+/// up to ten seconds, with the subtitles and the place counted from this one.
+const Duration pastKeyframe = Duration(milliseconds: 200);
+
+/// The conversion at [url], asked for from [asked] on with its picture copied,
+/// and where it begins: at [keyframe], the one before (see
+/// `readConversionStart`), or as far as known at [asked].
+///
+/// Asked for anew from just past the keyframe when that lies well before: the
+/// sound begins where it is asked for, and a Chromecast given sound long after
+/// the picture starts slowly or never.
+(String, Duration) conversionOnKeyframe(String url, Duration asked, Duration? keyframe) => switch (keyframe) {
+  null => (url, asked),
+  _ when asked - keyframe > const Duration(milliseconds: 500) => (conversionFrom(url, keyframe + pastKeyframe), keyframe),
+  _ => (url, keyframe),
+};
+
 /// The conversion at [url] on the film's own clock, to read where it begins
 /// (see `readConversionStart`). One whose picture is copied cannot begin where
 /// it was asked to, only at the keyframe before, up to ten seconds early, and

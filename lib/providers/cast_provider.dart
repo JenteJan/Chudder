@@ -1815,10 +1815,7 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
             !request.encodesVideo(stream.decision)) {
           final keyframe = await _keyframeBefore(address);
           _log.info('The stream from ${begins.inMilliseconds}ms begins at ${keyframe?.inMilliseconds ?? 'an unknown place'}');
-          if (keyframe != null && begins - keyframe > const Duration(milliseconds: 500)) {
-            begins = keyframe;
-            address = conversionFrom(address, keyframe + const Duration(milliseconds: 10));
-          }
+          (address, begins) = conversionOnKeyframe(address, begins, keyframe);
         }
         return RemoteStream(
           address,
