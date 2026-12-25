@@ -15,6 +15,7 @@ import 'package:chudder/providers/navigation_history_provider.dart';
 import 'package:chudder/util/app_in_use.dart';
 import 'package:chudder/util/application_info.dart';
 import 'package:chudder/util/background_priority.dart';
+import 'package:chudder/util/held_settings_store.dart';
 import 'package:chudder/providers/settings/client_settings_provider.dart';
 import 'package:chudder/providers/video_player_provider.dart';
 import 'package:chudder/src/application_menu.g.dart';
@@ -113,6 +114,8 @@ class _DesktopAppWrapperState extends BaseAppWrapperState<DesktopAppWrapper> wit
     }
     ref.read(clientSettingsProvider.notifier).closeDirectory();
     super.onWindowClose();
+    // The volume as it was left, too.
+    await HeldSettingsStore.flushInstalled();
     if (await windowManager.isPreventClose()) await windowManager.destroy();
   }
 
