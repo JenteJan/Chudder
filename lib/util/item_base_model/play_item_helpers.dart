@@ -202,27 +202,6 @@ extension AudioModelAudioPlayback on AudioModel? {
   }
 }
 
-extension PlayQueueSource on PlaybackQueueSource? {
-  Future<void> play(
-    BuildContext context,
-    WidgetRef ref, {
-    Duration? startPosition,
-    bool showPlaybackOption = false,
-  }) async {
-    final queueSource = this;
-    if (queueSource == null) return;
-    final site = ActionSite.of(context);
-
-    await playAudioQueue(
-      site,
-      await queueSource.fetchQueue(site.read),
-      queueSource: queueSource,
-      startPosition: startPosition,
-      showPlaybackOption: showPlaybackOption,
-    );
-  }
-}
-
 extension ArtistModelLatestTracksPlayback on ArtistModel? {
   Future<void> playLatestTracks(
     BuildContext context,

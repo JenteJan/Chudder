@@ -9,11 +9,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:chudder/jellyfin/jellyfin_open_api.swagger.dart';
+import 'package:chudder/models/item_base_model.dart';
 import 'package:chudder/models/items/artist_model.dart';
 import 'package:chudder/models/items/audio_model.dart';
 import 'package:chudder/models/playback/playback_model.dart';
 import 'package:chudder/providers/music_dashboard_provider.dart';
+import 'package:chudder/screens/details_screens/tracks_detail_screen.dart';
 import 'package:chudder/screens/home_screen.dart';
+import 'package:chudder/screens/shared/media/track_list.dart';
 import 'package:chudder/theme/button_look.dart';
 import 'package:chudder/util/action_site.dart';
 import 'package:chudder/util/item_base_model/play_item_helpers.dart';
@@ -140,4 +143,35 @@ void main() {
       expect(start.queue, ['song-400', for (var i = 0; i < 200; i++) 'song-$i']);
     });
   });
+
+  testWidgets('a song tapped in an instant mix plays in the mix that is listed', (tester) async {
+    await withSongs(tester, (r, page, ref) async {
+      final mix = _NewMixes();
+      unawaited(showTracksDetailsScreen(context: page, item: _artist, ref: ref, queueSource: mix));
+      await r.settle(rounds: 8);
+      final row = find.text('Song 12');
+      tester.widget<TrackList>(find.byType(TrackList).last).onTrackPlayTap!(mix.dealt.first[2]);
+      await r.settle(rounds: 8);
+      expect(row, findsNothing, reason: 'the list closes');
+      final start = player.music.single;
+      expect(start.model.item.id, 'song-12');
+      expect(start.queue, ['song-10', 'song-11', 'song-12']);
+      expect(start.at, 2);
+      expect(mix.dealt, hasLength(1), reason: 'the mix was asked for again');
+    });
+  });
+}
+
+/// Another mix each time it is asked for, as the server makes them.
+class _NewMixes extends PlaybackQueueSource {
+  _NewMixes() : super(limit: 3);
+
+  final dealt = <List<AudioModel>>[];
+
+  @override
+  Future<List<ItemBaseModel>> fetchQueue(ProviderReader read, {int? limit, int? startIndex}) async {
+    final from = (dealt.length + 1) * 10;
+    dealt.add([for (var i = 0; i < 3; i++) AudioModel.fromBaseDto(_song(from + i), null)]);
+    return dealt.last;
+  }
 }
