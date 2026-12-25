@@ -40,6 +40,7 @@ void main() {
     DirectRoute? route,
     bool playlist = false,
     Set<String?>? refusedPlaylists,
+    bool sharesSignIn = false,
   }) async {
     built.clear();
     away = false;
@@ -55,6 +56,7 @@ void main() {
       initialSubtitleStreamIndex: subtitle,
       route: route,
       refusedPlaylists: refusedPlaylists,
+      sharesSignIn: sharesSignIn,
       subtitleBuilder: (index) async {
         return const RemoteSubtitle('', text: '1\n00:00:01,000 --> 00:00:02,500\nHello, you\n\n2\n00:06:35,000 --> 00:06:37,000\nLater\n');
       },
@@ -286,7 +288,7 @@ void main() {
     bool listed(int load) => (media(load)['contentId'] as String).contains('master.m3u8');
 
     test('has the film\'s own clock and length, and a seek in it is a seek', () async {
-      await cast(null, start: start, converted: true, playlist: true, route: route, subtitle: 3);
+      await cast(null, start: start, converted: true, playlist: true, sharesSignIn: true, route: route, subtitle: 3);
       expect(await until(() => player.lastState.position > start), isTrue);
       expect(listed(0), isTrue);
       expect(media(0)['contentType'], 'application/x-mpegURL');
@@ -303,14 +305,14 @@ void main() {
     });
 
     test('comes from this app, which tells no one else what is in it', () async {
-      await cast(null, start: start, converted: true, playlist: true, route: route);
+      await cast(null, start: start, converted: true, playlist: true, sharesSignIn: true, route: route);
       expect(media(0)['contentId'], isNot(contains(server.url(''))));
     });
 
     test('that the television does not play is one stream from then on', () async {
       final refused = <String?>{};
       await cast((load) => load == 1 ? CastVerdict.refuses : CastVerdict.plays,
-          start: start, converted: true, playlist: true, route: route, refusedPlaylists: refused);
+          start: start, converted: true, playlist: true, sharesSignIn: true, route: route, refusedPlaylists: refused);
       expect(await until(() => receiver.loads.length == 2 && player.lastState.playing), isTrue);
       expect([listed(0), listed(1)], [true, false]);
       expect(moved, 1);
@@ -327,7 +329,7 @@ void main() {
     test('that broke before the television had read it is tried again another time, not at once', () async {
       final refused = <String?>{};
       await cast((load) => load.isOdd ? CastVerdict.hangs : CastVerdict.plays,
-          play: false, converted: true, playlist: true, route: route, refusedPlaylists: refused);
+          play: false, converted: true, playlist: true, sharesSignIn: true, route: route, refusedPlaylists: refused);
       player.playlistLimit = const Duration(milliseconds: 400);
       receiver.loads.clear();
       await player.loadVideo('', true);
@@ -338,7 +340,7 @@ void main() {
 
     test('that breaks off once it plays goes on as one stream, and is a playlist again after it', () async {
       final refused = <String?>{};
-      await cast(null, start: start, converted: true, playlist: true, route: route, refusedPlaylists: refused);
+      await cast(null, start: start, converted: true, playlist: true, sharesSignIn: true, route: route, refusedPlaylists: refused);
       expect(await until(() => player.lastState.position > start), isTrue);
       receiver.end('ERROR');
       expect(await until(() => receiver.loads.length == 2 && !player.lastState.buffering), isTrue);
@@ -349,10 +351,18 @@ void main() {
       expect(listed(2), isTrue);
     });
 
-    test('is not for a television without a way to the server', () async {
+    test('comes through this app piece by piece where the television has no way to the server', () async {
       await cast(null, start: start, converted: true, playlist: true, route: DirectRoute(resolve: (url) async => null));
+      expect(await until(() => player.feed.value == RemoteFeed.throughApp), isTrue);
+      expect(listed(0), isTrue);
+      expect(moved, 0);
+    });
+
+    test('is not for one that gets there but may not have the sign-in', () async {
+      await cast(null, start: start, converted: true, playlist: true, route: route);
       expect(listed(0), isFalse);
       expect(moved, 1);
+      expect(await until(() => player.feed.value == RemoteFeed.direct), isTrue);
     });
   });
 

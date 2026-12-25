@@ -44,6 +44,7 @@ class CastMediaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPl
     this.onSessionEnded,
     this.route,
     Set<String?>? refusedPlaylists,
+    this.sharesSignIn = false,
     RemoteStreamLadder? ladder,
     int? initialAudioStreamIndex,
     int? initialSubtitleStreamIndex,
@@ -82,6 +83,10 @@ class CastMediaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPl
   /// The server's address of what the device fetches from it itself; null for
   /// what goes through this app.
   String? _direct;
+
+  /// Whether the television may be given the sign-in, for the pieces of a
+  /// playlist straight from the server.
+  final bool sharesSignIn;
 
   /// The kinds of file the device did not play as a playlist.
   final Set<String?> _refusedPlaylists;
@@ -335,21 +340,25 @@ class CastMediaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPl
     final watching = _watchFeed;
     final playlist = watching || _asOneStream || _refusedPlaylists.contains(made.format) ? null : made.playlist;
     _asOneStream = false;
-    // Where the television has no way to the server, it has none to the pieces.
-    final listed = playlist == null ? null : await route?.urlFor(playlist);
+    // From the server itself its pieces need the sign-in. Without that the
+    // television gets one stream there, which needs none and lets this device
+    // sleep.
+    final way = watching ? null : await route?.urlFor(playlist != null && sharesSignIn ? playlist : made.url);
     if (load != _load || _closed) return;
-    final stream = listed == null ? await made.ready() : made.asPlaylist();
+    final listed = playlist != null && (way == null || sharesSignIn);
+    final stream = listed ? made.asPlaylist() : await made.ready();
     if (load != _load || _closed) return;
     _handed = stream;
     _subtitleStreamIndex = stream.subtitleStreamIndex ?? _subtitleStreamIndex;
     final served = await _proxy.start(stream.url, rendererHost: deviceHost, rendererPort: 8009);
     if (load != _load || _closed) return;
-    final watched = served != null && watching;
     _watchFeed = false;
-    final direct = listed ?? (watched ? null : await route?.urlFor(stream.url));
+    final known = listed || stream.url == made.url || way == null && served != null;
+    final direct = known ? way : await route?.urlFor(stream.url);
     if (load != _load || _closed) return;
-    // The playlist comes from here, and what it names from the server.
-    final film = listed == null || served == null ? direct ?? served : _playlistAt(served, stream.url);
+    final film = listed
+        ? served == null ? null : _playlistAt(served, stream.url, fromServer: way != null)
+        : direct ?? served;
     if (film == null) return _giveUp('this device has no address on the network');
 
     final about = media?.call();
@@ -417,9 +426,9 @@ class CastMediaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPl
     );
   }
 
-  String _playlistAt(String served, String playlist) {
+  String _playlistAt(String served, String playlist, {required bool fromServer}) {
     _proxy.playlistUpstreamUrl = playlist;
-    return _proxy.playlistUrlFor(Uri.parse(served), renderer: deviceHost);
+    return _proxy.playlistUrlFor(Uri.parse(served), renderer: deviceHost, fromServer: fromServer);
   }
 
   void _onStatus(CastMediaStatus status) {

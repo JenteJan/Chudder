@@ -63,7 +63,11 @@ void main() {
       server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
       server.listen((request) async {
         request.response.write(
-          request.uri.path.endsWith('master.m3u8') ? '#EXTM3U\nmain.m3u8?ApiKey=k\n' : '#EXTM3U\n0.mp4?ApiKey=k\n',
+          switch (request.uri.pathSegments.last) {
+            'master.m3u8' => '#EXTM3U\nmain.m3u8?ApiKey=k\n',
+            'main.m3u8' => '#EXTM3U\nhls1/main/0.mp4?a=1&ApiKey=k\n',
+            _ => 'piece of ${request.uri}',
+          },
         );
         await request.response.close();
       });
@@ -80,11 +84,11 @@ void main() {
       return (answer.statusCode, await utf8.decodeStream(answer));
     }
 
-    Future<String> hand({String? renderer}) async {
+    Future<String> hand({String? renderer, bool fromServer = true}) async {
       final film = 'http://127.0.0.1:${server.port}/master.m3u8?ApiKey=k';
       final served = Uri.parse((await proxy.start(film))!);
       proxy.playlistUpstreamUrl = film;
-      return proxy.playlistUrlFor(served, renderer: renderer);
+      return proxy.playlistUrlFor(served, renderer: renderer, fromServer: fromServer);
     }
 
     test('to the television it is for, piece by piece from the server', () async {
@@ -93,8 +97,24 @@ void main() {
       final (status, master) = await ask(url);
       expect((status, master.contains('ApiKey')), (200, false));
       final (_, film) = await ask(Uri.parse(url).resolve(LineSplitter.split(master).last).toString());
-      expect(film, contains('http://127.0.0.1:${server.port}/0.mp4?ApiKey=k'));
+      expect(film, contains('http://127.0.0.1:${server.port}/hls1/main/0.mp4?a=1&ApiKey=k'));
       expect(proxy.playlistGiven, isTrue);
+    });
+
+    test('with its pieces through here, and the sign-in in none of it', () async {
+      final url = await hand(fromServer: false);
+      final (_, master) = await ask(url);
+      final main = Uri.parse(url).resolve(LineSplitter.split(master).last);
+      final (_, film) = await ask('$main');
+      final piece = LineSplitter.split(film).last;
+      expect('$master$film', isNot(contains('ApiKey')));
+      expect(film, isNot(contains('${server.port}')));
+      expect(await ask('${main.resolve(piece)}'), (200, 'piece of /hls1/main/0.mp4?a=1&ApiKey=k'));
+      expect(proxy.delivered, isTrue);
+      for (final other in ['../users', '/Users/Me', 'hls1/../../users', 'http://127.0.0.1:1/hls1/x', 'main.m3u8']) {
+        final asked = main.resolve('piece?of=${Uri.encodeQueryComponent(other)}');
+        expect((await ask('$asked')).$1, 404, reason: other);
+      }
     });
 
     test('and to nobody else who learned its address', () async {

@@ -41,12 +41,13 @@ class LocalMediaProxy {
   /// Where in the film the stream begins that the sidecar goes with.
   Duration subtitleStart = Duration.zero;
 
-  /// The server's playlist of the whole film, handed on with the addresses of
-  /// its pieces: those the renderer fetches from the server itself, and the
-  /// server gives them only to who is signed in. What a Chromecast was told to
-  /// play anyone on the network can read, so it is told this proxy's address,
-  /// and only the renderer gets an answer there.
+  /// The server's playlist of the whole film. Its pieces the server gives only
+  /// to who is signed in, so they come through here ([_piecesHere]), or the
+  /// renderer is told their full address with the sign-in in it. What a
+  /// Chromecast was told to play anyone on the network can read; what is in
+  /// this playlist only the renderer.
   String? playlistUpstreamUrl;
+  bool _piecesHere = true;
 
   /// The one the playlist is for: known from the start, or else the first to
   /// ask for it.
@@ -90,15 +91,20 @@ class LocalMediaProxy {
   String vttUrlFor(Uri mediaUrl) => mediaUrl.replace(path: '/$_secret/sub.vtt', query: 't=$_token').toString();
 
   /// The address of the playlist at [playlistUpstreamUrl], for [renderer] alone.
-  String playlistUrlFor(Uri mediaUrl, {String? renderer}) {
+  /// Its pieces come through here too, unless they are to come [fromServer].
+  String playlistUrlFor(Uri mediaUrl, {String? renderer, bool fromServer = false}) {
+    _piecesHere = !fromServer;
     _playlistFor = renderer;
     return mediaUrl.replace(path: '/$_secret/master.m3u8', query: 't=$_token').toString();
   }
 
   /// [playlist] from [address] as it can be read from elsewhere: the playlists
-  /// it names through [inner], and every other piece by its full address.
-  static String playlistFrom(String playlist, Uri address, {required String inner}) {
-    String full(String uri) => address.resolve(uri).toString();
+  /// it names through [inner], and every other piece by its full address, or
+  /// with [here] by one of this proxy's, without the sign-in.
+  static String playlistFrom(String playlist, Uri address, {required String inner, bool here = false}) {
+    String full(String uri) => here
+        ? 'piece?of=${Uri.encodeQueryComponent(uri.replaceAll(_signIn, ''))}'
+        : address.resolve(uri).toString();
     final named = RegExp('URI="([^"]*)"');
     return playlist
         .split('\n')
@@ -112,6 +118,22 @@ class LocalMediaProxy {
           },
         )
         .join('\n');
+  }
+
+  static final _signIn = RegExp('[?&]api_?key=[^&]*', caseSensitive: false);
+
+  /// The address at the server of the piece [request] is for, when it is one of
+  /// the playlist's.
+  String? _pieceOf(HttpRequest request) {
+    final playlist = Uri.tryParse(playlistUpstreamUrl ?? '');
+    final name = request.uri.queryParameters['of'];
+    if (playlist == null || name == null || !_piecesHere) return null;
+    final piece = playlist.resolve(name);
+    final folder = playlist.resolve('hls1/').path;
+    if (piece.origin != playlist.origin || !piece.path.startsWith(folder)) return null;
+    final signIn = _signIn.firstMatch(playlist.query.isEmpty ? '' : '?${playlist.query}')?[0]?.substring(1);
+    if (signIn == null) return piece.toString();
+    return piece.replace(query: piece.hasQuery ? '${piece.query}&$signIn' : signIn).toString();
   }
 
   Future<void> _servePlaylist(HttpRequest request, {required bool master}) async {
@@ -138,13 +160,13 @@ class LocalMediaProxy {
         final inner = text.split('\n').map((line) => line.trim()).firstWhere((line) => line.isNotEmpty && line[0] != '#');
         (from, text) = await read(address.resolve(inner));
       }
-      final data = utf8.encode(playlistFrom(text, from, inner: 'main.m3u8?t=$_token'));
+      final data = utf8.encode(playlistFrom(text, from, inner: 'main.m3u8?t=$_token', here: _piecesHere));
       response.headers.set(HttpHeaders.contentTypeHeader, 'application/vnd.apple.mpegurl');
       response.headers.set(HttpHeaders.cacheControlHeader, 'no-store');
       response.headers.contentLength = data.length;
+      playlistGiven = true;
       if (request.method != 'HEAD') response.add(data);
       await response.close();
-      playlistGiven = true;
       _log.info('${master ? 'Playlist' : 'Playlist of the film'} served to $asks');
     } catch (error) {
       _log.warning('Playlist request failed: ${error is HttpException ? error.message : error.runtimeType}');
@@ -352,7 +374,10 @@ class LocalMediaProxy {
     final asVtt = isSubtitle && segments[1] == 'sub.vtt';
     final own = isSubtitle ? subtitleText : null;
     final isArt = segments.length == 2 && segments[1] == 'art.jpg';
-    final upstream = isSubtitle ? (own != null ? '' : subtitleUpstreamUrl) : (isArt ? artUpstreamUrl : _upstreamUrl);
+    final isPiece = segments.length == 2 && segments[1] == 'piece';
+    final upstream = isPiece
+        ? _pieceOf(request)
+        : isSubtitle ? (own != null ? '' : subtitleUpstreamUrl) : (isArt ? artUpstreamUrl : _upstreamUrl);
     if (upstream == null) {
       response.statusCode = HttpStatus.notFound;
       await response.close();

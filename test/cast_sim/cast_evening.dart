@@ -83,6 +83,7 @@ List<String> runEvening(
   bool direct = false,
   TvWay way = TvWay.open,
   bool playlists = true,
+  bool sharesSignIn = false,
 }) {
   final problems = <String>[];
   fakeAsync((async) {
@@ -92,6 +93,7 @@ List<String> runEvening(
     try {
       evening
         ..playlists = playlists
+        ..sharesSignIn = sharesSignIn
         ..start();
       script(evening);
     } on _Stop {
@@ -170,6 +172,9 @@ class CastEvening {
 
   /// Whether the television plays a playlist.
   bool playlists = true;
+
+  /// Whether it may get the pieces of one from the server itself.
+  bool sharesSignIn = false;
   late final _refusedPlaylists = <String?>{};
 
   /// What the television was said not to play, by kind of file.
@@ -300,6 +305,7 @@ class CastEvening {
         knownDuration: _length,
         route: route,
         refusedPlaylists: _refusedPlaylists,
+        sharesSignIn: sharesSignIn,
         ladder: _newLadder(),
         initialAudioStreamIndex: audio,
         initialSubtitleStreamIndex: subtitle,

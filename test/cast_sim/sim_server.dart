@@ -262,7 +262,7 @@ class SimServer {
       step: step == CastStreamStep.original ? CastStreamStep.keepVideo : step,
       format: kind,
       drawsSubtitle: burn,
-      playlist: encodes ? null : 'http://server/conversion/$id.m3u8?DeviceId=$deviceId&PlaySessionId=s$id',
+      playlist: encodes ? null : 'http://server/conversion/$id/master.m3u8?DeviceId=$deviceId&PlaySessionId=s$id',
     );
   }
 
@@ -284,9 +284,9 @@ class SimServer {
       final id = int.parse(path[1].split('.').first);
       final plan = _plans[id];
       if (plan == null) return SimAnswer(404);
-      if (path.last == '$id.m3u8') return SimAnswer(200, text: '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\n$id/main.m3u8\n');
+      if (path.last == 'master.m3u8') return SimAnswer(200, text: '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\nmain.m3u8?id=$id\n');
       if (path.last == 'main.m3u8') {
-        return SimAnswer(200, text: '#EXTM3U\n#EXT-X-MAP:URI="film.mp4?init"\n#EXTINF:6,\nfilm.mp4\n#EXT-X-ENDLIST\n');
+        return SimAnswer(200, text: '#EXTM3U\n#EXT-X-MAP:URI="hls1/film.mp4?init"\n#EXTINF:6,\nhls1/film.mp4\n#EXT-X-ENDLIST\n');
       }
       if (path.last == 'film.mp4') {
         final from = double.parse(RegExp(r'bytes=(\d+)-').firstMatch(headers['range']!)![1]!);
