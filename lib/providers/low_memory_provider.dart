@@ -31,7 +31,7 @@ enum LowMemoryPart {
   /// The buttons on top of a page and the player's bar in glass without the
   /// live blur of what is behind them. They are always on screen, and for a
   /// live blur the whole window is drawn into pictures of its own first:
-  /// 350 to 400 MB of the graphics card's memory on a computer.
+  /// 200 to 380 MB of the graphics card's memory on a computer.
   chromeBlur,
 
   /// No silent previews on wide cards. Each one is a second video player
