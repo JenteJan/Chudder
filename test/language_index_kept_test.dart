@@ -22,11 +22,20 @@ class _OpenApi implements JellyfinOpenApi {
   /// What the server says changed since the last look.
   List<BaseItemDto> changed = const [];
 
+  /// A show whose episode cannot be read.
+  String? broken;
+
   @override
   dynamic noSuchMethod(Invocation invocation) {
     if (invocation.memberName != #usersUserIdItemsGet) return super.noSuchMethod(invocation);
     final ids = invocation.namedArguments[#ids] as List<String>?;
-    final items = ids == null ? changed : [for (final id in ids) _film(id, 'eng')];
+    final show = invocation.namedArguments[#parentId] as String?;
+    if (show != null && show == broken) throw Exception('away');
+    final items = show != null
+        ? [_film('$show-1', 'eng')]
+        : ids == null
+        ? changed
+        : [for (final id in ids) _film(id, 'eng')];
     return Future<Response<BaseItemDtoQueryResult>>.value(
       Response(http.Response('', 200), BaseItemDtoQueryResult(items: items)),
     );
@@ -123,6 +132,28 @@ void main() {
     api.changed = [_film('film', 'jpn')];
     await index.refresh(force: true);
     expect(LanguageIndex.decode(titles().readAsStringSync()).entryFor('film')?.original, 'ja');
+  });
+
+  test('many shows are taken in together, not one by one', () async {
+    final container = session();
+    final shows = [for (var i = 0; i < 300; i++) 'show$i'];
+    var changes = 0;
+    container.listen(languageIndexProvider.select((index) => index.series), (_, _) => changes++);
+    await container.read(languageIndexProvider.notifier).ensure([for (final id in shows) (id: id, series: true)]);
+
+    final index = container.read(languageIndexProvider);
+    expect(index.countsFor(shows).audio, {'en': 300});
+    expect(changes, lessThan(20));
+    expect(LanguageIndex.decode(titles().readAsStringSync()).series, hasLength(300));
+  });
+
+  test('what was read before a request failed is there', () async {
+    final container = session();
+    api.broken = 'show2';
+    await container.read(languageIndexProvider.notifier).ensure([
+      for (final id in ['show0', 'show1', 'show2']) (id: id, series: true),
+    ]);
+    expect(container.read(languageIndexProvider).series, {'show0', 'show1'});
   });
 
   test('the counts of a list are worked out once', () {

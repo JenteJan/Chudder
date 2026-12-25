@@ -266,6 +266,9 @@ class LanguageIndexNotifier extends StateNotifier<LanguageIndex> {
   /// Changed films and episodes per request.
   static const changesPageSize = 200;
 
+  /// How long what was read waits for more before it is shown.
+  static const publishEvery = Duration(seconds: 1);
+
   Future<void>? _loading;
   Future<void>? _changes;
   Future<void> _reads = Future.value();
@@ -360,6 +363,40 @@ class LanguageIndexNotifier extends StateNotifier<LanguageIndex> {
     });
   }
 
+  /// Read, and not in [state] yet.
+  var _found = (items: <String, LanguageEntry>{}, episodes: <String, String>{}, series: <String>{});
+  Timer? _publishLater;
+
+  /// What [_found] got is shown at once when nothing was for [publishEvery],
+  /// and else together with whatever else lands in that time. Each change of
+  /// [state] copies every title and has the filters count them all again,
+  /// which a library of thousands of shows went through once per show.
+  void _publishSoon() {
+    if (_publishLater != null) return;
+    _publish();
+    _publishLater = Timer(publishEvery, () {
+      _publishLater = null;
+      if (_found.series.isNotEmpty || _found.items.isNotEmpty) _publishSoon();
+    });
+  }
+
+  void _publish() {
+    final found = _found;
+    if (!mounted || (found.series.isEmpty && found.items.isEmpty)) return;
+    _found = (items: {}, episodes: {}, series: {});
+    state = state.copyWith(
+      items: found.items.isEmpty ? null : {...state.items, ...found.items},
+      episodes: found.episodes.isEmpty ? null : {...state.episodes, ...found.episodes},
+      series: found.series.isEmpty ? null : {...state.series, ...found.series},
+    );
+  }
+
+  @override
+  void dispose() {
+    _publishLater?.cancel();
+    super.dispose();
+  }
+
   Future<void> _ensure(List<LanguageWanted> wanted) async {
     final userId = await _load();
     if (userId == null || !mounted) return;
@@ -376,7 +413,13 @@ class LanguageIndexNotifier extends StateNotifier<LanguageIndex> {
         for (final batch in batches) () => _readFilms(batch),
         for (final show in shows) () => _readShow(show),
       ];
-      await _pooled(jobs, width, (job) => job());
+      try {
+        await _pooled(jobs, width, (job) => job());
+      } finally {
+        _publishLater?.cancel();
+        _publishLater = null;
+        _publish();
+      }
       if (!mounted) return;
       if (state.builtAt == null) state = state.checkedAt(startedAt);
       _log.info('language index: read ${films.length} titles and ${shows.length} shows '
@@ -396,7 +439,7 @@ class LanguageIndexNotifier extends StateNotifier<LanguageIndex> {
           enableTotalRecordCount: false,
         );
     if (!response.isSuccessful || !mounted) return;
-    final items = Map<String, LanguageEntry>.of(state.items);
+    final items = _found.items;
     // Asked for and not returned (a folder, gone since): known to have none.
     for (final id in ids) {
       items[id] = const LanguageEntry();
@@ -405,7 +448,7 @@ class LanguageIndexNotifier extends StateNotifier<LanguageIndex> {
       final id = item.id;
       if (id != null) items[id] = LanguageEntry.fromStreams(item.mediaStreams ?? const []);
     }
-    state = state.copyWith(items: items);
+    _publishSoon();
   }
 
   /// A show from its first episode with a file.
@@ -426,11 +469,12 @@ class LanguageIndexNotifier extends StateNotifier<LanguageIndex> {
     if (!response.isSuccessful || !mounted) return;
     final episode = response.body?.items?.firstOrNull;
     final id = episode?.id;
-    state = state.copyWith(
-      series: {...state.series, seriesId},
-      items: id == null ? null : {...state.items, id: LanguageEntry.fromStreams(episode?.mediaStreams ?? const [])},
-      episodes: id == null ? null : {...state.episodes, id: seriesId},
-    );
+    _found.series.add(seriesId);
+    if (id != null) {
+      _found.items[id] = LanguageEntry.fromStreams(episode?.mediaStreams ?? const []);
+      _found.episodes[id] = seriesId;
+    }
+    _publishSoon();
   }
 
   /// Takes in what changed on the server since the last look - only for
@@ -469,6 +513,8 @@ class LanguageIndexNotifier extends StateNotifier<LanguageIndex> {
         if (!response.isSuccessful || !mounted) return;
         final page = response.body?.items ?? const <BaseItemDto>[];
         final before = changed;
+        // Compared with, and written over, all that was read.
+        _publish();
         final items = Map<String, LanguageEntry>.of(state.items);
         final episodes = Map<String, String>.of(state.episodes);
         for (final item in page) {
