@@ -928,6 +928,43 @@ void main() {
       api.answerAll('latest', refused<List<BaseItemDto>>(500));
       await second;
       expect(latest(), before);
+      expect(container.read(viewsProvider.notifier).lastFetchAnswered, isFalse);
+    });
+
+    test('one library whose Latest row is refused does not keep the others from theirs', () async {
+      container.listen(jellyApiProvider, (_, _) {});
+      final views = container.read(viewsProvider.notifier);
+      Map<String, List<String>> latest() => {
+        for (final view in container.read(viewsProvider).dashboardViews)
+          view.id: [for (final item in view.recentlyAdded) item.id],
+      };
+      List<BaseItemDto> film(String id) => [BaseItemDto(id: id, name: id, type: BaseItemKind.movie)];
+      final libraries = _libraries([('films', CollectionType.movies), ('docs', CollectionType.movies)]);
+
+      // On the very first load as well: the others are there.
+      final first = views.fetchViews();
+      await settle();
+      api.answer('views', libraries);
+      await settle();
+      api.answer('latest', refused<List<BaseItemDto>>(500));
+      api.answer('latest', _FakeService.ok(film('a')));
+      await first;
+      expect(latest(), {
+        'films': <String>[],
+        'docs': ['a'],
+      });
+
+      final second = views.fetchViews();
+      await settle();
+      api.answer('latest', _FakeService.ok(film('b')));
+      api.answer('latest', refused<List<BaseItemDto>>(500));
+      api.answer('views', libraries);
+      await second;
+      expect(latest(), {
+        'films': ['b'],
+        'docs': ['a'],
+      });
+      expect(views.lastFetchAnswered, isFalse);
     });
   });
 

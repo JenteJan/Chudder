@@ -51,7 +51,7 @@ extension ViewModelLibraryKey on ViewModel {
 }
 
 /// A library's Latest row, or why there is none.
-typedef _LatestResult = (List<ItemBaseModel>? items, Object? error, StackTrace? stackTrace);
+typedef _LatestResult = (List<ItemBaseModel>? items, Object? error);
 
 class ViewsNotifier extends StateNotifier<ViewsModel> {
   ViewsNotifier(this.ref) : super(ViewsModel()) {
@@ -236,7 +236,7 @@ class ViewsNotifier extends StateNotifier<ViewsModel> {
         if (!_excludedFromLatest(view.id) &&
             (change.contentsChangedIn([view.id]) || change.touches(view.recentlyAdded.map((item) => item.id))))
           _guarded(_fetchLatest(view.libraryKey, showAllCollections)).then((result) {
-            final (items, error, _) = result;
+            final (items, error) = result;
             // The row stays as it was, and Home does not take it for new.
             error == null ? latest[view.id] = items : _lastFetchAnswered = false;
           }),
@@ -361,6 +361,7 @@ class ViewsNotifier extends StateNotifier<ViewsModel> {
       }).toList();
 
       List<ViewModel> newList = [];
+      var allAnswered = true;
 
       if (createdViews != null) {
         // Every library's Latest row goes out now, before a refresh of the
@@ -385,8 +386,16 @@ class ViewsNotifier extends StateNotifier<ViewsModel> {
           final pending = latest[e.id] ??
               (_excludedFromLatest(e.id) ? null : _guarded(_fetchLatest(e.libraryKey, showAllCollections)));
           if (pending == null) return e;
-          final (recentModels, error, stackTrace) = await pending;
-          if (error != null) Error.throwWithStackTrace(error, stackTrace ?? StackTrace.current);
+          final (recentModels, error) = await pending;
+          if (error != null) {
+            // One library that fails keeps what its row had, and the others
+            // are renewed all the same.
+            allAnswered = false;
+            for (final view in state.views) {
+              if (view.id == e.id) return e.copyWith(recentlyAdded: view.recentlyAdded);
+            }
+            return e;
+          }
           return e.copyWith(recentlyAdded: recentModels);
         }));
       } else {
@@ -413,7 +422,7 @@ class ViewsNotifier extends StateNotifier<ViewsModel> {
           loaded: true,
           fromSnapshot: false);
       _answered = true;
-      _lastFetchAnswered = true;
+      _lastFetchAnswered = allAnswered;
       _writtenOffline = ref.read(connectivityStatusProvider) == ConnectionState.offline;
       if (!listed.isCompleted) listed.complete(state.dashboardViews);
       if (createdViews != null) {
@@ -443,8 +452,7 @@ class ViewsNotifier extends StateNotifier<ViewsModel> {
   /// Settles with the answer or the failure, so that a failing request that
   /// nobody is awaiting yet is not reported as unhandled.
   static Future<_LatestResult> _guarded(Future<List<ItemBaseModel>?> request) =>
-      request.then((value) => (value, null, null),
-          onError: (Object error, StackTrace stackTrace) => (null, error, stackTrace));
+      request.then((value) => (value, null), onError: (Object error) => (null, error));
 
   Future<List<ItemBaseModel>?> _fetchLatest(LibraryKey e, bool showAllCollections) async {
     final recents = await api.usersUserIdItemsLatestGet(
