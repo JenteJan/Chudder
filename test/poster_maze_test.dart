@@ -9,6 +9,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:chudder/widgets/screensaver/poster_maze.dart';
@@ -57,6 +58,46 @@ void main() {
       expect(walker.maze.solid(walker.x.floor(), walker.y.floor()), isFalse, reason: 'inside a wall at $frame');
     }
     expect(walker.mazes, greaterThan(3), reason: 'reaches the end and starts again');
+  });
+
+  testWidgets('asks for a frame when a step is due and not at every vsync, and for none out of sight', (tester) async {
+    Future<void> pump({required bool seen}) => tester.pumpWidget(
+      ProviderScope(
+        overrides: [posterMazeArtProvider.overrideWith((ref) async => [])],
+        child: Directionality(
+          textDirection: TextDirection.ltr,
+          child: TickerMode(
+            enabled: seen,
+            child: PosterMaze(random: math.Random(1)),
+          ),
+        ),
+      ),
+    );
+    await pump(seen: true);
+    await tester.pump(const Duration(milliseconds: 100));
+
+    // A second of a sixty times a second screen, on which a frame is drawn
+    // only where one was asked for.
+    Future<int> framesInASecond() async {
+      var frames = 0;
+      for (var vsync = 0; vsync < 60; vsync++) {
+        await tester.binding.delayed(const Duration(microseconds: 16667));
+        if (!tester.binding.hasScheduledFrame) continue;
+        frames++;
+        await tester.pump();
+      }
+      return frames;
+    }
+
+    expect(await framesInASecond(), inInclusiveRange(28, 31));
+
+    await pump(seen: false);
+    await tester.pump();
+    expect(await framesInASecond(), 0);
+
+    await pump(seen: true);
+    expect(await framesInASecond(), inInclusiveRange(28, 31));
+    await tester.pumpWidget(const SizedBox());
   });
 
   group('PosterMazePainter', () {
