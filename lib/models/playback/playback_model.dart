@@ -367,7 +367,7 @@ class PlaybackModelHelper {
     final key = _nextKey(current, next);
     if (_preparedNext?.key == key) return;
     log('Playback: setting up ${next.name} ahead');
-    final model = createPlaybackModel(null, next, oldModel: current);
+    final model = createPlaybackModel(null, next, oldModel: current, openLiveStream: false);
     model.ignore();
     _preparedNext = PreparedNextItem(key: key, model: model);
     unawaited(model.then((prepared) => _preopenNext(key, prepared)).catchError((Object e) {
