@@ -45,6 +45,7 @@ import 'package:chudder/providers/settings/client_settings_provider.dart';
 import 'package:chudder/screens/settings/widgets/transcode_music_settings_popup.dart';
 import 'package:chudder/screens/settings/widgets/transcode_settings_popup.dart';
 import 'package:chudder/providers/sync/background_download_provider.dart';
+import 'package:chudder/providers/sync/download_hold_provider.dart';
 import 'package:chudder/providers/sync/fetch_queue.dart';
 import 'package:chudder/providers/sync/sync_provider_media.dart';
 import 'package:chudder/providers/sync/item_activity_provider.dart';
@@ -1451,11 +1452,13 @@ class SyncNotifier extends StateNotifier<SyncSettingsModel> {
   }
 
   Future<void> pauseTask(DownloadStream stream) async {
+    ref.read(downloadHoldProvider).leaveTo([stream.id]);
     final task = stream.task;
     if (task != null && stream.canPause) await ref.read(backgroundDownloaderProvider).pause(task);
   }
 
   Future<void> resumeTask(DownloadStream stream) async {
+    await ref.read(downloadHoldProvider).leaveTo([stream.id], start: true);
     final task = stream.task;
     if (task != null) await ref.read(backgroundDownloaderProvider).resume(task);
   }
@@ -1463,6 +1466,7 @@ class SyncNotifier extends StateNotifier<SyncSettingsModel> {
   /// Pauses everything that can be picked up again - or, with [ids], only
   /// those.
   Future<void> pauseAll({Set<String>? ids}) async {
+    ref.read(downloadHoldProvider).leaveTo(ids ?? ref.read(downloadQueueProvider).keys);
     final downloader = ref.read(backgroundDownloaderProvider);
     for (final stream in ref.read(downloadQueueProvider).values) {
       final task = stream.task;
@@ -1474,6 +1478,7 @@ class SyncNotifier extends StateNotifier<SyncSettingsModel> {
   }
 
   Future<void> resumeAll({Set<String>? ids}) async {
+    await ref.read(downloadHoldProvider).leaveTo(ids ?? ref.read(downloadQueueProvider).keys, start: true);
     final downloader = ref.read(backgroundDownloaderProvider);
     for (final stream in ref.read(downloadQueueProvider).values) {
       final task = stream.task;

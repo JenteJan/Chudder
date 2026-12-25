@@ -24,6 +24,7 @@ import 'package:chudder/providers/settings/client_settings_provider.dart';
 import 'package:chudder/providers/settings/video_player_settings_provider.dart';
 import 'package:chudder/providers/sleep_timer_provider.dart';
 import 'package:chudder/providers/stream_return.dart';
+import 'package:chudder/providers/sync/download_hold_provider.dart';
 import 'package:chudder/providers/syncplay/syncplay_provider.dart';
 import 'package:chudder/providers/router_provider.dart';
 import 'package:chudder/providers/user_provider.dart';
@@ -105,6 +106,8 @@ final videoPlayerProvider = StateNotifierProvider<VideoPlayerNotifier, MediaCont
   ref.read(watchedLanguagesProvider);
   // Steps a stalling stream's quality down and back up.
   ref.read(adaptiveQualityProvider);
+  // Has the downloads wait while a film runs short.
+  ref.read(downloadHoldProvider);
   // Notes the presses "Are you still watching?" goes by.
   ref.read(viewerPresenceProvider);
   // Holds the film's rate on the screen for the session, not per file.

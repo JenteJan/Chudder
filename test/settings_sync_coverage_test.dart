@@ -104,6 +104,7 @@ const _writers = {
   'lib/providers/shared_provider.dart': 'the settings sections, the logins and the notifications seen here',
   'lib/providers/unsent_progress_provider.dart': 'what this device could not tell the server yet',
   'lib/providers/subtitles/local_subtitles_provider.dart': 'subtitle files on this device',
+  'lib/providers/sync/download_hold_provider.dart': 'the downloads of this device that wait for a film',
   'lib/providers/synced_memory_list.dart': 'the lists of MemoryList',
   'lib/providers/syncplay/syncplay_session_record.dart': 'the group this device was in',
   'lib/providers/views_provider.dart': 'the server\'s libraries, kept for a start without it',

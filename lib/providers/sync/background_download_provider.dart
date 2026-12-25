@@ -221,10 +221,22 @@ class BackgroundDownloader extends _$BackgroundDownloader {
         .update((state) => state.where((element) => element.taskId != taskId).toList());
   }
 
-  void setMaxConcurrent(int value) {
+  /// Nothing new is started: see [DownloadHoldRunner]. Never written down, so a
+  /// next launch starts without it.
+  bool _startsHeld = false;
+
+  /// Keeps what waits its turn from starting, or lets it start again. What is
+  /// already running goes on.
+  Future<void> holdStarts(bool hold) async {
+    if (kIsWeb || hold == _startsHeld) return;
+    _startsHeld = hold;
+    await setMaxConcurrent(ref.read(clientSettingsProvider).maxConcurrentDownloads);
+  }
+
+  Future<void> setMaxConcurrent(int value) async {
     if (kIsWeb) return;
-    state.configure(
-      globalConfig: globalConfig(value),
+    await state.configure(
+      globalConfig: _startsHeld ? (Config.holdingQueue, (0, 0, 0)) : globalConfig(value),
       androidConfig: (Config.runInForeground, Config.always),
     );
   }
