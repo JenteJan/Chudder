@@ -135,6 +135,14 @@ class _NoUserDataUpdates extends StateNotifier<UserDataUpdate?> implements UserD
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
+/// Library changes sent by the test, not the server.
+class _Changes extends StateNotifier<LibraryChange?> implements LibraryChangesNotifier {
+  _Changes() : super(null);
+  void send(LibraryChange change) => state = change;
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
 class _KnownViews extends ViewsNotifier {
   _KnownViews(super.ref, List<ViewModel> views) {
     state = ViewsModel(views: views);
@@ -198,16 +206,26 @@ ItemBaseModel _item(String library, String name, {String? entry}) => ItemBaseMod
 BaseItemDto _dto(String id, CollectionType type) =>
     BaseItemDto(id: id, name: id, serverId: 'server', collectionType: type);
 
+typedef _Page = ({
+  ProviderContainer container,
+  _FakeJellyService api,
+  LibrarySearchNotifier notifier,
+  List<String> refreshes,
+  _Changes changes,
+});
+
 void main() {
   final movies = _view('movies', CollectionType.movies);
   final shows = _view('shows', CollectionType.tvshows);
 
-  ({ProviderContainer container, _FakeJellyService api, LibrarySearchNotifier notifier, List<String> refreshes}) setUp(
+  _Page setUp(
       {List<ViewModel> known = const [], List<BaseItemDto>? server, User Function()? user}) {
     final api =
         _FakeJellyService(server ?? [_dto('movies', CollectionType.movies), _dto('shows', CollectionType.tvshows)]);
+    final changes = _Changes();
     final container = ProviderContainer(overrides: [
       jellyApiProvider.overrideWith(() => _FakeJellyApi(api)),
+      libraryChangesProvider.overrideWith((ref) => changes),
       if (user != null) userProvider.overrideWith(user),
       offlineStateProvider.overrideWithValue(false),
       userDataUpdatesProvider.overrideWith((ref) => _NoUserDataUpdates()),
@@ -221,7 +239,7 @@ void main() {
       if (previous?.shouldRefresh(next) == true) refreshes.add('refresh');
     }, fireImmediately: false);
     final notifier = container.read(librarySearchProvider(key).notifier);
-    return (container: container, api: api, notifier: notifier, refreshes: refreshes);
+    return (container: container, api: api, notifier: notifier, refreshes: refreshes, changes: changes);
   }
 
   test('the first load asks for its first page once, and nothing asks for it again', () async {
@@ -246,6 +264,32 @@ void main() {
     await run;
     expect(t.container.read(key).pendingFilterLists, isEmpty);
     expect(t.refreshes, isEmpty);
+  });
+
+  test('a library opened again has its filter lists already, until something in the libraries changes', () async {
+    final t = setUp(known: [movies, shows]);
+    t.api.genres = ['Drama'];
+    t.api.filterLists.complete();
+    t.api.libraries.complete();
+    Future<void> open(String page) async {
+      final provider = librarySearchProvider(Key(page));
+      final open = t.container.listen(provider, (_, _) {});
+      await t.container
+          .read(provider.notifier)
+          .initRefresh(parentIds: ['movies'], filters: CollectionType.movies.defaultFilters);
+      expect(t.container.read(provider).filters.genres, {'Drama': false});
+      open.close();
+    }
+
+    const lists = ['genresGet', 'studiosGet', 'yearsGet', 'itemsFilters2Get'];
+    await open('one');
+    expect([for (final list in lists) t.api.called(list)], [1, 1, 1, 1]);
+    await open('two');
+    expect([for (final list in lists) t.api.called(list)], [1, 1, 1, 1]);
+
+    t.changes.send(const LibraryChange(added: {'new'}));
+    await open('three');
+    expect([for (final list in lists) t.api.called(list)], [2, 2, 2, 2]);
   });
 
   test('the page is loading, not empty, until its first page is in', () async {
@@ -427,6 +471,33 @@ void main() {
     expect(names.map(key).toList(), [...names.map(key)]..sort(), reason: 'pages from the libraries crossed');
   });
 
+  test('titles nearly all in one of several libraries: a page takes two rounds of requests, not one per share', () async {
+    final names = ['movies', for (var i = 0; i < 7; i++) 'other$i'];
+    final t = setUp(known: [for (final name in names) _view(name, CollectionType.movies)]);
+    String number(int i) => i.toString().padLeft(4, '0');
+    t.api.contents['movies'] = [for (var i = 0; i < 400; i++) _item('movies', 'm${number(i)}')];
+    final run = t.notifier.initRefresh(parentIds: const [], filters: const LibraryFilterModel(recursive: true));
+    t.api.filterLists.complete();
+    // The server lists the same libraries.
+    t.api.serverViews
+      ..clear()
+      ..addAll([for (final name in names) _dto(name, CollectionType.movies)]);
+    t.api.libraries.complete();
+    await run;
+
+    int askedOf(String library) =>
+        t.api.calls.where((call) => call.name == 'itemsGet' && call.args[#parentId] == library).length;
+    List<String> shown() =>
+        t.container.read(librarySearchProvider(const Key('movies'))).posters.map((item) => item.name).toList();
+    expect(shown(), [for (var i = 0; i < 100; i++) 'm${number(i)}']);
+    expect(askedOf('movies'), 2, reason: 'its share, and then the rest of the page at once');
+    expect(askedOf('other0'), 1);
+
+    await t.notifier.loadMore();
+    expect(shown(), [for (var i = 0; i < 200; i++) 'm${number(i)}']);
+    expect(askedOf('movies'), 3);
+  });
+
   test('a Random order is dealt from summaries of every library, then fetched a page at a time', () async {
     final t = setUp(known: [movies, shows]);
     t.api.contents['movies'] = [for (var i = 0; i < 150; i++) _item('movies', 'm$i')];
@@ -508,10 +579,7 @@ void main() {
       },
     };
 
-    Future<
-      ({ProviderContainer container, _FakeJellyService api, LibrarySearchNotifier notifier, List<String> refreshes})
-    >
-    openMovies() async {
+    Future<_Page> openMovies() async {
       final t = setUp(known: [movies, shows]);
       t.api.contents['movies'] = [for (var i = 0; i < 30; i++) _item('movies', 'm$i')];
       final run = t.notifier.initRefresh(parentIds: ['movies'], filters: CollectionType.movies.defaultFilters);

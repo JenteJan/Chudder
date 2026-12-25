@@ -563,6 +563,8 @@ class LibraryScreen extends _$LibraryScreen {
             itemLimit: kCategoryRowItemLimit,
           )
         : null;
+    // Waited for last: another failing first is the failure.
+    moviesRequest?.ignore();
     final nextUpRequest = api.showsNextUpGet(
       parentId: viewModel.id,
       limit: kRowItemLimit,
@@ -594,18 +596,6 @@ class LibraryScreen extends _$LibraryScreen {
       type: null,
     );
 
-    if (moviesRequest != null) {
-      final response = await moviesRequest;
-      for (final recommendation in response.body ?? const <RecommendationDto>[]) {
-        _snapshots.remember(recommendation.items);
-      }
-      otherRecommendations = (response.body?.map(
-                (e) => RecommendedModel.fromBaseDto(e, ref),
-              ) ??
-              [])
-          .toList();
-    }
-
     final nextUp = await nextUpRequest;
     final latest = await latestRequest;
     _snapshots
@@ -627,12 +617,32 @@ class LibraryScreen extends _$LibraryScreen {
       type: null,
     );
 
-    return [
+    final top = [
       continueRecommendations,
       nextUpRecommendations,
       latestRecommendations,
-      ...otherRecommendations,
     ]..removeWhere((element) => element.posters.isEmpty);
+    if (moviesRequest == null) return top;
+
+    // The server takes its time over what it recommends from a large library.
+    // Where there is nothing on screen yet, the rows above it go first.
+    if (top.isNotEmpty && _rowsLoadedFor == viewModel.id && _rowsOf(viewModel).recommendations.isEmpty) {
+      _show(viewModel, recommendations: top);
+    }
+    final response = await moviesRequest;
+    for (final recommendation in response.body ?? const <RecommendationDto>[]) {
+      _snapshots.remember(recommendation.items);
+    }
+    otherRecommendations = (response.body?.map(
+              (e) => RecommendedModel.fromBaseDto(e, ref),
+            ) ??
+            [])
+        .toList();
+
+    return [
+      ...top,
+      ...otherRecommendations.where((element) => element.posters.isNotEmpty),
+    ];
   }
 
   /// What a card in these rows asks for: its poster, and one backdrop and the

@@ -35,6 +35,7 @@ import 'package:chudder/providers/language_index_provider.dart';
 import 'package:chudder/providers/library_changes_provider.dart';
 import 'package:chudder/providers/api_provider.dart';
 import 'package:chudder/providers/connectivity_provider.dart';
+import 'package:chudder/providers/library_filter_lists.dart';
 import 'package:chudder/providers/library_filters_provider.dart';
 import 'package:chudder/providers/library_cache/library_cache.dart';
 import 'package:chudder/providers/library_cache/library_entry.dart';
@@ -311,7 +312,7 @@ class LibrarySearchNotifier extends StateNotifier<LibrarySearchModel> {
     if (scope != null && scope.key == key) return scope.titles;
     final titles = searchTab
         ? Future.value(state.posters.map(_languageWanted).toList())
-        : _loadScopeSummaries()
+        : _loadScopeSummaries(fromDevice: true)
             .then((summaries) => {for (final item in summaries) item.id: _summaryWanted(item)}.values.toList());
     _languageScope = (key: key, titles: titles);
     return titles;
@@ -519,6 +520,16 @@ class LibrarySearchNotifier extends StateNotifier<LibrarySearchModel> {
             sent: {},
           );
     return true;
+  }
+
+  /// Puts the first page of a shuffled order on screen as the device has it,
+  /// until the server's titles are in. Only when it has all of it: a title put
+  /// in between later would move the ones after it.
+  void _showKept(List<String> ids) {
+    final view = _singleLibrary;
+    final list = view == null ? null : _cache.peekList(view.id);
+    if (list == null || ids.any((id) => list[id] == null)) return;
+    state = state.copyWith(posters: list.modelsOf(ids.take(pageSize > 0 ? pageSize : _localUnpagedLimit), ref));
   }
 
   /// The device's answer the page goes on with as it is scrolled, and what
@@ -880,7 +891,11 @@ class LibrarySearchNotifier extends StateNotifier<LibrarySearchModel> {
       while (true) {
         final hungry = merge.hungry.toList();
         if (hungry.isNotEmpty) {
-          final results = await Future.wait(hungry.map((id) => loadPage(id, limit, viewModel: viewOf[id])));
+          // What the page still misses, shared by those it waits for: with
+          // the titles mostly in one library, that one alone fills the page,
+          // and its even share at a time took a round trip for each.
+          final each = wanted == null ? limit : math.max(limit, (wanted - ready.length) ~/ hungry.length);
+          final results = await Future.wait(hungry.map((id) => loadPage(id, each, viewModel: viewOf[id])));
           if (generation != _generation || !identical(merge, _merge)) return;
           for (var i = 0; i < hungry.length; i++) {
             final items = results[i]?.items ?? const <ItemBaseModel>[];
@@ -911,15 +926,19 @@ class LibrarySearchNotifier extends StateNotifier<LibrarySearchModel> {
     Future<void> handleRandomLoading() async {
       var order = _randomOrder;
       if (isEmpty || order == null) {
-        final summaries = await _loadScopeSummaries();
+        final summaries = await _loadScopeSummaries(fromDevice: true);
         if (generation != _generation) return;
         order = (await _keepLanguages(summaries.map(_summaryWanted)))..shuffle();
         if (generation != _generation) return;
         _randomOrder = order;
+        // No page of this order is the library's own, so nothing else brings
+        // what is kept of it up to date - or has it kept.
+        if (_singleLibrary case final view?) _cache.opened(view);
       }
       final from = newLastIndices[_randomPagingKey] ?? 0;
       // No paging takes the rest at once.
       final ids = order.skip(from).take(pageSizeNow > 0 ? pageSizeNow : order.length).toList();
+      if (isEmpty) _showKept(ids);
       final items = await _loadByIds(ids);
       if (generation != _generation) return;
       newLastIndices[_randomPagingKey] = from + ids.length;
@@ -1062,18 +1081,18 @@ class LibrarySearchNotifier extends StateNotifier<LibrarySearchModel> {
       if (!disableYearFetching) FilterList.years,
     });
 
-    final List<QueryFilters?> mappedList;
+    final List<List<String>> tagsRaw;
     final List<List<Studio>> studiosRaw;
     final List<List<GenreItems>> genresRaw;
     final List<List<int>> yearsRaw;
     try {
-      final mappedListFuture = Future.wait(itemIds.map((id) => _loadFilters(id)));
+      final tagsFuture = Future.wait(itemIds.map((id) => _loadTags(id)));
       final studiosFuture = Future.wait(itemIds.map((id) => _loadStudios(id)));
       final genresFuture = Future.wait(itemIds.map((id) => _loadGenres(id)));
       final yearsFuture =
           disableYearFetching ? Future.value(<List<int>>[]) : Future.wait(itemIds.map((id) => _loadYears(id)));
 
-      mappedList = await mappedListFuture;
+      tagsRaw = await tagsFuture;
       studiosRaw = await studiosFuture;
       genresRaw = await genresFuture;
       yearsRaw = await yearsFuture;
@@ -1088,8 +1107,8 @@ class LibrarySearchNotifier extends StateNotifier<LibrarySearchModel> {
     final genres = genresRaw.expand((element) => element).toSet().toList();
     final years = yearsRaw.expand((element) => element).toSet().toList();
 
-    final tags = mappedList
-        .expand((element) => element?.tags ?? <String>[])
+    final tags = tagsRaw
+        .expand((element) => element)
         .sorted((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
 
     var tempState = state.copyWith();
@@ -1126,29 +1145,37 @@ class LibrarySearchNotifier extends StateNotifier<LibrarySearchModel> {
     state = tempState;
   }
 
-  Future<QueryFilters?> _loadFilters(String id) async {
-    final response = await api.itemsFilters2Get(parentId: id);
-    return response.body;
-  }
+  LibraryFilterLists get _filterLists => ref.read(libraryFilterListsProvider);
 
-  Future<List<Studio>> _loadStudios(String id) async {
-    // Names are all the chip needs; the default response carries full DTOs
-    // with image and user data for every studio in the library.
-    final response = await api.studiosGet(parentId: id, enableImages: false, enableUserData: false);
-    return response.body?.items?.map((e) => Studio(id: e.id ?? "", name: e.name ?? "")).toList() ?? [];
-  }
+  Future<List<String>> _loadTags(String id) => _filterLists.get(
+        'tags',
+        id,
+        ask: () => api.itemsFilters2Get(parentId: id),
+        read: (body) => body?.tags ?? const <String>[],
+      );
 
-  Future<List<GenreItems>> _loadGenres(String id) async {
-    final response = await api.genresGet(parentId: id);
-    return response.body?.items?.map((e) => GenreItems(id: e.id ?? "", name: e.name ?? "")).toList() ?? [];
-  }
+  Future<List<Studio>> _loadStudios(String id) => _filterLists.get(
+        'studios',
+        id,
+        // Names are all the chip needs; the default response carries full DTOs
+        // with image and user data for every studio in the library.
+        ask: () => api.studiosGet(parentId: id, enableImages: false, enableUserData: false),
+        read: (body) => body?.items?.map((e) => Studio(id: e.id ?? "", name: e.name ?? "")).toList() ?? [],
+      );
 
-  Future<List<int>> _loadYears(String id) async {
-    final response = await api.yearsGet(
-      parentId: id,
-    );
-    return response.body?.items?.map((e) => int.tryParse(e.name.toString())).whereType<int>().toList() ?? [];
-  }
+  Future<List<GenreItems>> _loadGenres(String id) => _filterLists.get(
+        'genres',
+        id,
+        ask: () => api.genresGet(parentId: id),
+        read: (body) => body?.items?.map((e) => GenreItems(id: e.id ?? "", name: e.name ?? "")).toList() ?? [],
+      );
+
+  Future<List<int>> _loadYears(String id) => _filterLists.get(
+        'years',
+        id,
+        ask: () => api.yearsGet(parentId: id),
+        read: (body) => body?.items?.map((e) => int.tryParse(e.name.toString())).whereType<int>().toList() ?? [],
+      );
 
   /// While a search is running the user's sort choice is a tie-breaker at best -
   /// what they asked for is the thing they typed. Only the default sort gets
@@ -1244,11 +1271,40 @@ class LibrarySearchNotifier extends StateNotifier<LibrarySearchModel> {
   /// Every item the filters match in the libraries or folders shown, as
   /// summaries: what a Random order is dealt from and the language filters
   /// choose among. No page - all of them - so decoded off the UI thread.
-  Future<List<ItemSummary>> _loadScopeSummaries() async {
+  ///
+  /// [fromDevice]: a library kept on the device answers for itself, where it
+  /// can, rather than be downloaded for its ids. For what does not mind being
+  /// a sync behind.
+  Future<List<ItemSummary>> _loadScopeSummaries({bool fromDevice = false}) async {
     final results = state.folderOverwrite.isNotEmpty
         ? await Future.wait(state.folderOverwrite.included.map((folder) => _loadLibrarySummaries(parentId: folder.id)))
-        : await Future.wait(state.views.included.map((view) => _loadLibrarySummaries(parentId: view.id)));
+        : await Future.wait(state.views.included.map(
+            (view) async =>
+                (fromDevice ? await _keptSummaries(view) : null) ?? await _loadLibrarySummaries(parentId: view.id),
+          ));
     return [for (final result in results) ...result];
+  }
+
+  /// What the filters match in [view], from the library kept on the device;
+  /// null where only the server can say. The language filters are left out of
+  /// it, as they are of what the server is asked. So is anything the account
+  /// did with the titles: another app may have marked them since.
+  Future<List<ItemSummary>?> _keptSummaries(ViewModel view) async {
+    final filters = state.filters;
+    if (filters.favourites != null || filters.itemFilters.included.isNotEmpty) return null;
+    final query = LocalLibraryQuery(filters.copyWith(
+      originalLanguages: const {},
+      audioLanguages: const {},
+      subtitleLanguages: const {},
+      // Any order will do for a shuffle.
+      sortingOption: filters.sortingOption == SortingOptions.random ? SortingOptions.sortName : filters.sortingOption,
+    ));
+    final entries = (await _cache.loadList(view))?.answering(query);
+    if (entries == null) return null;
+    return [
+      for (final entry in query.run(entries))
+        ItemSummary(id: entry.id, name: entry.name, type: baseItemKindNullableFromJson(entry.type)),
+    ];
   }
 
   /// [_loadLibrary]'s filters, for every match under [parentId].

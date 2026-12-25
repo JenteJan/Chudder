@@ -537,6 +537,7 @@ void main() {
 
   group('the account', () {
     late LibraryCacheDatabase db;
+    const megabyte = 1024 * 1024;
     late ProviderContainer container;
 
     setUp(() async {
@@ -558,6 +559,28 @@ void main() {
     tearDown(() async {
       container.dispose();
       await db.close();
+    });
+
+    test('libraries that fit one by one stay on the device together, and only so many of them in memory', () async {
+      final owner = homeSnapshotOwner(_alex)!;
+      for (final library in ['films', 'shows', 'music']) {
+        await keep(db, owner, library, 3);
+      }
+      await db.customStatement('UPDATE library SET bytes = ${5 * megabyte}');
+      final cache = container.read(libraryCacheProvider);
+      expect(await cache.loadListOf('films', CollectionType.movies), isNotNull);
+      expect(await cache.loadListOf('shows', CollectionType.tvshows), isNotNull);
+      expect(cache.peekList('shows'), isNotNull);
+      expect(cache.peekList('films'), isNull, reason: 'both would take more than one library may');
+
+      // A write of the rows clears up after itself.
+      cache.saveRows('films', recommendations: const [], favourites: const [], genres: const []);
+      await Future<void>.delayed(const Duration(milliseconds: 2500));
+      await cache.readRows('films');
+      for (final library in ['films', 'shows', 'music']) {
+        expect(await loadLibraryJob(db, owner, library), isNotNull, reason: library);
+      }
+      expect((await cache.loadListOf('films', CollectionType.movies))?.length, 3, reason: 'read from the disk again');
     });
 
     LibraryCache cache() => container.read(libraryCacheProvider);

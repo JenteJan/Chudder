@@ -32,10 +32,17 @@ import 'package:chudder/providers/user_provider.dart';
 import 'package:chudder/util/cache_database.dart';
 import 'package:chudder/util/recent_cache.dart';
 
-/// What one account's libraries may take on the device together. Past it
-/// the libraries opened least recently go; one larger than this alone is
-/// never kept, and stays the server's to answer.
+/// What one library may take on the device: a larger one is never kept, and
+/// stays the server's to answer. And what those held in memory may take
+/// together, past which the ones used least recently are read again when
+/// next opened.
 const kLibraryCacheMaxBytes = 8 * 1024 * 1024;
+
+/// What one account's libraries may take on the disk together. Past it the
+/// libraries opened least recently go. Room for a few near the limit: films,
+/// shows and music that did not fit together were downloaded whole again at
+/// every switch between them.
+const kLibraryCacheTotalBytes = 3 * kLibraryCacheMaxBytes;
 
 /// How many things one request of a library's whole fetch asks for: a few
 /// large pages, not a hundred small ones.
@@ -395,7 +402,7 @@ class LibraryRowsLayout {
 /// The Library tab's rows are kept here too, the things in them in the same
 /// form as the library's own.
 ///
-/// Up to [kLibraryCacheMaxBytes] per account, the libraries opened least
+/// Up to [kLibraryCacheTotalBytes] per account, the libraries opened least
 /// recently going first; deleted on signing out, on moving to another server
 /// and by the settings' Clear cache; nothing read or written offline.
 class LibraryCache {
@@ -524,6 +531,7 @@ class LibraryCache {
     if (kept != null) return kept;
     final list = LibraryList._(libraryId, loaded);
     _lists[libraryId] = list;
+    _letListsGo(keep: libraryId);
     // Marked while it was read: on the disk already, behind the read.
     _putBack(list, asked);
     return list;
@@ -762,18 +770,6 @@ class LibraryCache {
     _pauses.clear();
   }
 
-  /// Lets what somebody is waiting for go first: a playback starting has the
-  /// connection to itself, for as long as [_playbackWait].
-  Future<void> _afterPlaybackStart() async {
-    const step = Duration(milliseconds: 500);
-    for (var waited = Duration.zero; waited < _playbackWait; waited += step) {
-      if (_disposed || !ref.read(playbackLoadingProvider)) return;
-      await _pause(step);
-    }
-  }
-
-  static const _playbackWait = Duration(seconds: 30);
-
   /// Whether a time on the server's clock is longer ago than [age]. One ahead
   /// of this device's clock says nothing of how long ago it was, and counts.
   static bool _olderThan(DateTime time, Duration age) => DateTime.now().toUtc().difference(time).abs() > age;
@@ -844,7 +840,7 @@ class LibraryCache {
     var start = 0;
     int? total;
     while (true) {
-      await _afterPlaybackStart();
+      await afterPlaybackStart(ref, wanted: () => !_disposed, pause: _pause);
       final asked = _tellings;
       final (response, bytes) = await _page(
         view,
@@ -1107,11 +1103,27 @@ class LibraryCache {
   }
 
   Future<void> _evict(String owner, {String? keep, int? epoch}) async {
-    final evicted = await _run(evictTask(owner, kLibraryCacheMaxBytes, keep), epoch: epoch);
+    final evicted = await _run(evictTask(owner, kLibraryCacheTotalBytes, keep), epoch: epoch);
     if (evicted == null || _owner != owner) return;
     for (final library in evicted) {
       _lists.remove(library);
       _rows.remove(library);
+    }
+    _letListsGo(keep: keep);
+  }
+
+  /// Lets the lists used least recently out of memory once they take more
+  /// than [kLibraryCacheMaxBytes] together - not [keep], nor one being
+  /// brought up to date, which has to be there for what comes in.
+  void _letListsGo({String? keep}) {
+    var total = 0;
+    for (final library in _lists.keys) {
+      total += _lists.peek(library)!.meta.bytes;
+    }
+    for (final library in _lists.keys.toList()) {
+      if (total <= kLibraryCacheMaxBytes) return;
+      if (library == keep || _syncing.contains(library)) continue;
+      total -= _lists.remove(library)!.meta.bytes;
     }
   }
 

@@ -400,6 +400,33 @@ void main() {
     }
   });
 
+  testWidgets('a shuffle is dealt from the kept library, and nothing lists the library for it', (tester) async {
+    final file = await _databaseFile(tester);
+    final r = _render(tester, ScreenSize.desktop);
+    final db = await _open(r, file);
+    try {
+      await _openFilmsKept(r);
+      final page = _page(r);
+      final films = _films(r, (_) => true);
+      r.cat.responseDelay = (_, _) => const Duration(seconds: 5);
+      final asked = r.cat.requests.length;
+
+      page.setSortBy(SortingOptions.random);
+      // The pull indicator is on its way down first: under a second.
+      await _frames(r, 50);
+      final dealt = _gridIds();
+      expect(films, containsAll(dealt));
+      expect(dealt, isNot(films.take(dealt.length)), reason: 'shuffled before the server answered');
+      expect(dealt.toSet(), hasLength(dealt.length));
+
+      await r.settle(rounds: 80);
+      expect(_gridIds(), dealt, reason: 'the server\'s titles in the same places');
+      expect(r.cat.requests.skip(asked).where(_isListing), isEmpty);
+    } finally {
+      await _close(r, db);
+    }
+  });
+
   testWidgets('what the device cannot answer exactly goes to the server alone', (tester) async {
     final file = await _databaseFile(tester);
     final r = _render(tester, ScreenSize.desktop);

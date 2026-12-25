@@ -28,6 +28,7 @@ import 'package:chudder/providers/websocket/jellyfin_websocket.dart';
 import 'package:chudder/providers/websocket/jellyfin_websocket_provider.dart';
 import 'package:chudder/providers/user_provider.dart';
 import 'package:chudder/providers/video_player_provider.dart';
+import 'package:chudder/util/list_extensions.dart';
 import 'package:chudder/l10n/generated/app_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -1420,11 +1421,34 @@ class SyncPlayController {
         model.item.id: model.item,
       };
 
-  /// Fetches [ids] - the group's items this player has never seen - and puts
-  /// the group's queue in the player once they are here.
-  Future<void> _fillGroupQueue(Set<String> ids) async {
+  /// The group's queue around [item], where every item of it is known here:
+  /// the model made for [item] then needs no list of the whole show, which
+  /// [_inGroupOrder] would only put aside for this one. Null for a queue of
+  /// one, where the show's list is what a step goes by.
+  List<ItemBaseModel>? _knownGroupQueue(ItemBaseModel item) {
+    final group = _messageHandler.groupQueue;
+    if (group.length < 2 || !group.itemIds.contains(item.id)) return null;
+    final known = {
+      ..._groupItems,
+      for (final queued in _lastModel?.queue ?? const <ItemBaseModel>[]) queued.id: queued,
+      item.id: item,
+    };
+    return group.missingFrom(known.keys).isEmpty ? group.ordered(known) : null;
+  }
+
+  /// The group's items being fetched, so a change to the queue meanwhile
+  /// asks only for what is new in it.
+  final Set<String> _groupItemsAsked = {};
+
+  /// Fetches those of [missing] - the group's items this player has never
+  /// seen - that are not on their way already, and puts the group's queue in
+  /// the player once they are here.
+  Future<void> _fillGroupQueue(Set<String> missing) async {
+    final ids = missing.difference(_groupItemsAsked);
+    if (ids.isEmpty) return;
+    _groupItemsAsked.addAll(ids);
     try {
-      for (final chunk in ids.toList().slices(80)) {
+      await ids.slices(80).mapConcurrent(3, (chunk) async {
         final response = await _ref.read(jellyApiProvider).itemsGet(
           ids: chunk,
           fields: const [ItemFields.primaryimageaspectratio, ItemFields.parentid, ItemFields.providerids],
@@ -1432,11 +1456,13 @@ class SyncPlayController {
         for (final item in response.body?.items ?? const <ItemBaseModel>[]) {
           _groupItems[item.id] = item;
         }
-      }
+      });
       log('SyncPlay: queue: fetched ${ids.length} of the group\'s items');
       _followGroupQueue();
     } catch (e) {
       log('SyncPlay: queue: could not fetch the group\'s items: $e');
+    } finally {
+      _groupItemsAsked.removeAll(ids);
     }
   }
 
@@ -2424,6 +2450,7 @@ class SyncPlayController {
           null, // No context needed for SyncPlay
           itemModel,
           oldModel: _earlierModelOf(itemId),
+          libraryQueue: _knownGroupQueue(itemModel),
           startPosition: startPosition,
           itemIsFresh: true,
         );

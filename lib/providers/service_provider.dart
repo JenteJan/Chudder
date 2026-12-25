@@ -858,6 +858,7 @@ class JellyService {
       sortBy: sortBy,
       sortOrder: sortOrder,
       includeItemTypes: includeItemTypes,
+      enableImages: false,
     );
   }
 

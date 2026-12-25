@@ -14,6 +14,7 @@ import 'package:chudder/jellyfin/jellyfin_open_api.swagger.dart';
 import 'package:chudder/models/item_base_model.dart';
 import 'package:chudder/models/items/item_shared_models.dart';
 import 'package:chudder/models/items/overview_model.dart';
+import 'package:chudder/models/recommended_model.dart';
 import 'package:chudder/models/view_model.dart';
 import 'package:chudder/models/views_model.dart';
 import 'package:chudder/providers/api_provider.dart';
@@ -45,6 +46,12 @@ class _FakeJellyService implements JellyService {
     return _ok(ServerQueryResult(items: [_item('In $genre')]));
   }
 
+  /// What the server recommends, held open by a test that puts its own here.
+  var recommendations = Completer<List<RecommendationDto>>()..complete(const []);
+
+  /// The newest of every library.
+  List<BaseItemDto> latest = const [];
+
   /// Resume per library, held open until completed where given.
   final resume = <String, Completer<void>>{};
 
@@ -68,14 +75,15 @@ class _FakeJellyService implements JellyService {
         if (held != null) return held.future.then((_) => _ok(empty));
         return Future.value(_ok(empty));
       case 'showsNextUpGet':
-      case 'usersUserIdItemsGet':
         return Future.value(_ok(empty));
+      case 'usersUserIdItemsGet':
+        return Future.value(_ok(BaseItemDtoQueryResult(items: latest)));
       case 'genresGet':
         return Future.value(
           _ok(BaseItemDtoQueryResult(items: [for (final genre in genres) BaseItemDto(id: genre, name: genre)])),
         );
       case 'moviesRecommendationsGet':
-        return Future.value(_ok(const <RecommendationDto>[]));
+        return recommendations.future.then((items) => _ok(items));
       case 'itemsGet':
         if (invocation.namedArguments[#genreIds] case [final String genre]) return _genreItems(genre);
         final held = invocation.namedArguments[#isFavorite] == true
@@ -215,6 +223,31 @@ void main() {
     api.resume['movies']!.complete();
     await load;
     expect(container.read(libraryScreenProvider).favourites.map((item) => item.name), ['A film']);
+  });
+
+  test('the newest films do not wait for what the server recommends, which goes under them', () async {
+    final (container, api) = setUp([movies, shows]);
+    const film = BaseItemDto(id: 'new', name: 'new', type: BaseItemKind.movie);
+    api.latest = const [film];
+    api.recommendations = Completer();
+    api.favourites['movies'] = Completer()..complete([_item('A film')]);
+    final load = container.read(libraryScreenProvider.notifier).fetchAllLibraries(reuseKnownViews: true);
+    await pumpEventQueue();
+    LibraryScreenModel shown() => container.read(libraryScreenProvider);
+    expect(shown().recommendations.map((row) => row.name.runtimeType), [Latest]);
+    expect(shown().favourites, isEmpty, reason: 'they go under the recommendations');
+
+    api.recommendations.complete(const [
+      RecommendationDto(
+        items: [film],
+        baselineItemName: 'x',
+        recommendationType: RecommendationType.similartorecentlyplayed,
+      ),
+    ]);
+    await load;
+    expect(shown().recommendations, hasLength(2));
+    expect(shown().recommendations.first.name, isA<Latest>());
+    expect(shown().favourites, hasLength(1));
   });
 
   test('a library picked again comes back with its rows at once, and its genres are not asked for again', () async {

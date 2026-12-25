@@ -72,6 +72,58 @@ void main() {
     });
   });
 
+  test('the next episode in a group is not held up by the list of the whole show, which the group has', () {
+    late SimWorld world;
+    final outcome = runScenario(
+      const Scenario(8, Start.createdThenQueued, [Link.lan, Link.wan], 0, 0, [
+        Step(6000, 0, Act.next, 0),
+        Step(12000, 0, Act.next, 0),
+      ]),
+      prefs,
+      prepare: (w) => world = w,
+    );
+    expect(outcome.problems, isEmpty);
+    final joined = world.members.last;
+    expect(joined.model?.item.id, 'ep3');
+    expect(joined.model?.queue.map((item) => item.id), ['ep0', 'ep1', 'ep2', 'ep3', 'ep4', 'ep5']);
+    expect(joined.showsListed, 1, reason: 'as it joined');
+  });
+
+  test('the items of a long group queue are fetched once, whatever is added meanwhile', () {
+    final asked = debugRoutes = <String>[];
+    addTearDown(() => debugRoutes = null);
+    FakeAsync(initialTime: DateTime.utc(2026, 12, 25)).run((async) {
+      final world = SimWorld(Random(1), prefs);
+      final m = SimMember(world, 'm0', Link.bad, prefs);
+      world.members.add(m);
+      final ids = [for (var i = 0; i < 300; i++) 'ep$i'];
+      () async {
+        await m.sync.connect();
+        await m.sync.createGroup('sim');
+        await Future<void>.delayed(const Duration(milliseconds: 400));
+        await m.sync.setNewQueue(itemIds: ids, playingItemPosition: 0, startPositionTicks: 0);
+      }();
+      // Something added every so often, while the first items are on their way.
+      for (var i = 0; i < 20; i++) {
+        async.elapse(const Duration(milliseconds: 250));
+        for (final group in world.server.groups.values) {
+          if (group.info()['State'] != 'Idle') group.queueItems(m.session, ['ep${300 + i}']);
+        }
+      }
+      async.elapse(const Duration(seconds: 10));
+
+      expect(m.model?.queue.length, greaterThan(300));
+      final fetched = [
+        for (final route in asked)
+          if (Uri.parse(route.split(' ').last) case final uri when uri.path.endsWith('/Items'))
+            for (final value in uri.queryParametersAll['ids'] ?? const <String>[]) ...value.split(','),
+      ];
+      expect(fetched, hasLength(fetched.toSet().length), reason: 'none asked for twice');
+      expect(m.model?.queue.length, world.server.groups.values.single.queueLength);
+      world.server.close();
+    });
+  });
+
   void history(String name, Scenario scenario) {
     test(name, () {
       expect(runScenario(scenario, prefs).problems, isEmpty);

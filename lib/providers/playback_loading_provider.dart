@@ -33,6 +33,21 @@ _LoadingFacts _factsOf(MediaPlaybackModel value) => (
   error: value.errorPlaying,
 );
 
+/// Lets what somebody is waiting for go first: a playback starting has the
+/// connection to itself, for half a minute at most. For what is fetched in
+/// the background; [wanted] says whether anybody still is after it.
+Future<void> afterPlaybackStart(
+  Ref ref, {
+  required bool Function() wanted,
+  Future<void> Function(Duration time) pause = Future<void>.delayed,
+}) async {
+  const step = Duration(milliseconds: 500);
+  for (var waited = Duration.zero; waited < const Duration(seconds: 30); waited += step) {
+    if (!wanted() || !ref.read(playbackLoadingProvider)) return;
+    await pause(step);
+  }
+}
+
 class PlaybackLoading extends Notifier<bool> {
   /// How long a stall while playing lasts before it shows.
   @visibleForTesting
