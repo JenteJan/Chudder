@@ -258,7 +258,7 @@ void main() {
 
     test('is found again, and does what it is asked', () async {
       await cast(FakeDlnaTv());
-      expect(await until(() => player.lastState.playing), isTrue);
+      expect(await until(() => tv.state == 'PLAYING' && player.lastState.position > const Duration(seconds: 1)), isTrue);
       final asked = <String>[];
       player.find = (id) async {
         asked.add(id);
@@ -266,7 +266,7 @@ void main() {
       };
       await tv.moves();
       await player.pause();
-      expect(tv.state, 'PAUSED_PLAYBACK');
+      expect(await until(() => tv.state == 'PAUSED_PLAYBACK'), isTrue);
       await player.setSubtitleTrack(_subtitle(4), _Playback());
       expect(await until(() => tv.streams.length == 2), isTrue);
       expect(asked, ['tv']);
