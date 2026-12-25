@@ -1,6 +1,6 @@
 import 'dart:async';
 import 'dart:developer';
-import 'dart:math' show Random, min;
+import 'dart:math' show Random, max, min;
 
 import 'package:async/async.dart';
 import 'package:auto_route/auto_route.dart';
@@ -34,6 +34,7 @@ import 'package:chudder/providers/film_collection_provider.dart';
 import 'package:chudder/providers/settings/language_preferences_provider.dart';
 import 'package:chudder/providers/items/book_details_provider.dart';
 import 'package:chudder/providers/remembered_queue_provider.dart';
+import 'package:chudder/providers/service_provider.dart';
 import 'package:chudder/providers/syncplay/syncplay_provider.dart';
 import 'package:chudder/providers/user_provider.dart';
 import 'package:chudder/providers/video_player_provider.dart';
@@ -735,13 +736,48 @@ Future<void> _oncePictureMoves(ProviderContainer container) async {
 }
 
 /// Whether [itemId] is (or within a while becomes) what plays.
-Future<bool> _onceItemPlays(ProviderContainer container, String itemId) {
-  if (container.read(playBackModel)?.item.id == itemId) return Future.value(true);
+Future<bool> _onceItemPlays(ProviderContainer container, String itemId) =>
+    _oncePlays(container, (model) => model.item.id == itemId);
+
+/// Whether what plays is (or within a while becomes) what [wanted] looks for.
+Future<bool> _oncePlays(ProviderContainer container, bool Function(PlaybackModel model) wanted) {
+  final now = container.read(playBackModel);
+  if (now != null && wanted(now)) return Future.value(true);
   final playing = Completer<bool>();
   final subscription = container.listen(playBackModel, (_, model) {
-    if (model?.item.id == itemId && !playing.isCompleted) playing.complete(true);
+    if (model != null && wanted(model) && !playing.isCompleted) playing.complete(true);
   });
   return playing.future.timeout(const Duration(seconds: 30), onTimeout: () => false).whenComplete(subscription.close);
+}
+
+/// The rest of a queue that started with the [started] first of a long list:
+/// [load]ed once the picture moves, and tried a few times, for as long as that
+/// queue plays. [onWhole] hears of the whole of it.
+Future<void> _completeQueue(
+  ProviderContainer ref, {
+  required Object growing,
+  required List<ItemBaseModel> started,
+  required Future<List<ItemBaseModel>> Function() load,
+  void Function(List<ItemBaseModel> whole)? onWhole,
+}) async {
+  if (!await _oncePlays(ref, (model) => identical(model.playbackQueue.growing, growing))) return;
+  await _oncePictureMoves(ref);
+  for (var attempt = 1; attempt <= 3; attempt++) {
+    if (!ref.read(videoPlayerProvider.notifier).queueGrowsBy(growing)) return;
+    try {
+      final whole = await load();
+      if (!ref.read(videoPlayerProvider.notifier).queueGrowsBy(growing)) return;
+      ref
+          .read(videoPlayerProvider.notifier)
+          .completeQueue(whole, growing: growing, started: {for (final item in started) item.id});
+      onWhole?.call(whole);
+      _playbackLog.info('play: queue of ${started.length} completed to ${whole.length}');
+      return;
+    } catch (error) {
+      _playbackLog.info('play: the rest of the queue did not come (attempt $attempt): $error');
+      await Future<void>.delayed(Duration(seconds: 5 * attempt));
+    }
+  }
 }
 
 /// Puts back the queue [item] last played in from its collection's page, in
@@ -957,6 +993,77 @@ Future<void> _playSyncPlay(
 /// hangs the app long before the queue is ready.
 const _libraryExpandConcurrency = 5;
 
+/// The queue a list of films and shows plays as, a show standing for its
+/// episodes: what can start at once, and the whole of it.
+class _LibraryQueue {
+  _LibraryQueue(this.items, {required this.api, required this.shuffle, this.loadAll});
+
+  final List<ItemBaseModel> items;
+  final JellyService api;
+  final bool shuffle;
+
+  /// All of the list, when [items] are only the first of it.
+  final Future<List<ItemBaseModel>> Function()? loadAll;
+
+  final _episodes = <String, List<ItemBaseModel>>{};
+
+  static bool _isShow(ItemBaseModel item) => item.type == FladderItemType.series;
+
+  Future<List<ItemBaseModel>> _expand(ItemBaseModel item) async =>
+      _isShow(item) ? _episodes[item.id] ??= await api.fetchEpisodeFromShow(seriesId: item.id) : [item];
+
+  static List<ItemBaseModel> _playable(Iterable<ItemBaseModel> items) =>
+      items.where((item) => item.playAble).toList().uniqueBy((item) => item.id);
+
+  /// The whole queue, [after] what it was started with when it is shuffled.
+  Future<List<ItemBaseModel>> whole({List<ItemBaseModel> after = const []}) async {
+    final all = await loadAll?.call() ?? items;
+    final expanded = await all.mapConcurrent(_libraryExpandConcurrency, _expand);
+    final queue = _playable(expanded.expand((items) => items));
+    if (!shuffle) return queue;
+    final started = {for (final item in after) item.id};
+    return [...after, ...queue.where((item) => !started.contains(item.id)).toList()..shuffle()];
+  }
+
+  /// The first of the queue, from [startId] on when in order: enough to start
+  /// with. Null where that is no quicker than the whole, or is not known.
+  Future<List<ItemBaseModel>?> opening(String? startId) async {
+    final shows = items.any(_isShow);
+    if (loadAll == null && (!shows || items.length == 1)) return null;
+    if (shuffle) {
+      if (!shows) return _orNull(_playable(items)..shuffle());
+      // Any one episode, of a show that comes up as often as it has seasons.
+      for (final left = [...items]; left.isNotEmpty;) {
+        final item = left.removeAt(_weightedPick(left));
+        final playable = _playable(await _expand(item));
+        if (playable.isNotEmpty) return [playable[Random().nextInt(playable.length)]];
+      }
+      return null;
+    }
+    final from = startId == null ? 0 : items.indexWhere((item) => item.id == startId);
+    if (from < 0) return null;
+    final first = <ItemBaseModel>[];
+    for (final item in items.skip(from)) {
+      if (_isShow(item) && first.isNotEmpty) break;
+      first.addAll(_playable(await _expand(item)));
+      if (_isShow(item) && first.isNotEmpty) break;
+    }
+    return _orNull(_playable(first));
+  }
+
+  static List<ItemBaseModel>? _orNull(List<ItemBaseModel> items) => items.isEmpty ? null : items;
+
+  static int _weightedPick(List<ItemBaseModel> items) {
+    int weight(ItemBaseModel item) => _isShow(item) ? max(1, item.childCount ?? 1) : 1;
+    var at = Random().nextInt(items.fold(0, (sum, item) => sum + weight(item)));
+    for (final (index, item) in items.indexed) {
+      at -= weight(item);
+      if (at < 0) return index;
+    }
+    return items.length - 1;
+  }
+}
+
 extension ItemBaseModelsBooleans on List<ItemBaseModel> {
   /// Plays these in order - or mixed, with [shuffle] - with a show standing
   /// for its episodes. [startPosition] and [showPlaybackOptions] apply to the
@@ -964,6 +1071,12 @@ extension ItemBaseModelsBooleans on List<ItemBaseModel> {
   ///
   /// [startId] starts at that item instead of the first, with the ones before
   /// it kept in the queue (not when shuffled).
+  ///
+  /// Starts as soon as the first of it can: a show is a request, and a library
+  /// of them is hundreds. The rest of the queue follows once that plays. With
+  /// [loadAll] these are only the first of a longer list, and that is all of
+  /// it, these first. A SyncPlay group and a cast are handed the whole queue
+  /// as they start, and wait for it.
   Future<void> playLibraryItems(
     BuildContext context,
     WidgetRef ref, {
@@ -974,31 +1087,23 @@ extension ItemBaseModelsBooleans on List<ItemBaseModel> {
 
     /// The collection or playlist these are, for languages remembered there.
     LanguageScope? origin,
+    Future<List<ItemBaseModel>> Function()? loadAll,
   }) async {
     if (isEmpty) return;
     final site = ActionSite.of(context);
     site.read(playbackOriginProvider.notifier).state = origin;
+    final list = _LibraryQueue(this, api: site.read(jellyApiProvider), shuffle: shuffle, loadAll: loadAll);
+    var grows = false;
+    void remember(List<ItemBaseModel> queue) {
+      if (origin == null) return;
+      site.read(rememberedQueuesProvider).remember(origin, queue.map((e) => e.id).toList());
+    }
 
     final op = CancelableOperation.fromFuture(Future(() async {
-      final newList = await mapConcurrent(_libraryExpandConcurrency, (element) async {
-        switch (element.type) {
-          case FladderItemType.series:
-            return await site.read(jellyApiProvider).fetchEpisodeFromShow(seriesId: element.id);
-          default:
-            return [element];
-        }
-      });
-
-      var expandedList =
-          newList.expand((element) => element).toList().where((element) => element.playAble).toList().uniqueBy(
-                (value) => value.id,
-              );
-
-      if (shuffle) {
-        expandedList.shuffle();
-      }
-
-      final startAt = shuffle ? 0 : _indexOfStart(expandedList, startId);
+      final wholeFirst = site.read(isSyncPlayActiveProvider) || site.read(videoPlayerProvider).isCasting;
+      final opening = wholeFirst ? null : await list.opening(startId);
+      final expandedList = opening ?? await list.whole();
+      final startAt = shuffle || opening != null ? 0 : _indexOfStart(expandedList, startId);
 
       // If in SyncPlay group, set the queue via SyncPlay
       final isSyncPlayActive = site.read(isSyncPlayActiveProvider);
@@ -1030,6 +1135,19 @@ extension ItemBaseModelsBooleans on List<ItemBaseModel> {
             showPlaybackOptions: showPlaybackOptions,
           );
 
+      if (model != null && opening != null) {
+        grows = true;
+        final growing = Object();
+        model = model.updatePlaybackQueue(model.playbackQueue.copyWith(growing: growing));
+        unawaited(_completeQueue(
+          site.container,
+          growing: growing,
+          started: opening,
+          load: () => list.whole(after: opening),
+          onWhole: remember,
+        ));
+      }
+
       return (model, expandedList);
     }));
 
@@ -1052,7 +1170,8 @@ extension ItemBaseModelsBooleans on List<ItemBaseModel> {
       return;
     }
 
-    if (origin != null) site.read(rememberedQueuesProvider).remember(origin, expandedList.map((e) => e.id).toList());
+    // A queue that still grows is remembered once it is whole.
+    if (!grows) remember(expandedList);
 
     // On whether or not the list it was started from is still there: the
     // films are loaded, and skipping the player left them playing unseen.

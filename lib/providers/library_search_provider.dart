@@ -43,6 +43,7 @@ import 'package:chudder/providers/library_cache/library_query.dart';
 import 'package:chudder/providers/library_cache/local_pages.dart';
 import 'package:chudder/providers/service_provider.dart';
 import 'package:chudder/providers/settings/client_settings_provider.dart';
+import 'package:chudder/providers/syncplay/syncplay_provider.dart';
 import 'package:chudder/providers/user_data_updates_provider.dart';
 import 'package:chudder/providers/user_provider.dart';
 import 'package:chudder/providers/video_player_provider.dart';
@@ -72,6 +73,8 @@ final librarySearchProvider =
 const _randomPagingKey = '__random__';
 const _languagePagingKey = '__languages__';
 
+/// How many titles of a library Play and shuffle wait for.
+const _libraryPlayFirst = 20;
 const _libraryMusicInitialQueueLimit = 5;
 const _libraryMusicRefillLimit = 100;
 const _libraryPhotoFetchLimit = 100;
@@ -1195,12 +1198,14 @@ class LibrarySearchNotifier extends StateNotifier<LibrarySearchModel> {
       int? startIndex,
       String? searchTerm,
       List<BaseItemKind>? types,
+      LibraryFilterModel? from,
       bool enableTotalRecordCount = true}) async {
-    final searchString = searchTerm ?? (state.filters.searchQuery.isNotEmpty ? state.filters.searchQuery : null);
+    final filters = from ?? state.filters;
+    final searchString = searchTerm ?? (filters.searchQuery.isNotEmpty ? filters.searchQuery : null);
     // The letter strip: one letter narrows to titles starting with it, and
     // '#' to everything the server sorts ahead of A - digits and symbols.
-    final letter = searchTerm == null ? state.filters.nameStartsWith : null;
-    final query = _filterQuery(types: types);
+    final letter = searchTerm == null ? filters.nameStartsWith : null;
+    final query = _filterQuery(types: types, filters: filters);
     final response = await api.itemsGet(
       enableTotalRecordCount: enableTotalRecordCount,
       // One of each kind is all a poster can use. Left to the default, every
@@ -1213,7 +1218,7 @@ class LibrarySearchNotifier extends StateNotifier<LibrarySearchModel> {
       nameLessThan: letter == '#' ? 'A' : null,
       genres: query.genres,
       tags: query.tags,
-      recursive: searchString?.isNotEmpty == true ? true : recursive ?? state.filters.recursive,
+      recursive: searchString?.isNotEmpty == true ? true : recursive ?? filters.recursive,
       officialRatings: query.officialRatings,
       years: query.years,
       isMissing: false,
@@ -1235,7 +1240,7 @@ class LibrarySearchNotifier extends StateNotifier<LibrarySearchModel> {
   /// that lists the library - the page, the summaries a Random order and the
   /// language filters choose among, the search suggestions - so none of them
   /// can come to match other items than the rest. [types] in place of the
-  /// ticked kinds.
+  /// ticked kinds, [filters] in place of the page's as they are now.
   ({
     List<String> genres,
     List<String> tags,
@@ -1248,8 +1253,8 @@ class LibrarySearchNotifier extends StateNotifier<LibrarySearchModel> {
     bool? isFavorite,
     List<ItemFilter> filters,
     List<BaseItemKind> includeItemTypes,
-  }) _filterQuery({List<BaseItemKind>? types}) {
-    final filters = state.filters;
+  }) _filterQuery({List<BaseItemKind>? types, LibraryFilterModel? filters}) {
+    filters ??= state.filters;
     return (
       genres: filters.genres.included,
       tags: filters.tags.included,
@@ -1689,8 +1694,18 @@ class LibrarySearchNotifier extends StateNotifier<LibrarySearchModel> {
   /// answered whole and in order, whatever was asked.
   static ItemBaseModel? _anyOf(ServerQueryResult? result) => result?.items.random().firstOrNull;
 
-  Future<List<ItemBaseModel>> _loadAllItems({bool shuffle = false}) async {
+  /// What the page lists, and whether that is [all] of it: with [limit] only
+  /// the first of each library, enough to start playing. [from] the page as it
+  /// was then, for a list finished once somebody may have filtered it anew.
+  Future<({List<ItemBaseModel> items, bool all})> _loadAllItems({
+    bool shuffle = false,
+    int? limit,
+    LibrarySearchModel? from,
+  }) async {
+    final state = from ?? this.state;
     List<ItemBaseModel> itemsToPlay = [];
+    var all = true;
+    bool isAll(ServerQueryResult? result) => limit == null || (result?.items.length ?? 0) < limit;
 
     Future<void> handleItemLoading(String itemId, ItemBaseModel currentModel) async {
       final result =
@@ -1705,10 +1720,13 @@ class LibrarySearchNotifier extends StateNotifier<LibrarySearchModel> {
           final libraryItems = await _loadLibrary(
             shuffle: shuffle,
             viewModel: viewModel,
+            limit: limit,
+            from: state.filters,
           );
           return libraryItems;
         }).nonNulls,
       );
+      all = results.every(isAll);
 
       if (state.views.included.length > 1 && !shuffle && state.filters.sortingOption != SortingOptions.random) {
         // Each library whole and in the server's order: merged, not sorted.
@@ -1716,7 +1734,7 @@ class LibrarySearchNotifier extends StateNotifier<LibrarySearchModel> {
         final merge = SortedPagesMerge<int, ItemBaseModel>(Iterable.generate(results.length), sorter.compare,
             distinct: true);
         for (final (index, result) in results.indexed) {
-          merge.add(index, result?.items ?? const [], last: true);
+          merge.add(index, result?.items ?? const [], last: isAll(result));
         }
         itemsToPlay = merge.take();
         return;
@@ -1733,29 +1751,51 @@ class LibrarySearchNotifier extends StateNotifier<LibrarySearchModel> {
       if (state.filters.searchQuery.isEmpty && state.filters.favourites == false) {
         itemsToPlay = [];
       } else {
-        final response = await _loadLibrary(recursive: true, shuffle: shuffle);
+        final response = await _loadLibrary(recursive: true, shuffle: shuffle, limit: limit, from: state.filters);
         itemsToPlay = response?.items ?? [];
+        all = isAll(response);
       }
     }
 
-    return itemsToPlay;
+    return (items: itemsToPlay, all: all);
   }
 
   Future<void> playLibraryItems(BuildContext context, WidgetRef ref, {bool shuffle = false}) async {
     final site = ActionSite.of(context);
     List<ItemBaseModel> itemsToPlay = [];
-
-    if (state.selectedPosters.isNotEmpty) {
-      itemsToPlay = shuffle ? state.selectedPosters.random() : state.selectedPosters;
-    } else {
-      final loaded = await showLoadingOverlay(context, callBack: _loadAllItems(shuffle: shuffle));
-      // Cancelled: nothing to say.
-      if (loaded == null) return;
-      itemsToPlay = loaded;
-    }
+    Future<List<ItemBaseModel>> Function()? loadAll;
 
     //Only try to load video items
-    itemsToPlay = itemsToPlay.where((element) => FladderItemType.playable.contains(element.type)).toList();
+    List<ItemBaseModel> playable(List<ItemBaseModel> items) =>
+        items.where((element) => FladderItemType.playable.contains(element.type)).toList();
+
+    if (state.selectedPosters.isNotEmpty) {
+      itemsToPlay = playable(shuffle ? state.selectedPosters.random() : state.selectedPosters);
+    } else {
+      final page = state;
+      // Every title of a large library takes seconds to arrive, and playing
+      // needs one. A group or a cast is handed the whole queue as it starts.
+      final needsAll = ref.read(isSyncPlayActiveProvider) || ref.read(videoPlayerProvider).isCasting;
+      Future<({List<ItemBaseModel> items, bool all})> load() async {
+        final first = await _loadAllItems(shuffle: shuffle, limit: needsAll ? null : _libraryPlayFirst, from: page);
+        if (first.all || playable(first.items).isNotEmpty) return first;
+        return _loadAllItems(shuffle: shuffle, from: page);
+      }
+
+      final loaded = await showLoadingOverlay(context, callBack: load());
+      // Cancelled: nothing to say.
+      if (loaded == null) return;
+      final first = itemsToPlay = playable(loaded.items);
+      if (!loaded.all) {
+        // Those it starts with stay ahead: in Random order the server mixes
+        // the library anew.
+        loadAll = () async {
+          final all = playable((await _loadAllItems(shuffle: shuffle, from: page)).items);
+          final byId = {for (final item in all) item.id: item};
+          return [for (final item in first) byId.remove(item.id) ?? item, ...byId.values];
+        };
+      }
+    }
 
     if (itemsToPlay.isNotEmpty) {
       // A collection's or playlist's own page: languages remembered there apply.
@@ -1765,7 +1805,7 @@ class LibrarySearchNotifier extends StateNotifier<LibrarySearchModel> {
         PlaylistModel() => LanguageScope(id: parent.id, name: parent.name, kind: LanguageScopeKind.playlist),
         _ => null,
       };
-      await itemsToPlay.playLibraryItems(site.context, ref, shuffle: shuffle, origin: origin);
+      await itemsToPlay.playLibraryItems(site.context, ref, shuffle: shuffle, origin: origin, loadAll: loadAll);
     } else {
       site.snack(site.l10n.libraryFetchNoItemsFound);
     }
@@ -1791,7 +1831,7 @@ class LibrarySearchNotifier extends StateNotifier<LibrarySearchModel> {
       } else {
         final loaded = await showLoadingOverlay(context, callBack: _loadAllItems(shuffle: shuffle));
         if (loaded == null) return;
-        itemsToPlay = loaded;
+        itemsToPlay = loaded.items;
       }
 
       itemsToPlay = itemsToPlay.where((element) => FladderItemType.musicPlayable.contains(element.type)).toList();
@@ -1949,7 +1989,7 @@ class LibrarySearchNotifier extends StateNotifier<LibrarySearchModel> {
       if (state.selectedPosters.isNotEmpty) {
         itemsToPlay = shuffle ? state.selectedPosters.random() : state.selectedPosters;
       } else {
-        itemsToPlay = await _loadAllItems(shuffle: shuffle);
+        itemsToPlay = (await _loadAllItems(shuffle: shuffle)).items;
       }
 
       List<PhotoModel> albumItems = [];

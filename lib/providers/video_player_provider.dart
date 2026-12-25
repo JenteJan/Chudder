@@ -1456,6 +1456,20 @@ class VideoPlayerNotifier extends StateNotifier<MediaControlsWrapper> {
     ref.read(playBackModel.notifier).update((_) => model.updatePlaybackQueue(queue));
   }
 
+  /// Whether what plays is still the queue [growing] is fetching the rest of.
+  bool queueGrowsBy(Object growing) => identical(ref.read(playBackModel)?.playbackQueue.growing, growing);
+
+  /// Puts the rest of the [whole] list around the [started] first of it, once
+  /// it is in; see [PlaybackQueueState.growing]. Not in a group started in
+  /// the meantime, whose queue is the server's.
+  void completeQueue(List<ItemBaseModel> whole, {required Object growing, required Set<String> started}) {
+    final model = ref.read(playBackModel);
+    if (model == null || !queueGrowsBy(growing) || _groupOwnsQueue) return;
+    ref
+        .read(playBackModel.notifier)
+        .update((_) => model.updatePlaybackQueue(model.playbackQueue.completedWith(whole, started: started)));
+  }
+
   Future<void> playNextInQueue(List<ItemBaseModel> items) async {
     if (_groupOwnsQueue) {
       await _group.queueInGroup(items.map((item) => item.id).toList(), next: true);

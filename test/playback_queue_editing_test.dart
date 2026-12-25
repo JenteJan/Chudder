@@ -121,4 +121,30 @@ void main() {
       expect(identical(state.reorderUpcoming('a', 9, 0, wrapAround: false), state), isTrue);
     });
   });
+
+  group('a queue that started with the first of a long list', () {
+    final growing = Object();
+    PlaybackQueueState started(List<ItemBaseModel> first, String at) =>
+        PlaybackQueueState.fromQueue(first, initialItemId: at).copyWith(growing: growing);
+
+    test('is whole in the order of the list, with what came before it ahead', () {
+      final state = started([films[2]], 'c').completedWith(films, started: {'c'});
+      expect(_ids(state.queue), ['a', 'b', 'c', 'd', 'e']);
+      expect(_ids(state.originalQueue), ['a', 'b', 'c', 'd', 'e']);
+      expect(state.nextItem('c')?.id, 'd');
+      expect(state.previousItem('c')?.id, 'b');
+      expect(state.growing, isNull);
+    });
+
+    test('keeps what was done to it, and goes on being the same queue through it', () {
+      final edited = started(films.sublist(0, 3), 'a')
+          .insertAfterCurrent([_item('e'), _item('x')], films[0])
+          .removeItemById('b')
+          .advanceFromCurrentTo('a', 'e');
+      expect(edited.growing, same(growing));
+      final state = edited.completedWith(films, started: {'a', 'b', 'c'});
+      expect(_ids(state.queue), ['a', 'e', 'x', 'c', 'd']);
+      expect(state.nextItem('e')?.id, 'x');
+    });
+  });
 }
