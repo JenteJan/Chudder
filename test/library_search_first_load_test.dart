@@ -427,6 +427,33 @@ void main() {
     expect(names.map(key).toList(), [...names.map(key)]..sort(), reason: 'pages from the libraries crossed');
   });
 
+  test('titles nearly all in one of several libraries: a page takes two rounds of requests, not one per share', () async {
+    final names = ['movies', for (var i = 0; i < 7; i++) 'other$i'];
+    final t = setUp(known: [for (final name in names) _view(name, CollectionType.movies)]);
+    String number(int i) => i.toString().padLeft(4, '0');
+    t.api.contents['movies'] = [for (var i = 0; i < 400; i++) _item('movies', 'm${number(i)}')];
+    final run = t.notifier.initRefresh(parentIds: const [], filters: const LibraryFilterModel(recursive: true));
+    t.api.filterLists.complete();
+    // The server lists the same libraries.
+    t.api.serverViews
+      ..clear()
+      ..addAll([for (final name in names) _dto(name, CollectionType.movies)]);
+    t.api.libraries.complete();
+    await run;
+
+    int askedOf(String library) =>
+        t.api.calls.where((call) => call.name == 'itemsGet' && call.args[#parentId] == library).length;
+    List<String> shown() =>
+        t.container.read(librarySearchProvider(const Key('movies'))).posters.map((item) => item.name).toList();
+    expect(shown(), [for (var i = 0; i < 100; i++) 'm${number(i)}']);
+    expect(askedOf('movies'), 2, reason: 'its share, and then the rest of the page at once');
+    expect(askedOf('other0'), 1);
+
+    await t.notifier.loadMore();
+    expect(shown(), [for (var i = 0; i < 200; i++) 'm${number(i)}']);
+    expect(askedOf('movies'), 3);
+  });
+
   test('a Random order is dealt from summaries of every library, then fetched a page at a time', () async {
     final t = setUp(known: [movies, shows]);
     t.api.contents['movies'] = [for (var i = 0; i < 150; i++) _item('movies', 'm$i')];

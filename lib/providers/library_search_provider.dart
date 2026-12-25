@@ -880,7 +880,11 @@ class LibrarySearchNotifier extends StateNotifier<LibrarySearchModel> {
       while (true) {
         final hungry = merge.hungry.toList();
         if (hungry.isNotEmpty) {
-          final results = await Future.wait(hungry.map((id) => loadPage(id, limit, viewModel: viewOf[id])));
+          // What the page still misses, shared by those it waits for: with
+          // the titles mostly in one library, that one alone fills the page,
+          // and its even share at a time took a round trip for each.
+          final each = wanted == null ? limit : math.max(limit, (wanted - ready.length) ~/ hungry.length);
+          final results = await Future.wait(hungry.map((id) => loadPage(id, each, viewModel: viewOf[id])));
           if (generation != _generation || !identical(merge, _merge)) return;
           for (var i = 0; i < hungry.length; i++) {
             final items = results[i]?.items ?? const <ItemBaseModel>[];
