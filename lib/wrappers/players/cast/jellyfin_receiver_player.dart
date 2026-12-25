@@ -577,9 +577,7 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements ServerItemPl
   void _pauseIfOwed(ReceiverReport report) {
     if (!_pauseOnceStarted) return;
     if (report.playing == false) {
-      // While the stream is being changed that can be the one before, standing
-      // still at the very place the new one is to begin.
-      if (!_changingStream) _pauseOnceStarted = false;
+      _pauseOnceStarted = false;
       return;
     }
     final sent = _pauseSentAt;
@@ -1455,11 +1453,18 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements ServerItemPl
     // the episode on its own clock and auto-advance then queues the next one
     // onto a receiver someone else may be using (ghost playback).
     if (stopped) _log.info('Receiver reports playback stopped — halting local clock');
-    final buffering = !stopped && _stillLoading(report);
+    // The stop of a stream that is being replaced is no pause: said to be one,
+    // the button to pause did nothing until the new stream was there.
+    final replaced = stopped && (_restarting || (_sought && _stopExpected && !_reachedEnd()));
+    final buffering = replaced || (!stopped && _stillLoading(report));
     if (!stopped && _startingAt == null) _lateStopTimer?.cancel();
     if (!stopped) _stopReasonTimer?.cancel();
     lastState = lastState.update(
-      playing: stopped || _pauseOnceStarted ? false : report.playing,
+      playing: replaced
+          ? _wantsPlay
+          : stopped || _pauseOnceStarted
+          ? false
+          : report.playing,
       buffering: buffering,
       position: position,
       duration: report.duration ?? knownDuration?.call(),

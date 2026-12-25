@@ -614,7 +614,11 @@ class CastEvening {
     playing = false;
     _pausedAt = now;
     disturb();
-    app((p) => p.pause());
+    // The button does nothing for a film the app says is not playing.
+    app((p) async {
+      if (p.lastState.playing || p.lastState.error) return p.pause();
+      note('  not taken: the app says it does not play');
+    });
   }
 
   void pickSubtitle(int index) {

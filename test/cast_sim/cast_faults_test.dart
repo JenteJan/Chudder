@@ -471,6 +471,15 @@ void main() {
         e.pressPlay();
         e.settle();
       });
+      for (final wait in [300, 1500, 4000]) {
+        _story(kind, 'a pause $wait ms after another sound was picked holds', (e) {
+          e.pass(minute * 20);
+          e.pickAudio(otherAudio);
+          e.pass(ms(wait));
+          e.pressPause();
+          e.settle();
+        });
+      }
       _story(kind, 'paused with the television\'s remote stays paused through a change', (e) {
         e.pass(minute * 20);
         e.playing = false;
@@ -1006,6 +1015,15 @@ void main() {
       e.settle();
       expect(e.shown, greaterThan(3000));
     });
+    for (final wait in [300, 1500, 4000]) {
+      _story(receiver, 'a pause $wait ms after another sound was picked holds', (e) {
+        e.pass(minute * 20);
+        e.pickAudio(otherAudio);
+        e.pass(ms(wait));
+        e.pressPause();
+        e.settle();
+      });
+    }
     _story(receiver, 'a pause while it loads holds, and so does one through a seek', (e) {
       e.pass(seconds(1));
       e.pressPause();
