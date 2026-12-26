@@ -1019,6 +1019,9 @@ class LibMPV extends BasePlayer implements SaysVolumeControl {
     _upscalingWatch = Timer.periodic(const Duration(seconds: 1), (_) => unawaited(_readUpscaling()));
   }
 
+  /// Whether a file is open here: the length is known once it is.
+  bool get _hasFilm => (_player?.state.duration ?? Duration.zero) > Duration.zero;
+
   void _stopGuardingUpscaling() {
     _upscalingWatch?.cancel();
     _upscalingWatch = null;
@@ -1072,9 +1075,12 @@ class LibMPV extends BasePlayer implements SaysVolumeControl {
   Future<void> setUpscaling(VideoUpscaling tier, {required bool animation, required bool poorFile}) async {
     _settings = _settings.copyWith(upscaling: tier);
     // Another tier, or the same one picked again after it was stepped down:
-    // tried afresh.
+    // tried afresh. None yet in a film that started without upscaling.
     final guard = _upscalingGuard;
-    if (guard != null && (guard.tier != tier || (guard.at != tier && upscalingHeldAt.value == null))) _guardUpscaling();
+    final again = guard == null
+        ? tier != VideoUpscaling.off && _hasFilm
+        : guard.tier != tier || (guard.at != tier && upscalingHeldAt.value == null);
+    if (again) _guardUpscaling();
     _upscaleAnimation = animation;
     _upscalePoorFile = poorFile;
     await _applyScaling();
