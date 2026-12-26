@@ -212,8 +212,9 @@ class _GuideOverviewState extends ConsumerState<_GuideOverview> {
                           },
                           child: Text(context.localized.close),
                         ),
-                        FilledButton(
-                          onPressed: () {
+                        LookButton(
+                          role: LookRole.primary,
+                          onTap: () {
                             ref.read(playbackModelHelper).loadTVChannel(_selectedProgram?.channel);
                             widget.closeGuide();
                           },

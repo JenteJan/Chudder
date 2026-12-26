@@ -322,7 +322,7 @@ class _LookButtonState extends State<LookButton> {
       // A control that is not a row takes a wash under the glow ring; a
       // chosen one does not, as the wash on top of a chosen pane added up to
       // an opaque grey slab and it read as neither chosen nor focused.
-      fill = Color.alphaBlend(look.hoverWash, fill);
+      fill = Color.alphaBlend(look.focusFill, fill);
     }
     // Glass's main button rests a step below pure white and lights to it on
     // focus: solid white both ways, focus on it barely showed.
@@ -345,6 +345,8 @@ class _LookButtonState extends State<LookButton> {
         : look.hoverWash;
     final wash = _isHovered && !lit ? hoverColor : Colors.transparent;
     final lightFill = fill.a > 0.5 && fill.computeLuminance() > 0.5;
+    final glowOnLight = lightFill && look.focusMark == FocusMark.glow;
+    final lightRing = look.ringColor.computeLuminance() > 0.5;
 
     // A frame gives what is in it only its colour: the words there keep
     // their own styles, as they did before the row was marked.
@@ -424,13 +426,14 @@ class _LookButtonState extends State<LookButton> {
           ? LookFocusMarkPainter(
               radius: radius,
               mark: look.focusMark,
-              // On a light, solid fill a light mark vanished. Glass draws its
-              // line in the button's own ink there; the ring keeps its light
-              // ring and puts a wide dark gap between it and the fill, so a
-              // focused pink or white button reads from across a room.
-              ring: lightFill && look.focusMark == FocusMark.glow ? content : look.ringColor,
-              edge: look.ringEdge,
-              strongGap: lightFill,
+              // On a light, solid fill a light mark vanished: it keeps its
+              // light ring and puts a wide dark gap between it and the fill,
+              // so a focused pink or white button reads from across a room.
+              // Glass's own dark ring (the light theme's) needs no gap there,
+              // and is drawn in the button's ink.
+              ring: glowOnLight && !lightRing ? content : look.ringColor,
+              edge: glowOnLight ? content : look.ringEdge,
+              strongGap: lightFill && (!glowOnLight || lightRing),
             )
           : null,
       child: button,
@@ -536,9 +539,11 @@ class LookFocusMarkPainter extends CustomPainter {
           ..color = edge,
       );
     } else if (mark == FocusMark.glow) {
-      // Inside the edge too: the faint halo just within it, the light line on it.
+      // Inside the edge too: the faint halo just within it, the light line on
+      // it. As thick as the player's bar needs from across a room: at half
+      // this it was lost on a bright scene.
       canvas.drawRRect(
-        box.deflate(3),
+        box.deflate(4.5),
         Paint()
           ..style = PaintingStyle.stroke
           ..strokeWidth = 3
@@ -546,12 +551,21 @@ class LookFocusMarkPainter extends CustomPainter {
           ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 3),
       );
       canvas.drawRRect(
-        box.deflate(0.75),
+        box.deflate(1.5),
         Paint()
           ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.5
+          ..strokeWidth = 3
           ..color = ring,
       );
+      if (strongGap) {
+        canvas.drawRRect(
+          box.deflate(4.25),
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 2.5
+            ..color = edge,
+        );
+      }
     }
   }
 

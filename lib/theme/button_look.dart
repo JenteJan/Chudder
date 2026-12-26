@@ -389,15 +389,17 @@ ThemeData applyButtonLook(ThemeData base, ButtonLook look) {
     return rest;
   });
   final lit = data.focusMark == FocusMark.light;
+  // As thick as the ring LookButton draws in this look.
+  final focusSide = BorderSide(color: data.ringColor, width: look == ButtonLook.glass ? 3 : 2);
   final side = WidgetStateProperty.resolveWith<BorderSide?>((s) {
-    if (s.contains(WidgetState.focused) && !lit) return BorderSide(color: data.ringColor, width: 2);
+    if (s.contains(WidgetState.focused) && !lit) return focusSide;
     return data.secondaryBorder == null ? BorderSide.none : BorderSide(color: data.secondaryBorder!);
   });
   // Plain and filled buttons: only the focus ring, never glass's hairline -
   // that belongs to the see-through fills. Bare icon buttons (the window's
   // own caption buttons among them) stay bare.
   final ringOnly = WidgetStateProperty.resolveWith<BorderSide?>((s) {
-    if (s.contains(WidgetState.focused) && !lit) return BorderSide(color: data.ringColor, width: 2);
+    if (s.contains(WidgetState.focused) && !lit) return focusSide;
     return BorderSide.none;
   });
   final overlay = WidgetStateProperty.resolveWith<Color?>((s) {
@@ -464,7 +466,7 @@ ThemeData applyButtonLook(ThemeData base, ButtonLook look) {
       shape: const StadiumBorder(),
       color: selectable,
       side: WidgetStateBorderSide.resolveWith((s) {
-        if (s.contains(WidgetState.focused) && !lit) return BorderSide(color: data.ringColor, width: 2);
+        if (s.contains(WidgetState.focused) && !lit) return focusSide;
         return data.secondaryBorder == null ? BorderSide.none : BorderSide(color: data.secondaryBorder!);
       }),
       checkmarkColor: data.selectedContent,

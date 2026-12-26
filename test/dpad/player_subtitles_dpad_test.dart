@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/misc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:chudder/widgets/shared/look_button.dart';
 import 'package:chudder/widgets/shared/look_menu_button.dart';
 import 'package:chudder/models/items/item_shared_models.dart';
 import 'package:chudder/models/items/media_streams_model.dart';
@@ -702,9 +703,9 @@ void main() {
         ),
       ),
     );
-    final now = find.widgetWithText(FilledButton, 'Now');
+    final now = find.widgetWithText(LookButton, 'Now');
     expect(
-      FocusManager.instance.primaryFocus?.context?.findAncestorWidgetOfExactType<FilledButton>(),
+      FocusManager.instance.primaryFocus?.context?.findAncestorWidgetOfExactType<LookButton>(),
       tester.widget(now),
     );
     final walk = await walkDpad(tester);

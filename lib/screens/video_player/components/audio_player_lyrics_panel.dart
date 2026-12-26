@@ -166,13 +166,14 @@ class _AudioPlayerLyricsPanelState extends ConsumerState<AudioPlayerLyricsPanel>
             right: 0,
             bottom: 18,
             child: Center(
-              child: FilledButton.icon(
-                onPressed: () async {
+              child: LookButton(
+                role: LookRole.primary,
+                onTap: () async {
                   ref.read(audioLyricsProvider.notifier).returnToSync();
                   await _scrollToActive(animated: true);
                 },
                 icon: const Icon(IconsaxPlusLinear.arrow_up_3),
-                label: Text(context.localized.returnToSyncedLyrics),
+                child: Text(context.localized.returnToSyncedLyrics),
               ),
             ),
           ),

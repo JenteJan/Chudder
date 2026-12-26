@@ -1169,14 +1169,14 @@ class _LineTapViewState extends ConsumerState<_LineTapView> {
             ),
           ),
           Center(
-            child: FilledButton.icon(
+            child: LookButton(
+              role: LookRole.primary,
               autofocus: true,
-              // The size from the style and the colour from the button, so
-              // the word turns with the icon when it is focused.
-              style: FilledButton.styleFrom(minimumSize: const Size(180, 52), textStyle: theme.textTheme.titleMedium),
-              onPressed: _tap,
+              height: 52,
+              padding: const EdgeInsets.symmetric(horizontal: 32),
+              onTap: _tap,
               icon: const Icon(IconsaxPlusBold.volume_high),
-              label: Text(context.localized.subtitleMatchTapNow),
+              child: Text(context.localized.subtitleMatchTapNow),
             ),
           ),
           Wrap(
