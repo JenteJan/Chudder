@@ -38,6 +38,36 @@ final _next = EpisodeModel(
 );
 
 void main() {
+  testWidgets('a button that says so plays the next one, and a remote lands on it', (tester) async {
+    final timer = RestartableTimerController(const Duration(seconds: 10));
+    addTearDown(timer.cancel);
+    var played = 0;
+    await pumpDpad(
+      tester,
+      overrides: playerFakes,
+      child: Align(
+        alignment: Alignment.topCenter,
+        child: NextUpCard(
+          title: 'Next-up',
+          item: _next,
+          timerController: timer,
+          portrait: true,
+          onTelevision: true,
+          onPlayNow: () => played++,
+        ),
+      ),
+    );
+    await tester.pump();
+    final play = find.ancestor(of: find.text('Play next video'), matching: find.byType(LookButton));
+    expect(play, findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(played, 1, reason: 'Enter on the card as it arrives');
+    await tester.tap(play);
+    expect(played, 2);
+    expect(timer.timerIsActive, isFalse);
+  });
+
   testWidgets('the countdown button is reached and pressed by remote', (tester) async {
     final timer = RestartableTimerController(const Duration(seconds: 10));
     addTearDown(timer.cancel);

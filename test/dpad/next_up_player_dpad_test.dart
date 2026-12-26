@@ -10,6 +10,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:chudder/widgets/shared/look_button.dart';
 import 'package:chudder/l10n/generated/app_localizations.dart';
 import 'package:chudder/models/items/episode_model.dart';
 import 'package:chudder/models/items/item_shared_models.dart';
@@ -159,7 +160,16 @@ void main() {
       reason: 'the selection is not on the card: ${primary?.debugLabel}',
     );
 
-    // The card has one button: the pad must be able to leave it for the row
+    // On the button that says it plays the next one, not on the countdown's.
+    expect(
+      find.descendant(
+        of: find.ancestor(of: find.byElementPredicate((e) => e == primary!.context), matching: find.byType(LookButton)),
+        matching: find.text('Play next video'),
+      ),
+      findsOneWidget,
+    );
+
+    // The pad must be able to leave it for the row
     // under the shrunken player. Inside a focus scope of its own it could not.
     final before = primary!.rect;
     for (final key in [LogicalKeyboardKey.arrowLeft, LogicalKeyboardKey.arrowDown]) {

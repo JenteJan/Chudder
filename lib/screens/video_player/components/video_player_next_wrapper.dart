@@ -84,6 +84,9 @@ class _VideoPlayerNextWrapperState extends ConsumerState<VideoPlayerNextWrapper>
   /// moment the card came up.
   final FocusNode _nextUpScope = FocusNode(debugLabel: 'nextUp', skipTraversal: true);
 
+  /// The card's play button, where the selection lands.
+  final FocusNode _playNextFocus = FocusNode(debugLabel: 'nextUpPlay');
+
   /// The row under the shrunken player (options, previous, play, ...): where
   /// the selection goes when there is no card to go to.
   final FocusNode _nextUpControlsScope = FocusNode(debugLabel: 'nextUpControls', skipTraversal: true);
@@ -246,6 +249,9 @@ class _VideoPlayerNextWrapperState extends ConsumerState<VideoPlayerNextWrapper>
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || !show) return;
       if (_holdsFocus(_nextUpScope)) return;
+      // Its play button, not the first in reading order: that is the
+      // countdown's, up in the card's corner.
+      if (_playNextFocus.context != null && _playNextFocus.canRequestFocus) return _playNextFocus.requestFocus();
       if (_focusFirstIn(_nextUpScope)) return;
       // No card - nothing after this, or its recommendation still on the way.
       // The controls behind are out of the focus order, and the selection
@@ -413,6 +419,7 @@ class _VideoPlayerNextWrapperState extends ConsumerState<VideoPlayerNextWrapper>
   void dispose() {
     _nextUpScope.dispose();
     _nextUpControlsScope.dispose();
+    _playNextFocus.dispose();
     // The card goes with the player; leaving this set would leave the next
     // player standing down for a card that is not there.
     final visible = nextUpVisible;
@@ -500,6 +507,7 @@ class _VideoPlayerNextWrapperState extends ConsumerState<VideoPlayerNextWrapper>
                       timerController: timerController,
                       posterKey: nextUpPosterKey,
                       onTelevision: onTelevision,
+                      playFocus: _playNextFocus,
                       portrait: portraitMode,
                       onPlayNow: () => onTimeOut(),
                     ),
@@ -728,6 +736,7 @@ class NextUpCard extends StatelessWidget {
     required this.portrait,
     this.posterKey,
     this.onTelevision = false,
+    this.playFocus,
     this.onPlayNow,
     super.key,
   });
@@ -737,7 +746,12 @@ class NextUpCard extends StatelessWidget {
   final RestartableTimerController timerController;
   final bool portrait;
   final Key? posterKey;
+
+  /// Whether a remote is what will be pressing this, in which case the play
+  /// button takes the selection as the card arrives: there is nowhere else for
+  /// it to be once the controls behind have left the focus order.
   final bool onTelevision;
+  final FocusNode? playFocus;
   final VoidCallback? onPlayNow;
 
   @override
@@ -771,7 +785,15 @@ class NextUpCard extends StatelessWidget {
                         style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold),
                       ),
                     ),
-                    ProgressFloatingButton(controller: timerController),
+                    // Only the countdown: quiet, and a clock rather than a
+                    // play wedge to start it again, which read as playing
+                    // the next one.
+                    ProgressFloatingButton(
+                      controller: timerController,
+                      role: LookRole.secondary,
+                      startIcon: const Icon(IconsaxPlusLinear.timer_1, size: 20),
+                      tooltip: (counting) => counting ? context.localized.playerPause : context.localized.autoPlay,
+                    ),
                   ],
                 ),
                 const Divider(height: 24),
@@ -780,10 +802,19 @@ class NextUpCard extends StatelessWidget {
                     child: _NextUpInformation(
                       item: item,
                       posterKey: posterKey,
-                      onTelevision: onTelevision,
                       onPlayNow: onPlayNow,
                     ),
                   ),
+                ),
+                const SizedBox(height: 16),
+                LookButton(
+                  role: LookRole.primary,
+                  focusNode: playFocus,
+                  autofocus: onTelevision,
+                  height: 48,
+                  onTap: onPlayNow,
+                  icon: const Icon(IconsaxPlusBold.next, size: 22),
+                  child: Text(context.localized.playNextVideo, maxLines: 1, overflow: TextOverflow.ellipsis),
                 ),
               ],
             ),
@@ -860,16 +891,10 @@ class _NextUpInformation extends StatelessWidget {
   final Key? posterKey;
   final VoidCallback? onPlayNow;
 
-  /// Whether a remote is what will be pressing this, in which case the card
-  /// takes focus as it arrives - there is nowhere else for focus to be once
-  /// the controls behind it have left the focus order.
-  final bool onTelevision;
-
   const _NextUpInformation({
     required this.item,
     this.posterKey,
     this.onPlayNow,
-    this.onTelevision = false,
   });
 
   Widget _playOverlay(BuildContext context) {
@@ -916,9 +941,6 @@ class _NextUpInformation extends StatelessWidget {
                   key: posterKey,
                   aspectRatio: 0.67,
                   child: FocusButton(
-                    // Takes focus as the card arrives, so a remote lands on
-                    // the one thing the card is for.
-                    autoFocus: onTelevision,
                     onTap: onPlayNow,
                     borderRadius: FladderTheme.smallShape.borderRadius,
                     overlays: [_playOverlay(context)],
@@ -962,7 +984,6 @@ class _NextUpInformation extends StatelessWidget {
                 key: posterKey,
                 aspectRatio: 2.1,
                 child: FocusButton(
-                  autoFocus: onTelevision,
                   onTap: onPlayNow,
                   borderRadius: FladderTheme.smallShape.borderRadius,
                   overlays: [_playOverlay(context)],

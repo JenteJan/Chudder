@@ -127,11 +127,23 @@ class ProgressFloatingButton extends ConsumerStatefulWidget {
 
   /// Whether it can be seen: faded out, the ring is not drawn for nobody.
   final bool visible;
+
+  /// How the button in the ring is filled: quieter beside a main action.
+  final LookRole role;
+
+  /// The glyph that starts the count; the play wedge when left out.
+  final Widget? startIcon;
+
+  /// What a press does, said for whether it is counting now.
+  final String Function(bool counting)? tooltip;
   const ProgressFloatingButton({
     this.controller,
     this.onTimeOut,
     this.onLongPress,
     this.visible = true,
+    this.role = LookRole.primary,
+    this.startIcon,
+    this.tooltip,
     super.key,
   });
 
@@ -195,6 +207,9 @@ class _ProgressFloatingButtonState extends ConsumerState<ProgressFloatingButton>
       child: _CountdownButton(
         fraction: timer._duration.inMilliseconds == 0 ? 0 : timer._timeLeft.inMilliseconds / timer._duration.inMilliseconds,
         counting: isActive,
+        role: widget.role,
+        startIcon: widget.startIcon,
+        tooltip: widget.tooltip?.call(isActive),
         onTap: isActive ? timer.cancel : timer.play,
       ),
     );
@@ -205,10 +220,20 @@ class _ProgressFloatingButtonState extends ConsumerState<ProgressFloatingButton>
 /// ring round it. It was a square Material button inside a square progress
 /// frame, which no other control in the app looked like.
 class _CountdownButton extends StatelessWidget {
-  const _CountdownButton({required this.fraction, required this.counting, required this.onTap});
+  const _CountdownButton({
+    required this.fraction,
+    required this.counting,
+    required this.role,
+    required this.startIcon,
+    required this.tooltip,
+    required this.onTap,
+  });
 
   final double fraction;
   final bool counting;
+  final LookRole role;
+  final Widget? startIcon;
+  final String? tooltip;
   final VoidCallback onTap;
 
   static const double size = 48;
@@ -235,13 +260,14 @@ class _CountdownButton extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.all(ring + 3),
             child: LookButton(
-              role: LookRole.primary,
+              role: role,
+              tooltip: tooltip,
               radius: BorderRadius.circular(size),
               padding: EdgeInsets.zero,
               onTap: onTap,
               child: counting
                   ? const Icon(IconsaxPlusBold.pause, size: 20)
-                  : const ChudderPlayIcon(size: 20),
+                  : startIcon ?? const ChudderPlayIcon(size: 20),
             ),
           ),
         ],
