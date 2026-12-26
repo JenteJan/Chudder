@@ -19,8 +19,10 @@ import 'package:chudder/providers/websocket/jellyfin_websocket_provider.dart';
 import 'package:chudder/screens/login/lock_screen.dart';
 import 'package:chudder/screens/shared/default_alert_dialog.dart';
 import 'package:chudder/screens/shared/fladder_notification_overlay.dart';
+import 'package:chudder/services/app_foreground.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/util/media_keys.dart';
+import 'package:chudder/util/settings_fields.dart';
 
 final _log = Logger('RemoteControl');
 
@@ -172,6 +174,8 @@ class RemoteControlReceiver implements RemoteControlActions {
   Future<void> playNow(RemotePlay play) async {
     final run = _runner;
     if (run == null) return _log.warning('No player to start a remote play with yet');
+    // Only a television: a phone in someone's hand is not taken over.
+    if (DeviceCan.comeToFront) await AppForeground.bring();
     await run(play, queue: false);
   }
 

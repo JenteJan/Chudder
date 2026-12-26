@@ -23,6 +23,7 @@ import 'package:chudder/providers/user_provider.dart';
 import 'package:chudder/services/default_player.dart';
 import 'package:chudder/screens/settings/device_formats_dialog.dart';
 import 'package:chudder/screens/settings/settings_list_tile.dart';
+import 'package:chudder/screens/settings/widgets/come_to_front_setting.dart';
 import 'package:chudder/screens/settings/widgets/default_player_setting.dart';
 import 'package:chudder/screens/settings/settings_scaffold.dart';
 import 'package:chudder/screens/settings/widgets/key_listener.dart';
@@ -475,6 +476,7 @@ List<Widget> buildPlayerSettingsItems(BuildContext context, WidgetRef ref) {
           onTap: () => provider.setAllowRemoteControl(!videoSettings.allowRemoteControl),
           trailing: LookStateMark(kind: LookMarkKind.toggle, value: videoSettings.allowRemoteControl),
         ),
+        if (DeviceCan.comeToFront) const ComeToFrontSetting(),
         // Casting starts from a phone, a tablet or a computer: a television
         // is the screen things are cast to.
         if (DeviceCan.cast) const _CastReceiverSetting(),

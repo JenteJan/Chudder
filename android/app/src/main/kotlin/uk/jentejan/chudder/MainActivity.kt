@@ -673,6 +673,22 @@ class MainActivity : AudioServiceFragmentActivity(), NativeVideoActivity {
                 }
             }
 
+        // A film sent to this television while another app is on the screen
+        // (see AppForeground).
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "uk.jentejan.chudder/foreground")
+            .setMethodCallHandler { call, result ->
+                try {
+                    when (call.method) {
+                        "permitted" -> result.success(Settings.canDrawOverlays(this))
+                        "openPermission" -> result.success(openOverlayPermission())
+                        "bring" -> result.success(bringToFront())
+                        else -> result.notImplemented()
+                    }
+                } catch (e: Exception) {
+                    result.error("FOREGROUND", e.message, null)
+                }
+            }
+
         // Local-network access gate. Android 17 (targetSdk 37+) puts raw
         // local-network sockets behind a runtime permission; until it's granted
         // both mDNS (Chromecast) and SSDP (DLNA) discovery come back empty
@@ -746,6 +762,36 @@ class MainActivity : AudioServiceFragmentActivity(), NativeVideoActivity {
             VideoPlayerObject.implementation.player?.release()
             callback?.invoke(Result.success(startResult))
         }
+    }
+
+    /** The system's page for "Display over other apps"; some televisions only have the list of all apps. */
+    private fun openOverlayPermission(): Boolean {
+        val action = Settings.ACTION_MANAGE_OVERLAY_PERMISSION
+        for (intent in listOf(Intent(action, Uri.parse("package:$packageName")), Intent(action))) {
+            try {
+                startActivity(intent)
+                return true
+            } catch (e: android.content.ActivityNotFoundException) {
+                Log.i("Chudder", "No page for $intent")
+            }
+        }
+        return false
+    }
+
+    /** As the launcher does it, so what is open in the app stays as it was. */
+    private fun bringToFront(): Boolean {
+        if (!leanBackEnabled(this) || !Settings.canDrawOverlays(this)) return false
+        val intent = packageManager.getLeanbackLaunchIntentForPackage(packageName) ?: return false
+        // The screensaver, or a screen that just went off, makes way.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) setTurnScreenOn(true)
+        startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        return true
+    }
+
+    override fun onStop() {
+        // Only for the once it was asked for.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) setTurnScreenOn(false)
+        super.onStop()
     }
 
     override fun onNewIntent(intent: Intent) {

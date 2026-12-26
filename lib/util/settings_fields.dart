@@ -135,6 +135,9 @@ abstract final class DeviceCan {
   /// Cast to another screen: a television is the screen.
   static bool get cast => _notTelevision();
 
+  /// Come to the front for a film sent to it: an Android television.
+  static bool get comeToFront => !kIsWeb && leanBackMode && defaultTargetPlatform == TargetPlatform.android;
+
   /// Choose a file: a television has no file browser to choose with.
   static bool get pickFiles => _notTelevision();
 
