@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:iconsax_plus/iconsax_plus.dart';
 
 import 'package:chudder/providers/settings_sync_provider.dart';
+import 'package:chudder/providers/settings/client_settings_provider.dart';
 import 'package:chudder/providers/settings/language_preferences_provider.dart';
 import 'package:chudder/providers/shared_provider.dart';
 import 'package:chudder/screens/shared/default_alert_dialog.dart';
@@ -19,10 +20,16 @@ import 'package:chudder/widgets/shared/look_tile.dart';
 import 'package:chudder/widgets/shared/tv_dialog_frame.dart';
 import 'package:chudder/widgets/shared/look_panel.dart';
 
-SettingsBundle _collect(WidgetRef ref) => SettingsBundle.collect(
-      ref.read(sharedPreferencesProvider),
-      device: ref.read(applicationInfoProvider).versionAndPlatform,
-    );
+SettingsBundle _collect(WidgetRef ref) {
+  ref.read(clientSettingsProvider.notifier).saveNow();
+  return SettingsBundle.collect(
+    ref.read(sharedPreferencesProvider),
+    device: ref.read(applicationInfoProvider).versionAndPlatform,
+    kind: _kind(ref),
+  );
+}
+
+String _kind(WidgetRef ref) => currentDeviceKind(ref.read(applicationInfoProvider)).name;
 
 String _stamp(DateTime time) =>
     '${time.year}-${time.month.toString().padLeft(2, '0')}-${time.day.toString().padLeft(2, '0')}';
@@ -68,7 +75,8 @@ Future<void> confirmAndApplySettings(BuildContext context, WidgetRef ref, Settin
     builder: (context) => ImportSettingsDialog(bundle: bundle),
   );
   if (chosen == null || chosen.isEmpty) return;
-  await bundle.writeTo(ref.read(sharedPreferencesProvider), chosen);
+  ref.read(clientSettingsProvider.notifier).saveNow();
+  await bundle.writeTo(ref.read(sharedPreferencesProvider), chosen, kind: _kind(ref));
   await ref.read(sharedUtilityProvider).loadSettings();
   ref.read(languagePreferencesProvider.notifier).reload();
   reloadMemoryStores(ref.read);

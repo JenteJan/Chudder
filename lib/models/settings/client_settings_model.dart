@@ -441,8 +441,8 @@ class Vector2 {
 
   factory Vector2.fromMap(Map<String, dynamic> map) {
     return Vector2(
-      x: map['x'] as double,
-      y: map['y'] as double,
+      x: (map['x'] as num).toDouble(),
+      y: (map['y'] as num).toDouble(),
     );
   }
 

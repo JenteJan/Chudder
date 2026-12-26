@@ -122,14 +122,15 @@ class SubtitleSettingsModel {
     final untouchedEdges = map['outlineSize'] == _oldDefaultOutline && map['shadow'] == _oldDefaultShadow;
     if (untouchedEdges) map = {...map}..remove('outlineSize')..remove('shadow');
     return const SubtitleSettingsModel().copyWith(
-      fontSize: map['fontSize'] as double?,
+      // The browser writes 60.0 as 60, which reads back as a whole number.
+      fontSize: (map['fontSize'] as num?)?.toDouble(),
       fontWeight: FontWeight.values.firstWhereOrNull((element) => element.value == map['fontWeight'] as int?),
-      verticalOffset: map['verticalOffset'] as double?,
+      verticalOffset: (map['verticalOffset'] as num?)?.toDouble(),
       color: colorFromJson(map['color']),
       outlineColor: colorFromJson(map['outlineColor']),
-      outlineSize: map['outlineSize'] as double?,
+      outlineSize: (map['outlineSize'] as num?)?.toDouble(),
       backGroundColor: colorFromJson(map['backGroundColor']),
-      shadow: map['shadow'] as double?,
+      shadow: (map['shadow'] as num?)?.toDouble(),
     );
   }
 

@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:developer';
-import 'dart:ui' show Locale, IsolateNameServer;
+import 'dart:ui' show IsolateNameServer, Locale, PlatformDispatcher;
 
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:workmanager/workmanager.dart';
@@ -15,6 +15,7 @@ import 'package:chudder/providers/shared_provider.dart';
 import 'package:chudder/seerr/seerr_chopper_service.dart';
 import 'package:chudder/seerr/seerr_models.dart';
 import 'package:chudder/services/notification_service.dart';
+import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/util/notification_helpers.dart';
 
 const String updateTaskName = 'uk.jentejan.chudder.update_notifications_check';
@@ -63,7 +64,9 @@ Future<LastSeenNotificationsModel?> performHeadlessUpdateCheck(
     Locale workerLocale = const Locale('en');
     try {
       final clientSettingsJson = sharedHelper.clientSettings;
-      workerLocale = clientSettingsJson.selectedLocale ?? workerLocale;
+      // As the app picks its language, whose the system's is until one is
+      // chosen.
+      workerLocale = supportedLocaleFor(clientSettingsJson.selectedLocale ?? PlatformDispatcher.instance.locale);
     } catch (e) {
       log('Error loading client locale for notifications: $e');
     }

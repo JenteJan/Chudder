@@ -14,7 +14,6 @@ import 'package:chudder/models/settings/key_combinations.dart';
 import 'package:chudder/models/settings/library_view_type.dart';
 import 'package:chudder/providers/arguments_provider.dart';
 import 'package:chudder/providers/shared_provider.dart';
-import 'package:chudder/providers/update_notifications_provider.dart';
 import 'package:chudder/util/custom_cache_manager.dart';
 import 'package:chudder/util/custom_color_themes.dart';
 import 'package:chudder/util/debouncer.dart';
@@ -45,7 +44,19 @@ class ClientSettingsNotifier extends StateNotifier<ClientSettingsModel> {
   @override
   set state(ClientSettingsModel value) {
     super.state = value;
-    _debouncer.run(() => ref.read(sharedUtilityProvider).clientSettings = state);
+    _unsaved = true;
+    _debouncer.run(saveNow);
+  }
+
+  bool _unsaved = false;
+
+  /// Stores a change still waiting for the debouncer: for whoever reads the
+  /// stored settings next.
+  void saveNow() {
+    if (!_unsaved) return;
+    _unsaved = false;
+    _debouncer.cancel();
+    ref.read(sharedUtilityProvider).clientSettings = state;
   }
 
   Future<void> initialize(ClientSettingsModel value) async {
@@ -135,10 +146,8 @@ class ClientSettingsNotifier extends StateNotifier<ClientSettingsModel> {
 
   void setTimeOut(Duration? duration) => state = state.copyWith(timeOut: duration);
 
-  void setUpdateNotificationsInterval(Duration duration) {
-    state = state.copyWith(updateNotificationsInterval: duration);
-    ref.read(updateNotificationsProvider).registerBackgroundTask();
-  }
+  void setUpdateNotificationsInterval(Duration duration) =>
+      state = state.copyWith(updateNotificationsInterval: duration);
 
   void setBlurEpisodes(bool value) => state = state.copyWith(blurUpcomingEpisodes: value);
 

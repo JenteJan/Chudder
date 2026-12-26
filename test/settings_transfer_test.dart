@@ -59,6 +59,39 @@ void main() {
     expect(jsonDecode(preferences.getString('homeSettings')!)['nextUp'], isTrue);
   });
 
+  test('sizes come only from a device of the same kind', () async {
+    SharedPreferences.setMockInitialValues({
+      'clientSettings': jsonEncode({'posterSize': 1.4, 'maxConcurrentDownloads': 3}),
+      'subtitleSettings': jsonEncode({'fontSize': 90.0}),
+    });
+    final preferences = await SharedPreferences.getInstance();
+    final file = SettingsBundle.collect(preferences, device: 'desk', kind: 'desktop').encode();
+    const both = {SettingsSection.app, SettingsSection.subtitles};
+
+    Future<(Object?, Object?, Object?)> takenBy(String kind, String file, {bool own = true}) async {
+      SharedPreferences.setMockInitialValues({
+        if (own) 'clientSettings': jsonEncode({'posterSize': 0.8, 'maxConcurrentDownloads': 1}),
+        if (own) 'subtitleSettings': jsonEncode({'fontSize': 40.0}),
+      });
+      final here = await SharedPreferences.getInstance();
+      await SettingsBundle.decode(file)!.writeTo(here, both, kind: kind);
+      final app = jsonDecode(here.getString('clientSettings')!);
+      return (
+        app['posterSize'],
+        jsonDecode(here.getString('subtitleSettings')!)['fontSize'],
+        app['maxConcurrentDownloads'],
+      );
+    }
+
+    expect(await takenBy('desktop', file), (1.4, 90.0, 3));
+    expect(await takenBy('phone', file), (0.8, 40.0, 3));
+    // Nothing of its own yet: the file's is better than none.
+    expect(await takenBy('phone', file, own: false), (1.4, 90.0, 3));
+    // From before files said their kind.
+    final older = jsonEncode(jsonDecode(file)..remove('kind'));
+    expect(await takenBy('desktop', older), (0.8, 40.0, 3));
+  });
+
   test('anything else is not taken for an export', () {
     expect(SettingsBundle.decode('{"settings": {}}'), isNull);
     expect(SettingsBundle.decode('not json at all'), isNull);

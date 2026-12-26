@@ -14,6 +14,7 @@ import 'package:chudder/providers/api_provider.dart';
 import 'package:chudder/providers/connectivity_provider.dart';
 import 'package:chudder/providers/hidden_series_provider.dart';
 import 'package:chudder/providers/subtitles/subtitle_timing_memory.dart';
+import 'package:chudder/providers/settings/client_settings_provider.dart';
 import 'package:chudder/providers/settings/language_preferences_provider.dart';
 import 'package:chudder/providers/saved_library_filters_provider.dart';
 import 'package:chudder/providers/shared_provider.dart';
@@ -27,12 +28,18 @@ import 'package:chudder/util/settings_transfer.dart';
 final _log = Logger('SettingsSync');
 
 class _PrefsStore implements SyncLocalStore {
-  _PrefsStore(this.preferences);
+  _PrefsStore(this.preferences, this.ref);
 
   final SharedPreferences preferences;
+  final Ref ref;
 
   @override
-  String? getString(String key) => preferences.getString(key);
+  String? getString(String key) {
+    // The app's settings are stored a second after the last change; read
+    // before that, the change was lost to what the sync stored.
+    if (key == SettingsSection.app.key) ref.read(clientSettingsProvider.notifier).saveNow();
+    return preferences.getString(key);
+  }
 
   @override
   Future<void> setString(String key, String value) => preferences.setString(key, value);
@@ -133,10 +140,11 @@ class SettingsSyncNotifier extends StateNotifier<SettingsSyncState> {
   static const pushDelay = Duration(seconds: 4);
 
   late final SyncEngine _engine = SyncEngine(
-    local: _PrefsStore(ref.read(sharedPreferencesProvider)),
+    local: _PrefsStore(ref.read(sharedPreferencesProvider), ref),
     remote: _AccountRemote(ref),
     kind: currentDeviceKind(ref.read(applicationInfoProvider)),
     userId: userId,
+    onPulled: _reload,
   );
 
   Future<void>? _running;
@@ -197,7 +205,10 @@ class SettingsSyncNotifier extends StateNotifier<SettingsSyncState> {
     final outcome = await _engine.sync(state.setup, deviceName: deviceName, deviceKind: deviceKind);
     if (!mounted) return;
     _saveSetup(outcome.setup);
-    await _reload(outcome.pulled, memories: outcome.memoriesChanged);
+    if (outcome.memoriesChanged) {
+      ref.read(languagePreferencesProvider.notifier).reload();
+      reloadMemoryStores(ref.read);
+    }
     final profile = outcome.record?.profile(outcome.setup.profileId);
     // What this device changed itself - an undo or a restore made here, come
     // back on the sync after - is no news to it.
@@ -220,13 +231,11 @@ class SettingsSyncNotifier extends StateNotifier<SettingsSyncState> {
   }
 
   /// Reads settings stored by a sync into the running app.
-  Future<void> _reload(Set<SettingsSection> sections, {required bool memories}) async {
-    if (sections.isEmpty && !memories) return;
+  Future<void> _reload(Set<SettingsSection> sections) async {
+    if (sections.isEmpty || !mounted) return;
     await ref.read(sharedUtilityProvider).loadSettings();
-    if (sections.contains(SettingsSection.languages) || memories) {
-      ref.read(languagePreferencesProvider.notifier).reload();
-    }
-    if (memories) reloadMemoryStores(ref.read);
+    if (!mounted) return;
+    if (sections.contains(SettingsSection.languages)) ref.read(languagePreferencesProvider.notifier).reload();
   }
 
   /// A memory changed here that the account's other devices should have
@@ -289,7 +298,7 @@ class SettingsSyncNotifier extends StateNotifier<SettingsSyncState> {
   Future<SyncError?> takeOnce(String profileId) async {
     final result = await _engine.takeOnce(profileId);
     if (!mounted) return result.error;
-    await _reload(result.taken, memories: false);
+    await _reload(result.taken);
     if (result.taken.isNotEmpty) {
       final profile = state.record?.profile(profileId);
       state = state.copyWith(taken: (sections: result.taken, by: profile?.name ?? '', at: DateTime.now()));

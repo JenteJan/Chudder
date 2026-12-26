@@ -14,6 +14,17 @@ extension BuildContextExtension on BuildContext {
   AppLocalizations get localized => readingIn ?? AppLocalizations.of(this);
 }
 
+/// The language the app has for [locale]: that very one, else the same
+/// language from another region, else English.
+Locale supportedLocaleFor(Locale? locale) {
+  const supported = AppLocalizations.supportedLocales;
+  if (supported.contains(locale)) return locale!;
+  return supported.firstWhere(
+    (candidate) => candidate.languageCode == locale?.languageCode,
+    orElse: () => const Locale('en'),
+  );
+}
+
 /// While set, every [BuildContextExtension.localized] answers in this
 /// language instead of the page's. Only for reading widgets that are built and
 /// never shown - the settings search reads every row in English too, so

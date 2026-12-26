@@ -39,7 +39,7 @@ enum SettingsSection {
 
 /// Settings exported from one Chudder, to be read into another.
 class SettingsBundle {
-  const SettingsBundle({required this.exportedAt, required this.device, required this.sections});
+  const SettingsBundle({required this.exportedAt, required this.device, required this.sections, this.kind});
 
   static const format = 'chudder-settings';
   static const version = 1;
@@ -49,6 +49,10 @@ class SettingsBundle {
   /// Where it was exported from, to recognise it by: "1.2.0 (Windows)".
   final String device;
 
+  /// The kind of device it was exported from (a DeviceKind's name), null in
+  /// a file from before that was written down.
+  final String? kind;
+
   /// The stored value per section, as JSON.
   final Map<SettingsSection, Object?> sections;
 
@@ -57,6 +61,7 @@ class SettingsBundle {
         'version': version,
         'exportedAt': exportedAt.toIso8601String(),
         'device': device,
+        if (kind != null) 'kind': kind,
         'settings': {for (final entry in sections.entries) entry.key.key: entry.value},
       });
 
@@ -74,6 +79,7 @@ class SettingsBundle {
       return SettingsBundle(
         exportedAt: DateTime.tryParse('${map['exportedAt']}') ?? DateTime.now(),
         device: '${map['device'] ?? ''}',
+        kind: map['kind'] as String?,
         sections: sections,
       );
     } catch (_) {
@@ -82,7 +88,7 @@ class SettingsBundle {
   }
 
   /// What this device has stored now.
-  static SettingsBundle collect(SharedPreferences preferences, {required String device}) {
+  static SettingsBundle collect(SharedPreferences preferences, {required String device, String? kind}) {
     final sections = <SettingsSection, Object?>{};
     for (final section in SettingsSection.values) {
       final stored = preferences.getString(section.key);
@@ -99,21 +105,24 @@ class SettingsBundle {
       }
       sections[section] = value;
     }
-    return SettingsBundle(exportedAt: DateTime.now(), device: device, sections: sections);
+    return SettingsBundle(exportedAt: DateTime.now(), device: device, kind: kind, sections: sections);
   }
 
   /// Stores [only] of these sections over this device's, keeping each
-  /// section's [SettingsSection.deviceOnly] fields as they were here. The
-  /// providers still hold the old values: read them in again afterwards.
-  Future<void> writeTo(SharedPreferences preferences, Set<SettingsSection> only) async {
+  /// section's [SettingsSection.deviceOnly] fields as they were here, and
+  /// what each kind of device has its own of unless the file comes from
+  /// [kind], this device's. The providers still hold the old values: read
+  /// them in again afterwards.
+  Future<void> writeTo(SharedPreferences preferences, Set<SettingsSection> only, {String? kind}) async {
     for (final section in only) {
       if (!sections.containsKey(section)) continue;
       var value = sections[section];
-      if (value is Map && section.deviceOnly.isNotEmpty) {
+      if (value is Map) {
         final current = _decodedMap(preferences.getString(section.key));
+        final sameKind = this.kind != null && this.kind == kind;
         value = {
           ...Map<String, dynamic>.from(value)..removeWhere((key, _) => section.deviceOnly.contains(key)),
-          for (final key in section.deviceOnly)
+          for (final key in {...section.deviceOnly, if (!sameKind) ...SettingFields.perKindIn(section)})
             if (current.containsKey(key)) key: current[key],
         };
       }

@@ -31,6 +31,11 @@ final notificationsProvider = StateProvider<LastSeenNotificationsModel>((ref) {
 
 class UpdateNotifications {
   UpdateNotifications(this.ref) {
+    // Set on this device or taken from another.
+    ref.listen(
+      clientSettingsProvider.select((value) => value.updateNotificationsInterval),
+      (_, _) => registerBackgroundTask(),
+    );
     ref.onDispose(() {
       _cancelDesktopChecks();
       stopWorkerListener();
@@ -57,7 +62,9 @@ class UpdateNotifications {
         .getAccounts()
         .where((a) => a.updateNotificationsEnabled || a.seerrRequestsEnabled)
         .toList();
-    if (accounts.isEmpty) {
+    // Also where they are not offered: a television that had them on before
+    // has no row left to switch them off with.
+    if (accounts.isEmpty || !ref.read(supportsNotificationsProvider)) {
       await unregisterBackgroundTask();
       return;
     }

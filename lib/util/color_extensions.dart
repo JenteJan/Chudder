@@ -21,11 +21,13 @@ Color? colorFromJson(dynamic color) {
   if (color == null) return null;
 
   if (color is Map<String, dynamic>) {
+    // The browser writes 1.0 as 1, which reads back as a whole number.
+    double channel(String name) => (color[name] as num?)?.toDouble() ?? 1.0;
     return Color.from(
-      alpha: color['alpha'] ?? 1.0,
-      red: color['red'] ?? 1.0,
-      green: color['green'] ?? 1.0,
-      blue: color['blue'] ?? 1.0,
+      alpha: channel('alpha'),
+      red: channel('red'),
+      green: channel('green'),
+      blue: channel('blue'),
     );
   }
 

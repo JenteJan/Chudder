@@ -166,19 +166,7 @@ class _FladderApp extends ConsumerWidget {
           localizationsDelegates: FladderLocalizations.localizationsDelegates,
           supportedLocales: AppLocalizations.supportedLocales,
           locale: language,
-          localeResolutionCallback: (locale, supportedLocales) {
-            const fallback = Locale('en');
-            if (locale == null) return fallback;
-            if (supportedLocales.contains(locale)) {
-              return locale;
-            }
-            final matchByLanguage = supportedLocales.firstWhere(
-              (l) => l.languageCode == locale.languageCode,
-              orElse: () => fallback,
-            );
-
-            return matchByLanguage;
-          },
+          localeResolutionCallback: (locale, _) => supportedLocaleFor(locale),
           // The whole app in one boundary a dialog's frost can be captured
           // from (see FrozenFrost).
           // The screensaver outermost: over every page, sheet and overlay.

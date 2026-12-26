@@ -55,6 +55,11 @@ class BackgroundDownloader extends _$BackgroundDownloader {
         clientSettingsProvider.select((value) => value.requireWifi),
         (_, requireWifi) => _applyWifiRequirement(downloader, requireWifi),
       );
+      // Set on this device or taken from another.
+      ref.listen(
+        clientSettingsProvider.select((value) => value.maxConcurrentDownloads),
+        (_, maxDownloads) => setMaxConcurrent(maxDownloads),
+      );
     }
     return downloader;
   }

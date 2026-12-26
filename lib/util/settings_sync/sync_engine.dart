@@ -164,11 +164,19 @@ class SyncEngine {
     DateTime Function()? clock,
     this.kind = DeviceKind.desktop,
     this.userId,
+    this.onPulled,
   }) : clock = clock ?? DateTime.now;
 
   final SyncLocalStore local;
   final SyncRemote remote;
   final DateTime Function() clock;
+
+  /// Called with the settings a sync took as soon as they are stored, for
+  /// the app to read them in. Left until the sync was done - it still has to
+  /// write to the account and read that back - a setting changed meanwhile
+  /// was stored with the old values around it, over what was just taken,
+  /// and those were sent on as a change made here.
+  final Future<void> Function(Set<SettingsSection> sections)? onPulled;
 
   /// This device's kind: the fields shared per kind (see
   /// [SettingScope.deviceKind]) travel as `field@kind`, and only this kind's
@@ -558,6 +566,8 @@ class SyncEngine {
           sections[section] = LocalSection(hash: hash, changedAt: known?.changedAt ?? at ?? now, syncedAt: at);
       }
     }
+
+    if (pulled.isNotEmpty) await onPulled?.call(pulled);
 
     var dirty = pushed.isNotEmpty;
     if (dirty && profile != null) {
