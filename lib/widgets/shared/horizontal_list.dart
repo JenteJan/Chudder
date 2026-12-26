@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -310,27 +309,56 @@ class _HorizontalListState extends ConsumerState<HorizontalList> {
     _canScrollOn.value = position.pixels < position.maxScrollExtent - 1;
   }
 
-  /// One screenful and a bit less, the same step the old header arrows took.
+  /// Where a press on an arrow is taking the row, until it is there.
+  double? _nudgeTarget;
+
+  /// A screenful along: the first card that was not whole comes to the row's
+  /// start going on, and to its end going back. Never one skipped over, and
+  /// none cut in half at the margin.
   void _nudge(int direction) {
     if (!_scrollController.hasClients) return;
     final position = _scrollController.position;
-    final itemWidth = (_firstItemWidth ?? 0) + contentPadding;
+    // From where the last press is taking it, not from where it is on the
+    // way: a second quick press used to count from halfway and got nowhere.
+    final from = _nudgeTarget ?? position.pixels;
+    final window = position.viewportDimension - widget.contentPadding.horizontal;
 
-    // As many whole items as fit, and landing on an item edge — a fixed
-    // fraction of the screen left a poster cut in half at the margin, which is
-    // the part that looked wrong next to the banner's clean steps.
-    final double target;
-    if (itemWidth > 1) {
-      final step = math.max(1, position.viewportDimension ~/ itemWidth) * itemWidth;
-      target = ((position.pixels + direction * step) / itemWidth).round() * itemWidth;
+    double target;
+    if ((_firstItemWidth ?? 0) > 1) {
+      const slack = 1.0;
+      final count = widget.items.length;
+      if (direction > 0) {
+        var index = 0;
+        while (index < count - 1 && _cumulativeOffset(index) + _itemWidth(index) <= from + window + slack) {
+          index++;
+        }
+        target = _cumulativeOffset(index);
+        // One card wider than the row is still a step on.
+        if (target <= from + slack) target = _cumulativeOffset(index + 1);
+      } else {
+        var index = count - 1;
+        while (index > 0 && _cumulativeOffset(index) >= from - slack) {
+          index--;
+        }
+        // The first that fits with that one at the row's end.
+        final end = _cumulativeOffset(index) + _itemWidth(index);
+        var first = index;
+        while (first > 0 && end - _cumulativeOffset(first - 1) <= window + slack) {
+          first--;
+        }
+        target = _cumulativeOffset(first);
+      }
     } else {
-      target = position.pixels + direction * position.viewportDimension * 0.8;
+      target = from + direction * window * 0.8;
     }
-
-    _scrollController.animateTo(
-      target.clamp(position.minScrollExtent, position.maxScrollExtent),
-      duration: const Duration(milliseconds: 250),
-      curve: Curves.easeInOutCubic,
+    target = _clampToExtent(target);
+    _nudgeTarget = target;
+    unawaited(
+      _scrollController
+          .animateTo(target, duration: const Duration(milliseconds: 250), curve: Curves.easeOutCubic)
+          .whenComplete(() {
+            if (_nudgeTarget == target) _nudgeTarget = null;
+          }),
     );
   }
 
