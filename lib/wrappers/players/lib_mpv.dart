@@ -783,7 +783,7 @@ class LibMPV extends BasePlayer implements SaysVolumeControl {
       // Nothing to draw into until the surface is there.
       final hwdecCodecs = _plan.hwdecCodecs;
       if (hwdecCodecs != null) await nativePlayer.setProperty('hwdec-codecs', hwdecCodecs);
-      await nativePlayer.setProperty('hwdec', _plan.hwdec);
+      await nativePlayer.setProperty('hwdec', _plan.layerHwdec);
       await nativePlayer.setProperty('vo', 'null');
       await nativePlayer.setProperty('vid', 'no');
       _layer = MpvLayerOutput(

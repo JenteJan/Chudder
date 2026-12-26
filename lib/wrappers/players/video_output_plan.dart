@@ -95,7 +95,8 @@ class VideoOutputPlan {
     // frame is sampled where it lies. media_kit's `auto-safe` settled on
     // `mediacodec-copy` on a Pixel 8 (every frame copied out through a
     // ByteBuffer; ~20 of 24 fps full screen). Unmeasured until a Pixel run.
-    // Hardware decoding off asks for nothing: media_kit then sets `no`.
+    // Hardware decoding off asks for nothing: media_kit then sets `no` for its
+    // texture, and the layer is given it (see [layerHwdec]).
     //
     // The layer goes wherever the picture does - the mini player, the pull
     // down, the flights between them, picture-in-picture - so only where it
@@ -136,6 +137,9 @@ class VideoOutputPlan {
   /// The hardware decoder asked for; null for media_kit's default
   /// (`auto-safe`, or `no` with hardware decoding off).
   final String? hwdec;
+
+  /// The `hwdec` mpv is given for the layer, which media_kit does not set up.
+  String get layerHwdec => hwdec ?? 'no';
 
   /// mpv's `hwdec-codecs` for the layer, null for its own list. That one leaves
   /// out MPEG-2 and MPEG-4, which then decode in software - and on a
