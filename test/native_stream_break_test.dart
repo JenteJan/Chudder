@@ -82,6 +82,21 @@ void main() {
     expect((state.playing, state.buffering, state.completed, state.position), (true, true, false, _place));
   });
 
+  test('a volume of 0 to 100 reaches Media3 as its 0 to 1', () async {
+    final sent = <Object?>[];
+    messenger.setMockDecodedMessageHandler<Object?>(
+      const BasicMessageChannel<Object?>('${_channel}setVolume', VideoPlayerApi.pigeonChannelCodec),
+      (message) async {
+        sent.add((message! as List).single);
+        return <Object?>[null];
+      },
+    );
+    for (final level in [100.0, 40.0, 0.0]) {
+      await player.setVolume(level);
+    }
+    expect(sent, [1.0, 0.4, 0.0]);
+  });
+
   test('the next episode, begun by itself with the server away, waits for it', () async {
     player.goesOn = true;
     await load();

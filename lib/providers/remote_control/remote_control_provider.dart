@@ -221,16 +221,22 @@ class RemoteControlReceiver implements RemoteControlActions {
       case GeneralCommandType.setvolume:
         final level = command.intArgument('Volume');
         if (level != null) volume.setVolume(level.toDouble());
+        _reportVolume();
       case GeneralCommandType.volumeup:
         volume.steppedVolume(5);
+        _reportVolume();
       case GeneralCommandType.volumedown:
         volume.steppedVolume(-5);
+        _reportVolume();
       case GeneralCommandType.mute:
         if (current > 0) volume.toggleMute();
+        _reportVolume();
       case GeneralCommandType.unmute:
         if (current <= 0) volume.toggleMute();
+        _reportVolume();
       case GeneralCommandType.togglemute:
         volume.toggleMute();
+        _reportVolume();
       case GeneralCommandType.setaudiostreamindex:
         final index = command.intArgument('Index');
         final audio = index == null ? null : audioTrackWithIndex(ref.read, index);
@@ -255,7 +261,17 @@ class RemoteControlReceiver implements RemoteControlActions {
     }
   }
 
+  Timer? _volumeReport;
+
+  /// Reports the volume another app set once it holds still: a slider sends a
+  /// run of them.
+  void _reportVolume() {
+    _volumeReport?.cancel();
+    _volumeReport = Timer(const Duration(milliseconds: 300), () => ref.read(videoPlayerProvider.notifier).reportNow());
+  }
+
   void dispose() {
+    _volumeReport?.cancel();
     _messages?.cancel();
     _states?.cancel();
   }

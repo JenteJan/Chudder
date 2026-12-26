@@ -70,6 +70,7 @@ import 'package:chudder/wrappers/players/playback_diagnostics.dart';
 import 'package:chudder/wrappers/players/mpv_sound.dart';
 import 'package:chudder/wrappers/players/upscaling_guard.dart';
 import 'package:chudder/wrappers/players/mpv_start_tracks.dart';
+import 'package:chudder/wrappers/players/passthrough_volume.dart';
 import 'package:chudder/wrappers/players/video_hole.dart';
 
 // Lands in cast_log.txt, where the subtitle picker's choices can be read
@@ -1445,18 +1446,42 @@ class LibMPV extends BasePlayer {
         (error) => _log.warning('passthrough: decoding locally after output query failed: $error'),
       );
     }
-    if (!listEquals(formats, _passthroughInEffect)) {
+    _passthroughOffered = formats;
+    final passed = _passthroughVolume.decodes ? const <String>[] : formats;
+    if (!listEquals(passed, _passthroughInEffect)) {
       String named(List<String> list) => list.isEmpty ? 'none' : list.join(',');
-      _log.info('passthrough: ${named(formats)} (was ${named(_passthroughInEffect)})');
+      _log.info('passthrough: ${named(passed)} (was ${named(_passthroughInEffect)})');
     }
     try {
       for (final MapEntry(:key, :value) in mpvPassthroughOptions(formats, defaultTargetPlatform).entries) {
-        await native.setProperty(key, value);
-        if (key == 'audio-spdif') _passthroughInEffect = formats;
+        await native.setProperty(key, key == 'audio-spdif' ? passed.join(',') : value);
+        if (key == 'audio-spdif') _passthroughInEffect = passed;
       }
     } catch (error) {
       log('LibMPV: passthrough not set: $error');
     }
+  }
+
+  /// The volume went under 100, or back to it: surround sound that was passed
+  /// through is decoded from here on, or passed through again (see
+  /// [PassthroughVolume]). mpv reopens the track's decoder and output for it
+  /// by itself, in the middle of a film.
+  Future<void> _passthroughForVolume() async {
+    final platform = _player?.platform;
+    if (kIsWeb || platform is! mpv.NativePlayer || _passthroughOffered.isEmpty) return;
+    final passed = _passthroughVolume.decodes ? const <String>[] : _passthroughOffered;
+    if (listEquals(passed, _passthroughInEffect)) return;
+    _passthroughInEffect = passed;
+    // A filter left on over a passed through track is no sound at all, so
+    // they come off before it and go on after.
+    if (passed.isNotEmpty) await _applySound();
+    try {
+      await (platform as dynamic).setProperty('audio-spdif', passed.join(','));
+      _log.info('passthrough: ${passed.isEmpty ? 'decoding, for the volume' : passed.join(',')}');
+    } catch (error) {
+      _log.warning('passthrough not changed for the volume: $error');
+    }
+    if (passed.isEmpty) await _applySound();
   }
 
   /// What mpv's audio output was opened for last, for the log.
@@ -2944,6 +2969,10 @@ class LibMPV extends BasePlayer {
   /// Last audio-spdif setting accepted by mpv, independent of receiver lock.
   List<String> _passthroughInEffect = const [];
 
+  /// The formats the output takes: in effect while the volume is at 100.
+  List<String> _passthroughOffered = const [];
+  final _passthroughVolume = PassthroughVolume();
+
   /// What the sound settings last set on mpv.
   MpvSound _soundApplied = MpvSound.none;
 
@@ -3465,7 +3494,9 @@ class LibMPV extends BasePlayer {
     _fadeTimer?.cancel();
     _preferredVolume = volume.clamp(0.0, VideoPlayerSettingsModel.boostedVolumeMax);
     if (fadingOut) await _player?.pause();
+    final passthroughChanged = _passthroughVolume.set(_preferredVolume);
     await _player?.setVolume(_preferredVolume);
+    if (passthroughChanged) await _passthroughForVolume();
   }
 
   @override

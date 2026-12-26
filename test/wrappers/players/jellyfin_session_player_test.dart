@@ -21,6 +21,9 @@ class _FakeLink implements JellyfinSessionLink {
   final plays = <Map<String, Object?>>[];
   final arguments = <Map<String, String>>[];
   bool closed = false;
+
+  /// How long the server takes over a command.
+  Duration answersIn = Duration.zero;
   final _updates = StreamController<SessionInfoDto?>.broadcast();
 
   void session(SessionInfoDto? session) => _updates.add(session);
@@ -55,6 +58,7 @@ class _FakeLink implements JellyfinSessionLink {
   Future<void> command(GeneralCommandType command, [Map<String, String> arguments = const {}]) async {
     sent.add(command.value!);
     this.arguments.add(arguments);
+    if (answersIn > Duration.zero) await Future<void>.delayed(answersIn);
   }
 
   @override
@@ -169,6 +173,18 @@ void main() {
     expect(player.remoteVolumeLevel, 40);
   });
 
+  test('a drag of the volume sends one at a time, and the last level last', () async {
+    link.answersIn = const Duration(milliseconds: 20);
+    for (var level = 90; level >= 40; level -= 5) {
+      unawaited(player.setVolume(level.toDouble()));
+    }
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+    expect(link.arguments, [
+      {'Volume': '90'},
+      {'Volume': '40'},
+    ]);
+  });
+
   test('pause, seek and volume go over as commands; a seek is not undone by a report from before it', () async {
     await load();
     link.session(_session(item: 'ep-1', position: 100));
@@ -182,6 +198,8 @@ void main() {
 
     expect(link.sent, ['PlayNow', 'Pause', 'Seek 1800', 'SetVolume']);
     expect(link.arguments.last, {'Volume': '35'});
+    await player.setVolume(1);
+    expect(link.arguments.last, {'Volume': '1'}, reason: 'the quietest step, not full');
     expect(player.lastState.position, const Duration(minutes: 30));
     expect(player.lastState.playing, isFalse);
   });

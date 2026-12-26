@@ -326,10 +326,27 @@ class JellyfinSessionPlayer extends BasePlayer implements ServerItemPlayer {
   @override
   Future<void> setVolume(double volume) async {
     if (_volumeControl.value == RemoteVolumeControl.fixed) return;
-    final level = (volume > 1 ? volume : volume * 100).round().clamp(0, 100);
+    final level = volume.round().clamp(0, 100);
     _volumeLevel = level;
-    await _guard('SetVolume', () => link.command(GeneralCommandType.setvolume, {'Volume': '$level'}));
+    _volumeToSend = level;
+    if (_sendingVolume) return;
+    _sendingVolume = true;
+    try {
+      while (_volumeToSend != null) {
+        final next = _volumeToSend;
+        _volumeToSend = null;
+        await _guard('SetVolume', () => link.command(GeneralCommandType.setvolume, {'Volume': '$next'}));
+      }
+    } finally {
+      _sendingVolume = false;
+    }
   }
+
+  /// One volume on its way at a time, then the latest: a drag of the slider
+  /// sent a request every few milliseconds, which could arrive in any order,
+  /// and an earlier level had the last word.
+  int? _volumeToSend;
+  bool _sendingVolume = false;
 
   // Nothing to say the speed with.
   @override

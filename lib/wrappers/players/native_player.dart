@@ -202,7 +202,9 @@ class NativePlayer extends BasePlayer implements VideoPlayerListenerCallback {
 
   @override
   Future<void> setVolume(double volume) async {
-    return player.setVolume(volume);
+    // Media3 counts from 0 to 1 and takes anything above for full: given the
+    // app's 0 to 100, every level but silence sounded the same.
+    return player.setVolume((volume / 100).clamp(0.0, 1.0));
   }
 
   @override

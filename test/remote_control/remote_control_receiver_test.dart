@@ -21,6 +21,7 @@ import 'package:chudder/providers/remote_control/remote_control_provider.dart';
 import 'package:chudder/providers/service_provider.dart';
 import 'package:chudder/providers/settings/video_player_settings_provider.dart';
 import 'package:chudder/providers/shared_provider.dart';
+import 'package:chudder/providers/video_player_provider.dart';
 import 'package:chudder/providers/websocket/jellyfin_websocket.dart';
 import 'package:chudder/providers/websocket/jellyfin_websocket_provider.dart';
 import 'package:chudder/screens/login/lock_screen.dart';
@@ -74,6 +75,16 @@ class _Socket extends JellyfinWebSocketController {
   void deliver(Map<String, dynamic> frame) => _messages.add(frame);
 }
 
+/// Counts the reports asked for, with the volume each would carry.
+class _Player extends VideoPlayerNotifier {
+  _Player(super.ref);
+
+  final reported = <double>[];
+
+  @override
+  void reportNow() => reported.add(ref.read(videoPlayerSettingsProvider).internalVolume);
+}
+
 final _incognito = StateProvider<bool>((ref) => false);
 
 List<Map<String, dynamic>> get _capabilityPosts => [
@@ -86,6 +97,7 @@ Future<void> _settle() => Future<void>.delayed(const Duration(milliseconds: 20))
 void main() {
   late ProviderContainer container;
   late _Socket socket;
+  late _Player player;
 
   setUp(() async {
     _requests.clear();
@@ -98,6 +110,7 @@ void main() {
         sharedPreferencesProvider.overrideWithValue(preferences),
         jellyApiProvider.overrideWith(_Api.new),
         jellyfinWebSocketControllerProvider.overrideWith(() => socket = _Socket()),
+        videoPlayerProvider.overrideWith((ref) => player = _Player(ref)),
         incognitoProvider.overrideWith((ref) => ref.watch(_incognito)),
       ],
     );
@@ -161,6 +174,24 @@ void main() {
     container.read(lockScreenActiveProvider.notifier).state = false;
     await _settle();
     expect(runs, ['play film']);
+  });
+
+  test('a volume set from another app is reported back at once, once for a whole drag', () async {
+    container.read(remoteControlProvider);
+    container.read(videoPlayerProvider);
+    for (final level in ['80', '60', '45']) {
+      socket.deliver({
+        'MessageType': 'GeneralCommand',
+        'Data': {
+          'Name': 'SetVolume',
+          'Arguments': {'Volume': level},
+        },
+      });
+      await _settle();
+    }
+    expect(container.read(videoPlayerSettingsProvider).internalVolume, 45);
+    await Future<void>.delayed(const Duration(milliseconds: 500));
+    expect(player.reported, [45], reason: "the other app's slider goes by what is reported");
   });
 
   test('"Let other apps control this device" off: nothing offered at once, and no command taken', () async {

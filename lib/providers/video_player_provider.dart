@@ -981,6 +981,17 @@ class VideoPlayerNotifier extends StateNotifier<MediaControlsWrapper> {
     }
   }
 
+  /// Tells the server how it stands here right now, between the reports that
+  /// go with the position: another app that set the volume shows the last one
+  /// reported, and put its slider back until the next came.
+  void reportNow() {
+    if (!state.hasPlayer || state.remoteReportsProgress) return;
+    final current = playbackState;
+    if (current.state == VideoPlayerState.disposed) return;
+    final position = _openingAt ?? state.reloadPosition(current.position);
+    ref.read(playBackModel)?.updatePlaybackPosition(position, current.playing, ref);
+  }
+
   Future<void> updatePosition(Duration event) async {
     if (!state.hasPlayer) return;
     // The local player can emit stale/jittery positions while paused, so ignore
