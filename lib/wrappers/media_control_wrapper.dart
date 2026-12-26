@@ -66,6 +66,7 @@ import 'package:chudder/wrappers/players/native_player.dart';
 import 'package:chudder/wrappers/players/player_states.dart';
 import 'package:chudder/wrappers/players/stream_break.dart';
 import 'package:chudder/wrappers/players/remote_device.dart';
+import 'package:chudder/wrappers/players/subtitle_server_copy.dart';
 import 'package:chudder/providers/track_selection.dart';
 import 'package:chudder/screens/video_player/components/subtitle_layer.dart';
 import 'package:chudder/screens/video_player/video_player_route.dart';
@@ -571,6 +572,7 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
     }
 
     _player = newPlayer;
+    if (newPlayer is LibMPV) newPlayer.subtitleCopyAddress = subtitleCopyAddress;
     // Whatever this player plays is a start of its own for the system.
     _mediaKeysTaken = false;
     _watchedVolumeControl?.removeListener(_onVolumeControl);
@@ -2376,6 +2378,19 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
     }
     return index;
   }
+
+  /// Where the server hands out [stream] of [playback], a text track inside
+  /// the film, as a file (see [pickSubtitleServerCopy]).
+  @visibleForTesting
+  String? subtitleCopyAddress(PlaybackModel playback, SubStreamModel stream) => !hasSubtitleServerCopy(playback, stream)
+      ? null
+      : subtitleStreamUrl(
+          ref,
+          itemId: playback.item.id,
+          mediaSourceId: playback.mediaSourceId,
+          index: stream.index,
+          extension: 'srt',
+        );
 
   /// Whether a PGS track is the app's to draw rather than the player's.
   bool get _appDrawsPictureSubtitles => !isCasting && (_player?.subtitlesInApp ?? false);

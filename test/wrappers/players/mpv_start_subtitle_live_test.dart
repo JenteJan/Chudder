@@ -17,6 +17,7 @@ import 'package:media_kit/media_kit.dart';
 
 import 'package:chudder/wrappers/players/lib_mpv.dart';
 import 'package:chudder/wrappers/players/mpv_file_opening.dart';
+import 'package:chudder/wrappers/players/subtitle_server_copy.dart';
 
 final _libmpv = Platform.environment['CHUDDER_TEST_LIBMPV'];
 
@@ -296,6 +297,37 @@ void main() {
       await opening.untilOpened();
       await native.setProperty('sid', id);
       await expectOn(id, external: true, text: 'FILE NEXT TO THE FILM');
+    });
+
+    test('a switch in the film by the server\'s copy: the film plays on while it comes', () async {
+      await openFilm(sid: '2');
+      server.release('film.mkv');
+      await opening.untilOpened();
+      Future<SubtitleCopyPick> pick(Duration patience) => pickSubtitleServerCopy(
+        address: '${server.base}/file.srt',
+        started: true,
+        trackId: '1',
+        property: native.getProperty,
+        load: (_) => addFile(),
+        select: (id) => native.setProperty('sid', id),
+        overtaken: () => false,
+        patience: patience,
+      );
+      await native.setProperty('sid', '2');
+      Future<double> place() async => double.tryParse(await native.getProperty('time-pos')) ?? 0;
+      while (await place() < 0.3) {
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      }
+      // Not in time: the film has played on, and another call is answered.
+      final before = await place();
+      expect(await pick(const Duration(seconds: 1)), SubtitleCopyPick.notUsed);
+      final after = await place();
+      expect(after - before, greaterThan(0.7));
+      expect(await native.getProperty('current-tracks/sub/id'), '2');
+      server.release('file.srt');
+      expect(await pick(const Duration(seconds: 3)), SubtitleCopyPick.selected);
+      expect(await native.getProperty('current-tracks/sub/external'), 'yes');
+      expect(await native.getProperty('paused-for-cache'), 'no');
     });
 
     test('a text track in the film, opened on it', () async {

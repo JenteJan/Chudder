@@ -71,6 +71,7 @@ import 'package:chudder/wrappers/players/mpv_sound.dart';
 import 'package:chudder/wrappers/players/upscaling_guard.dart';
 import 'package:chudder/wrappers/players/mpv_start_tracks.dart';
 import 'package:chudder/wrappers/players/passthrough_volume.dart';
+import 'package:chudder/wrappers/players/subtitle_server_copy.dart';
 import 'package:chudder/wrappers/players/video_hole.dart';
 
 // Lands in cast_log.txt, where the subtitle picker's choices can be read
@@ -386,6 +387,10 @@ class LibMPV extends BasePlayer {
   LibMPV({this.mayUseLayer = false});
 
   final bool mayUseLayer;
+
+  /// Where a text track inside the film can be had as a file, for a switch
+  /// that does not hold the film up (see [pickSubtitleServerCopy]).
+  SubtitleCopyAddress? subtitleCopyAddress;
 
   mpv.Player? _player;
   VideoController? _controller;
@@ -2760,14 +2765,7 @@ class LibMPV extends BasePlayer {
       return;
     }
     final native = player.platform as dynamic;
-    // A block, not an arrow: `remove` hands back what it removed - this very
-    // future - and whenComplete waits for a future its callback returns, so
-    // the pick waited on itself for good. Every film with a subtitle file
-    // never finished its track picks, and a group start never said Ready.
-    final adding = _loadingSubtitles[tag] ??= _addSubtitleFile(native, stream.url!, tag).whenComplete(() {
-      _loadingSubtitles.remove(tag);
-    });
-    final id = await adding;
+    final id = await _loadSubtitleFile(native, stream.url!, tag);
     // In before mpv had read the film, the file is only remembered as the
     // pick, and opening the film can set that back to mpv's own (see
     // [MpvFileOpening]): a television played on with no subtitle.
@@ -2840,6 +2838,44 @@ class LibMPV extends BasePlayer {
   /// Subtitle files mpv is fetching, by tag: a second pick of the same file
   /// waits for the first to land instead of adding it again.
   final Map<String, Future<String?>> _loadingSubtitles = {};
+
+  /// [_addSubtitleFile], once at a time for a [tag].
+  Future<String?> _loadSubtitleFile(dynamic native, String url, String tag) =>
+      // A block, not an arrow: `remove` hands back what it removed - this very
+      // future - and whenComplete waits for a future its callback returns, so
+      // the pick waited on itself for good. Every film with a subtitle file
+      // never finished its track picks, and a group start never said Ready.
+      _loadingSubtitles[tag] ??= _addSubtitleFile(native, url, tag).whenComplete(() {
+        _loadingSubtitles.remove(tag);
+      });
+
+  /// Picks [stream], [track] in the film, by the server's copy of it (see
+  /// [pickSubtitleServerCopy]).
+  Future<SubtitleCopyPick> _pickServerCopy(
+    SubStreamModel stream,
+    mpv.SubtitleTrack track,
+    PlaybackModel playbackModel,
+    int pick,
+  ) async {
+    final player = _player;
+    if (player == null || player.platform is! mpv.NativePlayer) return SubtitleCopyPick.notUsed;
+    final native = player.platform as dynamic;
+    final result = await pickSubtitleServerCopy(
+      address: subtitleCopyAddress?.call(playbackModel, stream),
+      started: !_opening.isOpening && _openTiming.started,
+      trackId: track.id,
+      property: _property,
+      load: (address) async {
+        final tag = loadedSubtitleTag(stream, generation: _subtitleGeneration);
+        return subTracks.firstWhereOrNull((track) => track.title == tag)?.id ??
+            await _loadSubtitleFile(native, address, tag);
+      },
+      select: (id) => _subtitleStep('select the copy (sid=$id)', native.setProperty('sid', id) as Future<void>),
+      overtaken: () => pick != _subtitlePick || !identical(player, _player),
+    );
+    if (result == SubtitleCopyPick.selected) _log.info('Subtitle ${stream.index} by the server\'s copy');
+    return result;
+  }
 
   /// Adds the file at [url] as a subtitle track tagged [tag], unselected, and
   /// returns mpv's id for it; null when it could not be had (the file went
@@ -2918,7 +2954,13 @@ class LibMPV extends BasePlayer {
     }
 
     final track = trackIndex == null ? null : tracks.elementAtOrNull(trackIndex);
-    if (track != null) {
+    final copy = track == null
+        ? SubtitleCopyPick.notUsed
+        : await _pickServerCopy(wantedSubtitle, track, playbackModel, pick);
+    if (copy == SubtitleCopyPick.overtaken) return wantedSubtitle.index;
+    if (copy == SubtitleCopyPick.selected) {
+      // On, next to the film.
+    } else if (track != null) {
       await _subtitleStep('select track ${track.id}', _player?.setSubtitleTrack(track) ?? Future<void>.value());
     } else if (choice.loadFile) {
       await _selectExternalSubtitle(wantedSubtitle, pick);

@@ -105,10 +105,15 @@ class MpvOpenTiming {
   Stopwatch? _since;
   int? _loadedMs;
 
+  /// Whether the last file opened has begun to play.
+  bool get started => _started;
+  bool _started = false;
+
   /// A file is about to be opened.
   void begin() {
     _since = Stopwatch()..start();
     _loadedMs = null;
+    _started = false;
   }
 
   /// mpv's `file-loaded`.
@@ -123,6 +128,7 @@ class MpvOpenTiming {
     final since = _since;
     if (since == null) return null;
     _since = null;
+    _started = true;
     final loaded = _loadedMs == null ? '' : 'file in after ${_loadedMs}ms, ';
     return 'load: mpv started after ${since.elapsedMilliseconds}ms ($loaded${output ?? 'mpv'})';
   }
