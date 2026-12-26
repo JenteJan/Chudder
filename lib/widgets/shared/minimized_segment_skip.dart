@@ -8,6 +8,7 @@ import 'package:chudder/providers/video_player_provider.dart';
 import 'package:chudder/theme/button_look.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/widgets/shared/look_button.dart';
+import 'package:chudder/widgets/shared/picture_arrow_button.dart';
 
 /// Segment skipping - intro, recap, commercial, preview - for the minimized
 /// players.
@@ -143,12 +144,15 @@ class MinimizedSkipButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final label = context.localized.skipButtonLabel(segment.type.label(context));
     final glyph = Icon(Icons.skip_next_rounded, size: 20 * scale);
+    final colors = overMedia ? onBarePicture(context) : null;
     // A secondary of the look, as the full player's skip is: tonal in
-    // Classic, frosted glass over the picture, quiet in Spotlight until the
-    // remote is on it.
+    // Classic, dark over the picture in the see-through looks.
     final button = LookButton(
       role: LookRole.secondary,
       overMedia: overMedia,
+      fill: colors?.fill,
+      content: colors?.content,
+      border: colors?.border,
       onTap: onSkip,
       tooltip: compact ? label : null,
       height: 34 * scale,

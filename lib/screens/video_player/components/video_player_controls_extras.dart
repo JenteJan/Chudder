@@ -8,6 +8,7 @@ import 'package:chudder/theme/button_look.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/widgets/shared/fade_and_drop.dart';
 import 'package:chudder/widgets/shared/look_button.dart';
+import 'package:chudder/widgets/shared/picture_arrow_button.dart';
 
 class SkipSegmentButton extends ConsumerWidget {
   final MediaSegment? segment;
@@ -30,6 +31,7 @@ class SkipSegmentButton extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final colors = onBarePicture(context);
     return AnimatedFadeSize(
       child: segment != null && skipType != SegmentSkip.none
           // Out of the tree once faded out of view, rather than an
@@ -38,11 +40,14 @@ class SkipSegmentButton extends ConsumerWidget {
               visible: visibility != SegmentVisibility.hidden,
               opacity: visibility == SegmentVisibility.partially ? 0.15 : 1.0,
               duration: const Duration(milliseconds: 500),
-              // Always over the picture (or the cast remote's still of it),
-              // so glass may frost it.
+              // Always over the bare picture (or the cast remote's still of
+              // it), halfway up the screen where nothing darkens it.
               child: LookButton(
                 role: LookRole.secondary,
                 overMedia: true,
+                fill: colors.fill,
+                content: colors.content,
+                border: colors.border,
                 focusNode: focusNode,
                 onTap: pressedSkip,
                 // The height and air of the player's other labelled buttons.
