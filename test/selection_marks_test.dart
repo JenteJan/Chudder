@@ -13,8 +13,17 @@ import 'package:chudder/widgets/shared/look_button.dart';
 
 import 'dpad/dpad_walk.dart';
 
-Future<void> _pump(WidgetTester tester, ButtonLook look, Brightness brightness, Widget child) async {
-  final theme = FladderTheme.theme(FladderTheme.defaultScheme(brightness), DynamicSchemeVariant.tonalSpot, look: look);
+Future<void> _pump(
+  WidgetTester tester,
+  ButtonLook look,
+  Brightness brightness,
+  Widget child,
+) async {
+  final theme = FladderTheme.theme(
+    FladderTheme.defaultScheme(brightness),
+    DynamicSchemeVariant.tonalSpot,
+    look: look,
+  );
   await tester.pumpWidget(
     MaterialApp(
       key: UniqueKey(),
@@ -31,16 +40,33 @@ Future<void> _pump(WidgetTester tester, ButtonLook look, Brightness brightness, 
 }
 
 LookFocusMarkPainter? _mark(WidgetTester tester) => tester
-    .widgetList<CustomPaint>(find.descendant(of: find.byType(LookButton), matching: find.byType(CustomPaint)))
+    .widgetList<CustomPaint>(
+      find.descendant(
+        of: find.byType(LookButton),
+        matching: find.byType(CustomPaint),
+      ),
+    )
     .map((paint) => paint.foregroundPainter)
     .whereType<LookFocusMarkPainter>()
     .firstOrNull;
 
 void main() {
-  Widget button(LookRole role) => LookButton(role: role, forceFocused: true, onTap: () {}, child: const Text('Play'));
+  Widget button(LookRole role) => LookButton(
+    role: role,
+    forceFocused: true,
+    onTap: () {},
+    child: const Text('Play'),
+  );
 
-  testWidgets('glass rings a white button in white, with a dark gap between', (tester) async {
-    await _pump(tester, ButtonLook.glass, Brightness.dark, button(LookRole.primary));
+  testWidgets('glass rings a white button in white, with a dark gap between', (
+    tester,
+  ) async {
+    await _pump(
+      tester,
+      ButtonLook.glass,
+      Brightness.dark,
+      button(LookRole.primary),
+    );
     final mark = _mark(tester)!;
     expect(mark.ring.computeLuminance(), greaterThan(0.5));
     expect(mark.strongGap, isTrue);
@@ -48,28 +74,110 @@ void main() {
     expect(mark.edge.a, 1);
   });
 
-  testWidgets('glass rings a see-through button without a gap, dark in the light theme', (tester) async {
-    await _pump(tester, ButtonLook.glass, Brightness.dark, button(LookRole.secondary));
-    expect(_mark(tester)!.ring.computeLuminance(), greaterThan(0.5));
-    expect(_mark(tester)!.strongGap, isFalse);
-    await _pump(tester, ButtonLook.glass, Brightness.light, button(LookRole.secondary));
-    expect(_mark(tester)!.ring.computeLuminance(), lessThan(0.5));
-  });
-
-  for (final look in ButtonLook.values) {
-    testWidgets('${look.name}: play rests on a see-through disc with a light glyph', (tester) async {
+  testWidgets(
+    'glass rings the light theme\'s dark button in dark, with a light gap between',
+    (tester) async {
       await _pump(
         tester,
-        look,
+        ButtonLook.glass,
+        Brightness.light,
+        button(LookRole.primary),
+      );
+      final mark = _mark(tester)!;
+      expect(mark.ring.computeLuminance(), lessThan(0.1));
+      expect(mark.strongGap, isTrue);
+      expect(mark.edge.computeLuminance(), greaterThan(0.5));
+    },
+  );
+
+  testWidgets(
+    'glass rings a see-through button without a gap, dark in the light theme',
+    (tester) async {
+      await _pump(
+        tester,
+        ButtonLook.glass,
         Brightness.dark,
-        PlayerControlsTheme(child: PlayerControlGroup(children: [PlayerPlayButton(playing: true, onPressed: () {})])),
+        button(LookRole.secondary),
       );
-      final button = tester.widget<LookButton>(
-        find.descendant(of: find.byType(PlayerPlayButton), matching: find.byType(LookButton)),
+      expect(_mark(tester)!.ring.computeLuminance(), greaterThan(0.5));
+      expect(_mark(tester)!.strongGap, isFalse);
+      await _pump(
+        tester,
+        ButtonLook.glass,
+        Brightness.light,
+        button(LookRole.secondary),
       );
-      expect(button.fill!.a, lessThan(0.5));
-      expect(button.content!.computeLuminance(), greaterThan(0.5));
-      expect(_mark(tester), isNull);
-    });
+      expect(_mark(tester)!.ring.computeLuminance(), lessThan(0.5));
+    },
+  );
+
+  testWidgets(
+    'play on its own over the picture is dark enough for its glyph on a white scene',
+    (tester) async {
+      await _pump(
+        tester,
+        ButtonLook.glass,
+        Brightness.dark,
+        PlayerPlayButton(playing: true, onPressed: () {}),
+      );
+      final button = tester.widget<LookButton>(find.byType(LookButton));
+      expect(
+        Color.alphaBlend(button.fill!, Colors.white).computeLuminance(),
+        lessThan(0.45),
+      );
+    },
+  );
+
+  testWidgets(
+    'play on a bar of the light theme is drawn in that theme\'s ink',
+    (tester) async {
+      await _pump(
+        tester,
+        ButtonLook.glass,
+        Brightness.light,
+        PlayerControlPlace(
+          overMedia: false,
+          child: PlayerPlayButton(playing: true, onPressed: () {}),
+        ),
+      );
+      expect(
+        tester
+            .widget<LookButton>(find.byType(LookButton))
+            .content!
+            .computeLuminance(),
+        lessThan(0.1),
+      );
+    },
+  );
+
+  for (final look in ButtonLook.values) {
+    testWidgets(
+      '${look.name}: play rests on a see-through disc with a light glyph',
+      (tester) async {
+        await _pump(
+          tester,
+          look,
+          Brightness.dark,
+          PlayerControlsTheme(
+            child: PlayerControlGroup(
+              children: [PlayerPlayButton(playing: true, onPressed: () {})],
+            ),
+          ),
+        );
+        final button = tester.widget<LookButton>(
+          find.descendant(
+            of: find.byType(PlayerPlayButton),
+            matching: find.byType(LookButton),
+          ),
+        );
+        expect(
+          button.fill!.computeLuminance() * button.fill!.a,
+          lessThan(0.25),
+          reason: 'white as if selected',
+        );
+        expect(button.content!.computeLuminance(), greaterThan(0.5));
+        expect(_mark(tester), isNull);
+      },
+    );
   }
 }

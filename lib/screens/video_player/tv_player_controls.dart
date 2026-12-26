@@ -218,7 +218,6 @@ class _TvPlayerControlsState extends ConsumerState<TvPlayerControls> {
         // SyncPlay group, whose next command paused it again.
         child: PlayerPlayButton(
           size: 88,
-          alone: true,
           playing: false,
           onPressed: playing || buffering ? null : () => ref.read(videoPlayerProvider.notifier).userPlayOrPause(),
         ),

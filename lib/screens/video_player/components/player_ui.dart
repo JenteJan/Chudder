@@ -319,7 +319,6 @@ class PlayerPlayButton extends StatelessWidget {
     required this.onPressed,
     this.loading = false,
     this.size = 48,
-    this.alone = false,
     this.focusNode,
     this.autofocus = false,
     super.key,
@@ -334,19 +333,16 @@ class PlayerPlayButton extends StatelessWidget {
   /// The button's side. The glyph is two thirds of it.
   final double size;
 
-  /// On its own in the middle of the picture, with no bar's shade under it:
-  /// the disc is darkened, so the glyph reads on a bright scene.
-  final bool alone;
   final FocusNode? focusNode;
   final bool autofocus;
 
   @override
   Widget build(BuildContext context) {
     final glyphSize = size * 2 / 3;
-    final onPicture = PlayerControlPlace.of(context).overMedia;
+    final place = PlayerControlPlace.of(context);
     // The disc is of the ink it stands among: white on the picture, the
     // theme's own on a bar or a page of the app.
-    final ink = onPicture ? Colors.white : Theme.of(context).colorScheme.onSurface;
+    final ink = place.overMedia ? Colors.white : Theme.of(context).colorScheme.onSurface;
     final pane = ink.withValues(alpha: 0.20);
     return LookButton(
       role: LookRole.secondary,
@@ -354,7 +350,9 @@ class PlayerPlayButton extends StatelessWidget {
       width: size,
       height: size,
       padding: EdgeInsets.zero,
-      fill: alone ? Color.alphaBlend(pane, Colors.black.withValues(alpha: 0.45)) : pane,
+      // With no capsule behind it the disc is darkened, so the glyph reads on
+      // a bright scene.
+      fill: place.overMedia && !place.grouped ? Color.alphaBlend(pane, Colors.black.withValues(alpha: 0.45)) : pane,
       content: ink,
       border: ink.withValues(alpha: 0.30),
       focusNode: focusNode,

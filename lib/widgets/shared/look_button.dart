@@ -345,7 +345,7 @@ class _LookButtonState extends State<LookButton> {
         : look.hoverWash;
     final wash = _isHovered && !lit ? hoverColor : Colors.transparent;
     final lightFill = fill.a > 0.5 && fill.computeLuminance() > 0.5;
-    final glowOnLight = lightFill && look.focusMark == FocusMark.glow;
+    final solidFill = fill.a > 0.5;
     final lightRing = look.ringColor.computeLuminance() > 0.5;
 
     // A frame gives what is in it only its colour: the words there keep
@@ -429,11 +429,11 @@ class _LookButtonState extends State<LookButton> {
               // On a light, solid fill a light mark vanished: it keeps its
               // light ring and puts a wide dark gap between it and the fill,
               // so a focused pink or white button reads from across a room.
-              // Glass's own dark ring (the light theme's) needs no gap there,
-              // and is drawn in the button's ink.
-              ring: glowOnLight && !lightRing ? content : look.ringColor,
-              edge: glowOnLight ? content : look.ringEdge,
-              strongGap: lightFill && (!glowOnLight || lightRing),
+              // Glass's ring is dark in the light theme, and so is its main
+              // button: there the gap is the light one.
+              ring: look.ringColor,
+              edge: look.focusMark == FocusMark.glow ? content : look.ringEdge,
+              strongGap: look.focusMark == FocusMark.glow ? solidFill && lightFill == lightRing : lightFill,
             )
           : null,
       child: button,
@@ -501,7 +501,8 @@ class LookFocusMarkPainter extends CustomPainter {
     this.strongGap = false,
   });
 
-  /// A wider band of the edge colour inside the ring, for a light fill.
+  /// A wider band of the edge colour inside the ring, for a fill as light
+  /// (or, under a dark ring, as dark) as the ring.
   final bool strongGap;
 
   final BorderRadius radius;
