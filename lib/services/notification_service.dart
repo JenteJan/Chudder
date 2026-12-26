@@ -85,10 +85,14 @@ class NotificationService {
       return res.isGranted;
     }
 
-    if (Platform.isIOS || Platform.isMacOS) {
-      final iosImpl = _plugin.resolvePlatformSpecificImplementation<IOSFlutterLocalNotificationsPlugin>();
-      final result = await iosImpl?.requestPermissions(alert: true, badge: true, sound: true);
-      return result ?? true;
+    if (Platform.isIOS) {
+      final ios = _plugin.resolvePlatformSpecificImplementation<IOSFlutterLocalNotificationsPlugin>();
+      return await ios?.requestPermissions(alert: true, badge: true, sound: true) ?? false;
+    }
+
+    if (Platform.isMacOS) {
+      final mac = _plugin.resolvePlatformSpecificImplementation<MacOSFlutterLocalNotificationsPlugin>();
+      return await mac?.requestPermissions(alert: true, badge: true, sound: true) ?? false;
     }
 
     if (Platform.isLinux || Platform.isWindows) {

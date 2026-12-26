@@ -29,6 +29,7 @@ import 'package:chudder/util/fladder_image.dart';
 import 'package:chudder/util/focus_provider.dart';
 import 'package:chudder/util/item_base_model/play_item_helpers.dart';
 import 'package:chudder/util/localization_helper.dart';
+import 'package:chudder/util/settings_fields.dart';
 import 'package:chudder/util/size_formatting.dart';
 import 'package:chudder/widgets/shared/item_actions.dart';
 import 'package:chudder/widgets/shared/look_button.dart';
@@ -48,7 +49,8 @@ class DownloadsStatusCard extends ConsumerWidget {
     final colors = theme.colorScheme;
     final localized = context.localized;
     final connection = ref.watch(connectivityStatusProvider);
-    final requireWifi = ref.watch(clientSettingsProvider.select((value) => value.requireWifi));
+    final requireWifi = SettingFields.requireWifi.appliesHere &&
+        ref.watch(clientSettingsProvider.select((value) => value.requireWifi));
     // The card follows the progress itself, so the page round it need not.
     final queue = ref.watch(downloadQueueProvider);
 
@@ -660,7 +662,8 @@ class DownloadedRow extends ConsumerWidget {
         color: theme.colorScheme.primary,
       );
     case TaskStatus.enqueued:
-      final requireWifi = ref.watch(clientSettingsProvider.select((value) => value.requireWifi));
+      final requireWifi = SettingFields.requireWifi.appliesHere &&
+          ref.watch(clientSettingsProvider.select((value) => value.requireWifi));
       final connection = ref.watch(connectivityStatusProvider);
       final wifi = requireWifi && !connection.homeInternet && connection != ConnectionState.offline;
       return (

@@ -5,7 +5,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:iconsax_plus/iconsax_plus.dart';
 
 import 'package:chudder/providers/settings/client_settings_provider.dart';
-import 'package:chudder/providers/sync/background_download_provider.dart';
 import 'package:chudder/providers/sync_provider.dart';
 import 'package:chudder/providers/user_provider.dart';
 import 'package:chudder/screens/settings/settings_list_tile.dart';
@@ -126,12 +125,13 @@ List<Widget> buildClientSettingsDownload(BuildContext context, WidgetRef ref, Fu
               );
             },
           ),
-          SettingsListTile(
-            label: Text(context.localized.clientSettingsRequireWifiTitle),
-            subLabel: Text(context.localized.clientSettingsRequireWifiDesc),
-            onTap: () => ref.read(clientSettingsProvider.notifier).setRequireWifi(!clientSettings.requireWifi),
-            trailing: LookStateMark(kind: LookMarkKind.toggle, value: clientSettings.requireWifi),
-          ),
+          if (SettingFields.requireWifi.appliesHere)
+            SettingsListTile(
+              label: Text(context.localized.clientSettingsRequireWifiTitle),
+              subLabel: Text(context.localized.clientSettingsRequireWifiDesc),
+              onTap: () => ref.read(clientSettingsProvider.notifier).setRequireWifi(!clientSettings.requireWifi),
+              trailing: LookStateMark(kind: LookMarkKind.toggle, value: clientSettings.requireWifi),
+            ),
           SettingsListTile(
             label: Text(context.localized.downloadQualityAskTitle),
             subLabel: Text(context.localized.downloadQualityAskDesc),
@@ -174,16 +174,13 @@ List<Widget> buildClientSettingsDownload(BuildContext context, WidgetRef ref, Fu
             subLabel: Text(context.localized.maxConcurrentDownloadsDesc),
             trailing: IntInputField(
               value: clientSettings.maxConcurrentDownloads,
-              onSubmitted: (value) {
-                if (value != null) {
-                  ref.read(clientSettingsProvider.notifier).update(
-                        (current) => current.copyWith(
-                          maxConcurrentDownloads: value,
-                        ),
-                      );
-
-                  ref.read(backgroundDownloaderProvider.notifier).setMaxConcurrent(value);
-                }
+              // As it is typed: a number left without pressing Enter was
+              // lost. The downloader follows the setting by itself.
+              onChanged: (value) {
+                if (value == null) return;
+                ref.read(clientSettingsProvider.notifier).update(
+                      (current) => current.copyWith(maxConcurrentDownloads: value),
+                    );
               },
             ),
           ),

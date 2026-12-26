@@ -141,6 +141,14 @@ void main() {
     expect(settings.hardwareAccel, isFalse);
   });
 
+  test('Wi-Fi only is for a phone or a tablet, whose downloader looks at it', () {
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    expect(SettingFields.requireWifi.appliesHere, isFalse);
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    expect(SettingFields.requireWifi.appliesHere, isTrue);
+  });
+
   test('off a television nothing is held', () {
     final json = {'enableSpeedBoost': true, 'cameraArea': true};
     expect(SettingFields.withFixedValues(SettingsSection.player, json), json);

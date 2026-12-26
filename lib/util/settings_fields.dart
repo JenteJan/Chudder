@@ -241,7 +241,13 @@ abstract final class SettingFields {
   static const hdrBrightness = SettingField(SettingsSection.player, 'hdrBrightness', scope: SettingScope.device);
 
   /// mpv's buffer: what the machine has memory for.
-  static const bufferSize = SettingField(SettingsSection.player, 'bufferSize', scope: SettingScope.device);
+  /// The browser keeps its own on the web.
+  static const bufferSize = SettingField(
+    SettingsSection.player,
+    'bufferSize',
+    scope: SettingScope.device,
+    appliesWhere: _notWeb,
+  );
 
   /// mpv sets the gain; the browser that plays on the web has no such thing.
   static const replayGain = SettingField(SettingsSection.player, 'enableReplayGain', appliesWhere: _notWeb);
@@ -278,11 +284,12 @@ abstract final class SettingFields {
     appliesWhere: _handheld,
     fixed: FixedValue(null),
   );
+  /// The downloader looks at it on a phone or a tablet only.
   static const requireWifi = SettingField(
     SettingsSection.app,
     'requireWifi',
     scope: SettingScope.device,
-    appliesWhere: _notTelevision,
+    appliesWhere: _handheld,
   );
 
   // ---- What the screen is like. ----

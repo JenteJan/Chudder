@@ -18,11 +18,13 @@ import 'package:chudder/models/settings/arguments_model.dart';
 import 'package:chudder/models/settings/home_settings_model.dart';
 import 'package:chudder/models/settings/video_player_settings.dart';
 import 'package:chudder/models/syncing/sync_settings_model.dart';
+import 'package:chudder/providers/seerr_user_provider.dart';
 import 'package:chudder/providers/settings/client_settings_provider.dart';
 import 'package:chudder/providers/settings/home_settings_provider.dart';
 import 'package:chudder/providers/settings/video_player_settings_provider.dart';
 import 'package:chudder/providers/shared_provider.dart';
 import 'package:chudder/providers/sync_provider.dart';
+import 'package:chudder/providers/update_notifications_provider.dart';
 import 'package:chudder/providers/user_provider.dart';
 import 'package:chudder/screens/settings/client_sections/client_settings_dashboard.dart';
 import 'package:chudder/screens/settings/client_sections/client_settings_download.dart';
@@ -31,6 +33,7 @@ import 'package:chudder/screens/settings/language_preferences_dialog.dart';
 import 'package:chudder/screens/settings/player_settings_page.dart';
 import 'package:chudder/screens/settings/profile_settings_page.dart';
 import 'package:chudder/screens/settings/widgets/settings_label_divider.dart';
+import 'package:chudder/seerr/seerr_models.dart';
 import 'package:chudder/util/custom_color_themes.dart';
 
 import 'dpad_fakes.dart';
@@ -64,6 +67,11 @@ class _NoSync extends StateNotifier<SyncSettingsModel> implements SyncNotifier {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
+class _SeerrManager extends SeerrUser {
+  @override
+  SeerrUserModel? build() => SeerrUserModel(permissions: SeerrPermission.manageRequests.bit);
+}
+
 Future<List<Override>> _overrides() async {
   SharedPreferences.setMockInitialValues({});
   return [
@@ -78,10 +86,14 @@ Future<List<Override>> _overrides() async {
 late WidgetRef _ref;
 
 /// [build]'s rows in a list, by remote.
-Future<void> _rows(WidgetTester tester, List<Widget> Function(BuildContext, WidgetRef) build) async {
+Future<void> _rows(
+  WidgetTester tester,
+  List<Widget> Function(BuildContext, WidgetRef) build, {
+  List<Override> more = const [],
+}) async {
   await pumpDpad(
     tester,
-    overrides: await _overrides(),
+    overrides: [...await _overrides(), ...more],
     child: Material(
       child: Consumer(
         builder: (context, ref, _) {
@@ -286,6 +298,32 @@ void main() {
     await tester.pumpWidget(const SizedBox());
     await _rows(tester, (context, ref) => buildClientSettingsDownload(context, ref, (_) {}));
     expect(_heading('Downloads'), findsNothing);
+  });
+
+  testWidgets('Wi-Fi only is offered on a phone, not on a computer', (tester) async {
+    await _rows(tester, (context, ref) => buildClientSettingsDownload(context, ref, (_) {}));
+    expect(
+      find.text('Require Wi-Fi'),
+      debugDefaultTargetPlatformOverride == TargetPlatform.android ? findsOneWidget : findsNothing,
+    );
+  }, variant: const TargetPlatformVariant({TargetPlatform.android, TargetPlatform.windows}));
+
+  testWidgets('notifications for Seerr requests only where there are notifications', (tester) async {
+    for (final supported in [true, false]) {
+      await tester.pumpWidget(const SizedBox());
+      await _rows(
+        tester,
+        (context, ref) => buildProfileSettingsItems(context, ref),
+        more: [
+          supportsNotificationsProvider.overrideWithValue(supported),
+          seerrUserProvider.overrideWith(_SeerrManager.new),
+        ],
+      );
+      expect(
+        find.text('Notifications for Seerr requests', skipOffstage: false),
+        supported ? findsOneWidget : findsNothing,
+      );
+    }
   });
 
   testWidgets('the account\'s track memory is in the language preferences, by remote', (tester) async {

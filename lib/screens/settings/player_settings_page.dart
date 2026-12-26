@@ -619,7 +619,7 @@ List<Widget> buildPlayerSettingsItems(BuildContext context, WidgetRef ref) {
               onTap: () => provider.setEnablePlayPauseFade(!videoSettings.enablePlayPauseFade),
               trailing: LookStateMark(kind: LookMarkKind.toggle, value: videoSettings.enablePlayPauseFade),
             ),
-          if (currentPlayer == PlayerOptions.libMPV)
+          if (currentPlayer == PlayerOptions.libMPV && SettingFields.bufferSize.appliesHere)
             SettingsListTileEnum.choice(
               context,
               label: Text(context.localized.settingsPlayerBufferSizeTitle),

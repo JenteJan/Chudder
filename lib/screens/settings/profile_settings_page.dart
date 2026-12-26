@@ -8,6 +8,7 @@ import 'package:collection/collection.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:chudder/jellyfin/jellyfin_open_api.enums.swagger.dart' as enums;
+import 'package:chudder/models/account_model.dart';
 import 'package:chudder/models/seerr_credentials_model.dart';
 import 'package:chudder/providers/connectivity_provider.dart';
 import 'package:chudder/providers/cultures_provider.dart';
@@ -27,6 +28,7 @@ import 'package:chudder/screens/settings/widgets/settings_label_divider.dart';
 import 'package:chudder/screens/settings/widgets/settings_list_group.dart';
 import 'package:chudder/screens/settings/widgets/settings_message_box.dart';
 import 'package:chudder/screens/shared/authenticate_button_options.dart';
+import 'package:chudder/screens/shared/fladder_notification_overlay.dart';
 import 'package:chudder/screens/shared/input_fields.dart';
 import 'package:chudder/seerr/seerr_models.dart';
 import 'package:chudder/services/battery_optimization.dart';
@@ -294,19 +296,8 @@ List<Widget> buildProfileSettingsItems(
           SettingsListTileCheckbox(
             label: Text(context.localized.showNewItemNotificationTitle),
             value: user?.updateNotificationsEnabled ?? false,
-            onChanged: (val) async {
-              final current = ref.read(userProvider);
-              if (current == null || val == null) return;
-
-              ref.read(userProvider.notifier).userState = current.copyWith(updateNotificationsEnabled: val);
-
-              if (val) {
-                await NotificationService.requestPermission();
-                await ref.read(updateNotificationsProvider).registerBackgroundTask();
-              } else {
-                await ref.read(updateNotificationsProvider).conditionallyUnregisterBackgroundTask();
-              }
-            },
+            onChanged: (val) =>
+                _setNotifications(context, ref, val, (account, on) => account.copyWith(updateNotificationsEnabled: on)),
           ),
           SettingsListTileCheckbox(
             label: Text(context.localized.includeHiddenItems),
@@ -346,23 +337,11 @@ List<Widget> buildProfileSettingsItems(
           subLabel: Text(_seerrStatusLabel(context, user?.seerrCredentials, seerrUser)),
           onTap: () => showSeerrConnectionDialog(context),
         ),
-        if (seerrUser?.canManageRequests ?? false)
+        if ((seerrUser?.canManageRequests ?? false) && ref.watch(supportsNotificationsProvider))
           SettingsListTileCheckbox(
             label: Text(context.localized.seerrRequestNotifications),
             value: user?.seerrRequestsEnabled ?? false,
-            onChanged: (val) async {
-              final current = ref.read(userProvider);
-              if (current == null || val == null) return;
-
-              ref.read(userProvider.notifier).userState = current.copyWith(seerrRequestsEnabled: val);
-
-              if (val) {
-                await NotificationService.requestPermission();
-                await ref.read(updateNotificationsProvider).registerBackgroundTask();
-              } else {
-                await ref.read(updateNotificationsProvider).conditionallyUnregisterBackgroundTask();
-              }
-            },
+            onChanged: (val) => _setNotifications(context, ref, val, (account, on) => account.copyWith(seerrRequestsEnabled: on)),
           ),
       ],
     ),
@@ -462,4 +441,25 @@ class _LockTimeOutSetting extends ConsumerWidget {
       },
     );
   }
+}
+
+/// Switches one kind of notification on or off. On only sticks where the
+/// system lets them through: ticked after a refusal, nothing ever came.
+Future<void> _setNotifications(
+  BuildContext context,
+  WidgetRef ref,
+  bool? on,
+  AccountModel Function(AccountModel account, bool on) change,
+) async {
+  if (on == null) return;
+  final notifications = ref.read(updateNotificationsProvider);
+  if (on && !await NotificationService.requestPermission()) {
+    if (context.mounted) FladderSnack.show(context.localized.notificationsNotAllowed, context: context);
+    return;
+  }
+  if (!context.mounted) return;
+  final current = ref.read(userProvider);
+  if (current == null) return;
+  ref.read(userProvider.notifier).userState = change(current, on);
+  await (on ? notifications.registerBackgroundTask() : notifications.conditionallyUnregisterBackgroundTask());
 }

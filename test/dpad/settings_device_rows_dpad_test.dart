@@ -30,6 +30,7 @@ import 'package:chudder/providers/sync_provider.dart';
 import 'package:chudder/providers/user_provider.dart';
 import 'package:chudder/screens/settings/client_sections/client_settings_advanced.dart';
 import 'package:chudder/screens/settings/client_sections/client_settings_continue.dart';
+import 'package:chudder/screens/settings/client_sections/client_settings_download.dart';
 import 'package:chudder/screens/settings/client_sections/client_settings_image_cache.dart';
 import 'package:chudder/screens/settings/client_sections/client_settings_visual.dart';
 import 'package:chudder/screens/settings/client_settings_page.dart';
@@ -40,6 +41,7 @@ import 'package:chudder/screens/shared/file_picker.dart';
 import 'package:chudder/screens/shared/media/external_links_row.dart';
 import 'package:chudder/widgets/shared/look_button.dart';
 import 'package:chudder/widgets/shared/focus_ring.dart';
+import 'package:chudder/screens/shared/input_fields.dart';
 import 'package:chudder/screens/shared/outlined_text_field.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:chudder/util/external_links.dart';
@@ -201,6 +203,16 @@ void main() {
     // By remote: the row takes the selection and opens its dialog.
     await _open(tester, _english.defaultPlayerTitle);
     expect(find.text(_english.defaultPlayerWindowsSteps), findsOneWidget);
+  }, variant: _windows);
+
+  testWidgets('a number of downloads typed and left without Enter is kept', (tester) async {
+    await _rows(tester, (context, ref) => buildClientSettingsDownload(context, ref, (_) {}), pointer: true);
+    final field = find.descendant(of: find.byType(IntInputField), matching: find.byType(EditableText));
+    await tester.scrollUntilVisible(field, 200, scrollable: find.byType(Scrollable).first);
+    await tester.enterText(field, '5');
+    await tester.pumpAndSettle();
+    expect(_ref.read(clientSettingsProvider).maxConcurrentDownloads, 5);
+    await _saved(tester);
   }, variant: _windows);
 
   group('the settings that came back', () {
