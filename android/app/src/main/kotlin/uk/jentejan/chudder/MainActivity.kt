@@ -45,6 +45,7 @@ import com.ryanheise.audioservice.AudioServiceFragmentActivity
 import io.flutter.embedding.android.FlutterActivityLaunchConfigs
 import io.flutter.embedding.engine.FlutterEngine
 import uk.jentejan.chudder.player.VideoSurfaceHost
+import uk.jentejan.chudder.player.VolumeKeys
 import io.flutter.plugin.common.MethodChannel
 import io.flutter.util.ViewUtils
 import uk.jentejan.chudder.objects.PlayerSettingsObject
@@ -76,6 +77,7 @@ class MainActivity : AudioServiceFragmentActivity(), NativeVideoActivity {
     private var castChannel: MethodChannel? = null
     private var localNetworkPermissionResult: MethodChannel.Result? = null
     private var videoSurfaceHost: VideoSurfaceHost? = null
+    private var volumeKeys: VolumeKeys? = null
     private var externalOpen: ExternalOpenChannel? = null
 
     /**
@@ -193,6 +195,9 @@ class MainActivity : AudioServiceFragmentActivity(), NativeVideoActivity {
             pipActionReceiver = null
         }
     }
+
+    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean =
+        volumeKeys?.handle(event) == true || super.dispatchKeyEvent(event)
 
     // Home or the home gesture, just before the system shrinks the app into
     // the PiP window by itself (Android 12 and up). The app uses the moment
@@ -346,6 +351,7 @@ class MainActivity : AudioServiceFragmentActivity(), NativeVideoActivity {
         // layer was drawn at 2 by 2 pixels and stretched over the picture.
         ViewUtils.calculateMaximumDisplayMetrics(this, flutterEngine)
 
+        volumeKeys = VolumeKeys(applicationContext, flutterEngine.dartExecutor.binaryMessenger)
         videoSurfaceHost = VideoSurfaceHost(
             this,
             flutterEngine.dartExecutor.binaryMessenger,

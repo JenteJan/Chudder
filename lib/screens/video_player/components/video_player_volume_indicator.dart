@@ -6,6 +6,8 @@ import 'package:iconsax_plus/iconsax_plus.dart';
 
 import 'package:chudder/providers/settings/video_player_settings_provider.dart';
 import 'package:chudder/util/localization_helper.dart';
+import 'package:chudder/wrappers/players/display_hdr.dart';
+import 'package:chudder/wrappers/players/volume_keys.dart';
 
 class VideoPlayerVolumeIndicator extends ConsumerStatefulWidget {
   const VideoPlayerVolumeIndicator({super.key});
@@ -25,7 +27,34 @@ class _VideoPlayerVolumeIndicatorState extends ConsumerState<VideoPlayerVolumeIn
   });
 
   @override
+  void initState() {
+    super.initState();
+    DisplayHdr.active.addListener(_onHdr);
+    if (DisplayHdr.active.value) _onHdr();
+  }
+
+  /// With an HDR picture up the volume keys are the player's own.
+  void _onHdr() => DisplayHdr.active.value ? VolumeKeys.take(_onKey) : VolumeKeys.giveBack();
+
+  void _onKey(double volume) {
+    if (!mounted) return;
+    ref.read(videoPlayerSettingsProvider.notifier).noteVolume(volume);
+    // Also when it was as high or low as it goes already.
+    _show(volume);
+  }
+
+  void _show(double volume) {
+    setState(() {
+      showIndicator = true;
+      currentVolume = volume;
+    });
+    timer.reset();
+  }
+
+  @override
   void dispose() {
+    DisplayHdr.active.removeListener(_onHdr);
+    if (DisplayHdr.active.value) VolumeKeys.giveBack();
     showIndicator = false;
     timer.cancel();
     super.dispose();
@@ -35,13 +64,7 @@ class _VideoPlayerVolumeIndicatorState extends ConsumerState<VideoPlayerVolumeIn
   Widget build(BuildContext context) {
     ref.listen(
       videoPlayerSettingsProvider.select((value) => value.internalVolume),
-      (previous, next) {
-        setState(() {
-          showIndicator = true;
-          currentVolume = next;
-        });
-        timer.reset();
-      },
+      (previous, next) => _show(next),
     );
     return IgnorePointer(
       child: AnimatedOpacity(
