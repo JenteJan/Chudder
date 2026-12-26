@@ -171,12 +171,11 @@ class SubtitleTimingNotifier extends StateNotifier<SubtitleTiming> {
     ref.listen(playBackModel.select((p) => p == null ? null : '${p.item.id}|${p.mediaStreams?.defaultSubStreamIndex}'),
         (previous, next) {
       if (previous == next || state.trackKey == next) return;
-      // Asked of the player, not the mode: the mode is already the new
-      // track's, and a PGS track the app draws would leave mpv's delay on
-      // for the text track after it.
-      if (state.retimed && ref.read(videoPlayerProvider).supportsSubtitleDelay) {
-        unawaited(ref.read(videoPlayerProvider).setSubtitleTiming(SubtitleTimeMap.identity));
-      }
+      // Whatever the mode, which is already the new track's: a PGS track the
+      // app draws would leave mpv's delay on for the text track after it. And
+      // while casting too: the player here gets back what it was last given
+      // once the cast ends.
+      if (state.retimed) unawaited(ref.read(videoPlayerProvider).setSubtitleTiming(SubtitleTimeMap.identity));
       _correcting++;
       state = SubtitleTiming(open: state.open && next != null, pinned: state.pinned, trackKey: next);
       unawaited(_restoreCorrection());
@@ -224,8 +223,10 @@ class SubtitleTimingNotifier extends StateNotifier<SubtitleTiming> {
 
   /// Hands the timing as it stands to whoever draws the lines.
   Future<void> _apply(SubtitleTimingMode how) async {
-    if (how == SubtitleTimingMode.player) {
-      await ref.read(videoPlayerProvider).setSubtitleTiming(state.map);
+    final player = ref.read(videoPlayerProvider);
+    // Casting, for the player here to take up once the cast ends.
+    if (how == SubtitleTimingMode.player || how == SubtitleTimingMode.casting && player.movesSubtitlesAfterCast) {
+      await player.setSubtitleTiming(state.map);
     } else if (how == SubtitleTimingMode.app) {
       await _drawInApp(state.retimed);
     }

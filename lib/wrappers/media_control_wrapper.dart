@@ -2573,6 +2573,10 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
   /// casting: the remote device draws them).
   bool get supportsSubtitleDelay => !isCasting && (_player?.supportsSubtitleDelay ?? false);
 
+  /// While casting: whether the player waiting here can, so that a timing
+  /// settled meanwhile is kept for it.
+  bool get movesSubtitlesAfterCast => isCasting && (_previousPlayer?.supportsSubtitleDelay ?? false);
+
   /// The subtitle timing asked for last (see [setSubtitleTiming]): put back
   /// once a video is open, since the player starts every file at the timing
   /// the file has - and the item's own timing may have been settled while it
