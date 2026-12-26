@@ -125,7 +125,11 @@ Duration reloadPositionFrom({required Duration reported, Duration? loadedAt, Dur
 }
 
 class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver implements VideoPlayerControlsCallback {
-  MediaControlsWrapper({required this.ref});
+  MediaControlsWrapper({required this.ref}) {
+    ref.listen(clientSettingsProvider.select((value) => value.enableMediaKeys), (_, enabled) {
+      if (smtc != null) unawaited(_windowsControlsSwitched(enabled));
+    });
+  }
 
   /// Off for runs with nothing behind them: the Windows media session would
   /// take the media keys from whatever the person at the PC is playing. Off
@@ -211,6 +215,12 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
   List<StreamSubscription> subscriptions = [];
   ProviderSubscription? _subtitleSettingsSubscription;
   SMTCWindows? smtc;
+
+  /// [smtc] while the system may control what plays: with that switched off
+  /// Windows is told nothing, and its media keys stay with the other apps.
+  /// Android's session is another matter: it keeps the app alive while it
+  /// plays, and is left as it is.
+  SMTCWindows? get _windowsControls => ref.read(clientSettingsProvider).enableMediaKeys ? smtc : null;
 
   /// Kept for the wrapper's lifetime alongside [smtc], and never cancelled:
   /// the button stream is an `asBroadcastStream()`, so losing its last listener
@@ -1456,6 +1466,7 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
       // own Windows media session, so making a new one per player swap leaves
       // stale sessions behind holding the metadata of whatever played then.
       final controls = smtc ??= SMTCWindows(
+        enabled: ref.read(clientSettingsProvider).enableMediaKeys,
         config: const SMTCConfig(
           fastForwardEnabled: true,
           // The next and previous keys come through here and nowhere else -
@@ -1579,8 +1590,9 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
         final status = value.playing ? PlaybackStatus.playing : PlaybackStatus.paused;
         if (status != _smtcStatus) {
           _smtcStatus = status;
-          smtc?.setPosition(value.position);
-          smtc?.setPlaybackStatus(status);
+          final controls = _windowsControls;
+          controls?.setPosition(value.position);
+          controls?.setPlaybackStatus(status);
         }
         unawaited(_thumbnailControls.show(playing: value.playing));
       } catch (error, stack) {
@@ -1660,6 +1672,22 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
     } catch (error, stack) {
       _log.warning('Taking the Windows media keys back on play failed', error, stack);
     }
+  }
+
+  /// The setting was moved while Windows' controls exist: they go, or come
+  /// back with what plays.
+  Future<void> _windowsControlsSwitched(bool enabled) async {
+    final controls = smtc;
+    if (controls == null) return;
+    if (!enabled) {
+      await controls.clearMetadata();
+      await controls.disableSmtc();
+      return;
+    }
+    if (_isStopped || ref.read(playBackModel) == null) return;
+    final playing = _player?.lastState.playing ?? false;
+    if (playing) await _reclaimWindowsMediaKeys(controls);
+    await _refreshMediaControls(playing: playing);
   }
 
   static void _noteWindowsKey(MediaCommand command, String outcome) =>
@@ -2797,7 +2825,7 @@ class _PlatformMediaKeys implements SystemMediaKeys {
 
   @override
   Future<void> take({required bool audioFocus}) async {
-    final controls = _wrapper.smtc;
+    final controls = _wrapper._windowsControls;
     await Future.wait([
       if (audioFocus) _wrapper._takeAudioFocus(),
       if (controls != null) _wrapper._reclaimWindowsMediaKeys(controls),

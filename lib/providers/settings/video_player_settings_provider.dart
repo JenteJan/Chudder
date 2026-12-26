@@ -39,10 +39,15 @@ final upscalingSubjectProvider = StateProvider<UpscalingSubject>((ref) => const 
 
 class VideoPlayerSettingsProviderNotifier extends StateNotifier<VideoPlayerSettingsModel> {
   VideoPlayerSettingsProviderNotifier(this.ref) : super(_sanitizeCrossfade(VideoPlayerSettingsModel())) {
+    // Lean-back mode can come later than this: ticked by hand, or put on
+    // once the first screen is up.
+    ref.listen(argumentsStateProvider.select((value) => value.leanBackMode), (_, _) => _noteVolumeKnob());
     _initVolumeSync();
   }
 
   final Ref ref;
+
+  void _noteVolumeKnob() => VideoPlayerSettingsModel.systemVolumeIsTheKnob = usesSystemVolume;
 
   /// Whether the volume control is the device's own volume: on a phone or a
   /// tablet. A television's is not to be had - a box on HDMI is a full-volume
@@ -53,15 +58,22 @@ class VideoPlayerSettingsProviderNotifier extends StateNotifier<VideoPlayerSetti
   bool get usesSystemVolume =>
       !kIsWeb && (Platform.isAndroid || Platform.isIOS) && !ref.read(argumentsStateProvider).leanBackMode;
 
+  /// Whether the system's volume is listened to. It goes on where lean-back
+  /// mode came later, so it is not asked of [usesSystemVolume] again.
+  bool _hearsSystemVolume = false;
+
   void _initVolumeSync() async {
-    VideoPlayerSettingsModel.systemVolumeIsTheKnob = usesSystemVolume;
+    _noteVolumeKnob();
     // Initialize volume from system volume on mobile/supported platforms
     if (usesSystemVolume) {
       VolumeController.instance.showSystemUI = false;
       final initialVolume = await VolumeController.instance.getVolume();
-      state = state.copyWith(internalVolume: initialVolume * 100);
+      if (!mounted) return;
+      if (usesSystemVolume) state = state.copyWith(internalVolume: initialVolume * 100);
 
+      _hearsSystemVolume = true;
       VolumeController.instance.addListener((volume) {
+        if (!usesSystemVolume) return;
         // While casting, volume is driven straight to the remote device by the
         // in-app slider; the phone's (quantized) system volume is independent,
         // so ignore it or it fights the slider (#8 — jumps between a few levels).
@@ -87,9 +99,7 @@ class VideoPlayerSettingsProviderNotifier extends StateNotifier<VideoPlayerSetti
 
   @override
   void dispose() {
-    if (usesSystemVolume) {
-      VolumeController.instance.removeListener();
-    }
+    if (_hearsSystemVolume) VolumeController.instance.removeListener();
     super.dispose();
   }
 

@@ -9,6 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:chudder/models/settings/video_player_settings.dart';
+import 'package:chudder/providers/arguments_provider.dart';
 import 'package:chudder/providers/settings/video_player_settings_provider.dart';
 import 'package:chudder/providers/shared_provider.dart';
 import 'package:chudder/providers/video_player_provider.dart';
@@ -170,5 +171,26 @@ void main() {
     expect(container.read(videoPlayerSettingsProvider).internalVolume, 80);
     expect(container.read(videoPlayerSettingsProvider).volume, 80, reason: 'what a new film starts at');
     expect(player.wrapper.sent.last, 80);
+  });
+
+  // Lean-back mode ticked by hand, or put on after the first screen: the
+  // volume was still taken for a phone's, and each film started at 100.
+  test('lean-back mode that comes later makes the player\'s volume the knob', () async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    SharedPreferences.setMockInitialValues({});
+    final preferences = await SharedPreferences.getInstance();
+    final container = ProviderContainer(overrides: [
+      sharedPreferencesProvider.overrideWithValue(preferences),
+      videoPlayerProvider.overrideWith(_Player.new),
+    ]);
+    addTearDown(container.dispose);
+    addTearDown(() => VideoPlayerSettingsModel.systemVolumeIsTheKnob = null);
+    container.read(videoPlayerSettingsProvider.notifier).setVolume(60);
+    // As on a phone; the test host is none.
+    VideoPlayerSettingsModel.systemVolumeIsTheKnob = true;
+    expect(container.read(videoPlayerSettingsProvider).volume, 100);
+    container.read(argumentsStateProvider.notifier).update((state) => state.copyWith(leanBackMode: true));
+    await container.pump();
+    expect(container.read(videoPlayerSettingsProvider).volume, 60);
   });
 }

@@ -11,6 +11,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:smtc_windows/smtc_windows.dart';
 
+import 'package:chudder/providers/settings/client_settings_provider.dart';
 import 'package:chudder/providers/video_player_provider.dart';
 import 'package:chudder/wrappers/media_control_wrapper.dart';
 
@@ -19,12 +20,26 @@ import 'syncplay_sim/sim_world.dart';
 class _Session implements SMTCWindows {
   final places = <Duration>[];
   final statuses = <PlaybackStatus>[];
+  bool on = false;
+  bool titled = false;
 
   @override
   Future<void> setPosition(Duration position) async => places.add(position);
 
   @override
   Future<void> setPlaybackStatus(PlaybackStatus status) async => statuses.add(status);
+
+  @override
+  Future<void> enableSmtc() async => on = true;
+
+  @override
+  Future<void> disableSmtc() async => on = false;
+
+  @override
+  Future<void> updateMetadata(MusicMetadata metadata) async => titled = true;
+
+  @override
+  Future<void> clearMetadata() async => titled = false;
 
   @override
   dynamic noSuchMethod(Invocation invocation) => Future<void>.value();
@@ -79,6 +94,45 @@ void main() {
       unawaited(controls.play());
       async.elapse(const Duration(seconds: 1));
       expect(session.statuses.last, PlaybackStatus.playing);
+      world.server.close();
+    });
+  });
+
+  test('with media controls off Windows hears nothing, and the switch works while a film plays', () async {
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    FakeAsync(initialTime: DateTime.utc(2026, 12, 25, 20)).run((async) {
+      final world = SimWorld(Random(3), prefs);
+      final member = SimMember(world, 'pc', Link.lan, prefs);
+      world.members.add(member);
+      final settings = member.container.read(clientSettingsProvider.notifier)..setMediaKeys(false);
+      final controls = member.container.read(videoPlayerProvider);
+      final session = controls.smtc = _Session();
+      async.elapse(const Duration(milliseconds: 100));
+      unawaited(
+        member.player.loadPlaybackItem(
+          member.lonelyModel(member.firstEpisodes.first),
+          Duration.zero,
+          openFullScreen: true,
+        ),
+      );
+      async.elapse(const Duration(seconds: 10));
+      expect(member.sim.lastState.playing, isTrue);
+      expect((session.on, session.titled), (false, false));
+      expect(session.statuses, isNot(contains(PlaybackStatus.playing)));
+      expect(session.places, isEmpty);
+
+      settings.setMediaKeys(true);
+      async.elapse(const Duration(seconds: 1));
+      expect((session.on, session.titled, session.statuses.last), (true, true, PlaybackStatus.playing));
+
+      settings.setMediaKeys(false);
+      async.elapse(const Duration(seconds: 1));
+      session.statuses.clear();
+      async.elapse(const Duration(seconds: 10));
+      expect((session.on, session.titled), (false, false));
+      expect(session.statuses, isEmpty);
+      expect(member.sim.lastState.playing, isTrue, reason: 'the film goes on');
       world.server.close();
     });
   });
