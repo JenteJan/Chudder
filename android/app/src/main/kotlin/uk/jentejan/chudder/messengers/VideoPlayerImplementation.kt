@@ -46,6 +46,14 @@ class VideoPlayerImplementation(
     /** Where a skip in that time went, which is where the film then starts. */
     private var skippedTo: Long? = null
 
+    /**
+     * What the app last asked for, kept for the player of the next screen:
+     * the app sets a film up before that screen, and the player in it, exist.
+     */
+    private var wantedPlay = true
+    private var volume = 1f
+    private var repeatMode = Player.REPEAT_MODE_OFF
+
     val isTVMode: Flow<Boolean> = playbackData.asStateFlow().map {
         it?.mediaInfo?.playbackType == PlaybackType.TV
     }
@@ -86,6 +94,11 @@ class VideoPlayerImplementation(
     }
 
     override fun open(url: String, play: Boolean, callback: (Result<Boolean>) -> Unit) {
+        wantedPlay = play
+        load(url, callback)
+    }
+
+    private fun load(url: String, callback: (Result<Boolean>) -> Unit) {
         opening = true
         Handler(Looper.getMainLooper()).postDelayed(delayInMillis = 1.seconds.inWholeMilliseconds) {
             try {
@@ -132,7 +145,7 @@ class VideoPlayerImplementation(
                     opening = false
                     skippedTo = null
                 }
-                player?.playWhenReady = play
+                player?.playWhenReady = wantedPlay
                 callback(Result.success(true))
                 subsInitialized = false
                 return@postDelayed
@@ -146,11 +159,13 @@ class VideoPlayerImplementation(
 
 
     override fun setLooping(looping: Boolean) {
-        player?.repeatMode = if (looping) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
+        repeatMode = if (looping) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
+        player?.repeatMode = repeatMode
     }
 
     override fun setVolume(volume: Double) {
-        player?.volume = volume.toFloat()
+        this.volume = volume.toFloat()
+        player?.volume = this.volume
     }
 
     override fun setPlaybackSpeed(speed: Double) {
@@ -159,10 +174,21 @@ class VideoPlayerImplementation(
 
     override fun play() {
         VideoPlayerObject.setPendingPlaybackChangeSource(PlaybackChangeSource.SYNCPLAY)
+        wantedPlay = true
         player?.play()
     }
 
     override fun pause() {
+        VideoPlayerObject.setPendingPlaybackChangeSource(PlaybackChangeSource.SYNCPLAY)
+        wantedPlay = false
+        player?.pause()
+    }
+
+    /**
+     * The player's screen left the front. It does so for a moment when it is
+     * launched over itself too: a film still on its way in plays all the same.
+     */
+    fun pauseWithScreen() {
         VideoPlayerObject.setPendingPlaybackChangeSource(PlaybackChangeSource.SYNCPLAY)
         player?.pause()
     }
@@ -190,12 +216,14 @@ class VideoPlayerImplementation(
 
     fun init(exoPlayer: ExoPlayer?) {
         player = exoPlayer
+        exoPlayer?.volume = volume
+        exoPlayer?.repeatMode = repeatMode
         subsInitialized = false
         //exoPlayer initializes after the playbackData is set for the first load
         playbackData.value?.let { playData ->
             VideoPlayerObject.setAudioTrackIndex(playData.defaultAudioTrack.toInt(), true)
             VideoPlayerObject.setSubtitleTrackIndex(playData.defaultSubtrack.toInt(), true)
-            open(playData.url, true, callback = {})
+            load(playData.url, callback = {})
         }
     }
 }

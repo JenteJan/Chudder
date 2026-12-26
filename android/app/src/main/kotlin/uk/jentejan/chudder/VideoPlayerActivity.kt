@@ -42,7 +42,7 @@ class VideoPlayerActivity : ComponentActivity() {
 
     override fun onPause() {
         super.onPause()
-        VideoPlayerObject.implementation.pause()
+        VideoPlayerObject.implementation.pauseWithScreen()
     }
 }
 
