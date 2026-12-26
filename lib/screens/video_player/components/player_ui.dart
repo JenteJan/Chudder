@@ -10,7 +10,6 @@ import 'package:chudder/screens/shared/chudder_icon.dart';
 import 'package:chudder/screens/video_player/components/player_side_panel.dart';
 import 'package:chudder/screens/video_player/components/stroke_glyph.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
-import 'package:chudder/util/key_steering.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/widgets/shared/anchored_surface.dart';
 import 'package:chudder/widgets/shared/look_button.dart';
@@ -306,20 +305,21 @@ class PlayerControlGroup extends StatelessWidget {
   }
 }
 
-/// The play/pause button: a near-white circle with a dark glyph, the Chudder
-/// wedge to play and the Iconsax pause to pause. It reads on any picture,
-/// bright or dark, and carries no spinner ring: what is in progress is said
-/// elsewhere (the SyncPlay button, the buffering state of the picture).
+/// The play/pause button: a frosted disc with a light glyph, the Chudder wedge
+/// to play and the Iconsax pause to pause, the same in every look and however
+/// it is pressed. Selected, it takes the look's own mark as the controls beside
+/// it do. (It was a near-white disc, which read as selected when it was not.)
 /// While playback is [loading] - opening, set up, or stalled (see
 /// playbackLoadingProvider) - the glyph is a spinner: neither play nor pause
 /// says what is going on then. It still takes a press as play/pause. What
 /// plays has PlaybackPlayButton, which reads both.
-class PlayerPlayButton extends StatefulWidget {
+class PlayerPlayButton extends StatelessWidget {
   const PlayerPlayButton({
     required this.playing,
     required this.onPressed,
     this.loading = false,
     this.size = 48,
+    this.alone = false,
     this.focusNode,
     this.autofocus = false,
     super.key,
@@ -331,166 +331,50 @@ class PlayerPlayButton extends StatefulWidget {
   final bool loading;
   final VoidCallback? onPressed;
 
-  /// The circle's diameter. The glyph is two thirds of it.
+  /// The button's side. The glyph is two thirds of it.
   final double size;
+
+  /// On its own in the middle of the picture, with no bar's shade under it:
+  /// the disc is darkened, so the glyph reads on a bright scene.
+  final bool alone;
   final FocusNode? focusNode;
   final bool autofocus;
 
-  static const Color circle = Color(0xFFF3EDF7);
-  static const Color glyph = Color(0xFF1D1B20);
-
-  /// Glass's play button, being tried two ways: the white disc ('white'), or
-  /// the Chudder glyph in white on the glass pane every other control on the
-  /// picture has ('pane'). Chosen at build time while it is being decided.
-  static const String glassStyle = String.fromEnvironment('CHUDDER_GLASS_PLAY', defaultValue: 'white');
-
-  @override
-  State<PlayerPlayButton> createState() => _PlayerPlayButtonState();
-}
-
-class _PlayerPlayButtonState extends State<PlayerPlayButton> {
-  FocusNode? _own;
-  FocusNode get _node => widget.focusNode ?? (_own ??= FocusNode(debugLabel: 'PlayerPlayButton'));
-
-  /// Whether the remote is on it: the disc is light in every look already, so
-  /// the look's own mark (a ring on its edge, spotlight's light fill) hardly
-  /// changed it. It takes a ring of its own outside the disc as well.
-  bool _focused = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _node.addListener(_onFocus);
-    KeySteering.listenable.addListener(_onFocus);
-  }
-
-  @override
-  void didUpdateWidget(PlayerPlayButton oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    final old = oldWidget.focusNode ?? _own;
-    if (old != _node) {
-      old?.removeListener(_onFocus);
-      _node.addListener(_onFocus);
-      _onFocus();
-    }
-  }
-
-  @override
-  void dispose() {
-    _node.removeListener(_onFocus);
-    KeySteering.listenable.removeListener(_onFocus);
-    _own?.dispose();
-    super.dispose();
-  }
-
-  void _onFocus() {
-    final focused = _node.hasFocus && KeySteering.active;
-    if (focused != _focused && mounted) setState(() => _focused = focused);
-  }
-
   @override
   Widget build(BuildContext context) {
-    final size = widget.size;
     final glyphSize = size * 2 / 3;
-    final spinner = widget.loading;
-    final look = ButtonLookData.of(context);
-    // The same light circle in every look - glass's a little see-through, at
-    // rest a step below its white, lit to white on focus as glass's main
-    // button is - so it is the one thing on the bar that never changes; how
-    // it is marked when landed on is the look's.
-    final glass = look.look == ButtonLook.glass;
-    final pane = glass && PlayerPlayButton.glassStyle == 'pane';
-    final shadow = pane
-        ? const BoxShadow(color: Color(0x33000000), blurRadius: 14, offset: Offset(0, 4))
-        : glass
-        ? const BoxShadow(color: Color(0x59000000), blurRadius: 22, offset: Offset(0, 6))
-        : const BoxShadow(color: Color(0x66000000), blurRadius: 6, offset: Offset(0, 2));
-    final ring = switch (look.look) {
-      ButtonLook.classic => look.ringColor,
-      ButtonLook.glass => Colors.white,
-      // Spotlight's lit fill is the disc's own colour: the accent says it.
-      ButtonLook.spotlight => Theme.of(context).colorScheme.primary,
-    };
-    Widget button = LookButton(
-      role: LookRole.primary,
+    final onPicture = PlayerControlPlace.of(context).overMedia;
+    // The disc is of the ink it stands among: white on the picture, the
+    // theme's own on a bar or a page of the app.
+    final ink = onPicture ? Colors.white : Theme.of(context).colorScheme.onSurface;
+    final pane = ink.withValues(alpha: 0.20);
+    return LookButton(
+      role: LookRole.secondary,
       radius: BorderRadius.circular(size / 2),
       width: size,
       height: size,
       padding: EdgeInsets.zero,
-      fill: pane
-          ? Color.alphaBlend(Colors.white.withValues(alpha: _focused ? 0.24 : 0.12), Colors.black.withValues(alpha: 0.30))
-          : glass
-          ? Colors.white.withValues(alpha: _focused ? 1 : 0.86)
-          : PlayerPlayButton.circle,
-      content: pane ? Colors.white : PlayerPlayButton.glyph,
-      border: pane ? Colors.white.withValues(alpha: 0.18) : null,
-      focusNode: _node,
-      autofocus: widget.autofocus,
-      onTap: widget.onPressed,
-      child: spinner
-          ? LookSpinner(size: glyphSize * 0.75, color: pane ? Colors.white : PlayerPlayButton.glyph)
-          : widget.playing
+      fill: alone ? Color.alphaBlend(pane, Colors.black.withValues(alpha: 0.45)) : pane,
+      content: ink,
+      border: ink.withValues(alpha: 0.30),
+      focusNode: focusNode,
+      autofocus: autofocus,
+      onTap: onPressed,
+      tooltip: loading
+          ? context.localized.loading
+          : playing
+          ? context.localized.playerPause
+          : context.localized.playerPlay,
+      // In whatever colour the button has now: lit by the remote it turns.
+      child: loading
+          ? Builder(
+              builder: (context) => LookSpinner(size: glyphSize * 0.75, color: IconTheme.of(context).color),
+            )
+          : playing
           ? Icon(IconsaxPlusBold.pause, size: glyphSize)
           : ChudderPlayIcon(size: glyphSize),
     );
-    return Tooltip(
-      message: spinner
-          ? context.localized.loading
-          : widget.playing
-          ? context.localized.playerPause
-          : context.localized.playerPlay,
-      child: Semantics(
-        button: true,
-        enabled: widget.onPressed != null,
-        child: CustomPaint(
-          // Outside the disc and as far round it as the disc grows when
-          // focused, so the look's own grow never covers it.
-          foregroundPainter: _focused ? _OuterRing(color: ring, grow: look.focusScale, glow: glass) : null,
-          child: DecoratedBox(
-            decoration: BoxDecoration(shape: BoxShape.circle, boxShadow: [shadow]),
-            child: button,
-          ),
-        ),
-      ),
-    );
   }
-}
-
-/// The play disc's focus ring: a ring a little outside the circle.
-class _OuterRing extends CustomPainter {
-  const _OuterRing({required this.color, required this.grow, required this.glow});
-
-  final Color color;
-  final double grow;
-  final bool glow;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final centre = size.center(Offset.zero);
-    final radius = size.shortestSide / 2 * grow + 3.5;
-    if (glow) {
-      canvas.drawCircle(
-        centre,
-        radius,
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 5
-          ..color = color.withValues(alpha: 0.28)
-          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 4),
-      );
-    }
-    canvas.drawCircle(
-      centre,
-      radius,
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 2.5
-        ..color = color,
-    );
-  }
-
-  @override
-  bool shouldRepaint(_OuterRing old) => old.color != color || old.grow != grow || old.glow != glow;
 }
 
 /// A button that shows a setting by its icon and current value, with nothing

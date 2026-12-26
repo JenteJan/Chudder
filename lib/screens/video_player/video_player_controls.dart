@@ -1183,6 +1183,7 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> with TickerPr
         child: PlayerPlayButton(
           playing: false,
           size: 92,
+          alone: true,
           onPressed: () => ref.read(videoPlayerProvider.notifier).userPlay(),
         ),
       ),
