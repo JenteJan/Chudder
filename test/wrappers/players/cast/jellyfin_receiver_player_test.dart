@@ -870,6 +870,111 @@ void main() {
     });
   });
 
+  group('a subtitle switched while the film plays', () {
+    SubStreamModel sub(int index, {String codec = 'subrip', String title = 'Dutch'}) => SubStreamModel(
+          name: title,
+          id: title,
+          title: title,
+          displayTitle: title,
+          language: 'dut',
+          codec: codec,
+          isDefault: false,
+          isExternal: false,
+          index: index,
+        );
+    final model = _NoPlaybackModel();
+    var tracks = <SubStreamModel>[];
+
+    /// Playing with [shown] on, from a start with [began].
+    Future<void> playing({required int shown, bool adopted = false}) async {
+      tracks = [sub(3), sub(4, title: 'English'), sub(5, codec: 'pgssub'), sub(6, codec: 'ass')];
+      player = _Player(
+        transport,
+        JellyfinCastContext(
+          serverAddress: 'https://server',
+          accessToken: 'token',
+          userId: 'user',
+          deviceId: 'device',
+          serverId: 'server',
+          serverVersion: '',
+          itemStub: _stub('item-1'),
+          startPosition: Duration.zero,
+          audioStreamIndex: 1,
+          subtitleStreamIndex: shown,
+        ),
+        onSessionEnded: () {},
+      )..subtitleTracks = () => tracks;
+      await player.init(VideoPlayerSettingsModel());
+      player.debugExpireIdentifyWindow();
+      if (adopted) {
+        player.updateItem(itemStub: _stub('item-1'), audioStreamIndex: 1, subtitleStreamIndex: shown);
+      } else {
+        await player.loadVideo('', true, startPosition: const Duration(seconds: 1500));
+      }
+      transport.receive(_report('playbackprogress', position: 1501, audio: 1, subtitle: shown));
+      await _settle();
+      transport.sent.clear();
+    }
+
+    List<Object?> switches() => [
+          for (final message in transport.sent)
+            if (message['command'] == 'SetSubtitleStreamIndex') (message['options'] as Map)['index'],
+        ];
+    final restarts = contains(anyOf('Stop', 'PlayNow'));
+
+    test('off: a text subtitle goes and the film plays on', () async {
+      await playing(shown: 3);
+      expect(await player.setSubtitleTrack(SubStreamModel.no(), model), -1);
+      await _settle();
+      expect(switches(), [-1]);
+      expect(transport.commands, isNot(restarts));
+      expect(player.lastState.buffering, isFalse);
+    });
+
+    test('off and on again, and to another text subtitle, plays on', () async {
+      await playing(shown: 3);
+      await player.setSubtitleTrack(SubStreamModel.no(), model);
+      await player.setSubtitleTrack(tracks[0], model);
+      await player.setSubtitleTrack(tracks[1], model);
+      expect(switches(), [-1, 3, 4]);
+      expect(transport.commands, isNot(restarts));
+    });
+
+    test('off in a film the app joined plays on', () async {
+      await playing(shown: 3, adopted: true);
+      await player.setSubtitleTrack(SubStreamModel.no(), model);
+      expect(switches(), [-1]);
+      expect(transport.commands, isNot(restarts));
+    });
+
+    test('off: one drawn into the picture only leaves with a new stream', () async {
+      for (final drawn in [5, 6]) {
+        await playing(shown: drawn);
+        await player.setSubtitleTrack(SubStreamModel.no(), model);
+        expect(transport.commands, restarts, reason: 'track $drawn');
+      }
+    });
+
+    test('to one that is drawn into the picture needs a new stream', () async {
+      await playing(shown: 3);
+      await player.setSubtitleTrack(tracks[2], model);
+      expect(transport.commands, restarts);
+    });
+
+    test('on, in a film that began without, asks for the stream again', () async {
+      await playing(shown: -1);
+      await player.setSubtitleTrack(tracks[0], model);
+      expect(transport.commands, restarts);
+    });
+
+    test('a subtitle downloaded since moved the numbers: the stream is asked for again', () async {
+      await playing(shown: 3);
+      tracks = [sub(3, title: 'Downloaded'), sub(4), sub(5, title: 'English')];
+      await player.setSubtitleTrack(tracks[1], model);
+      expect(transport.commands, restarts);
+    });
+  });
+
   group('a track change on a slow connection', () {
     SubStreamModel sub(int index) => SubStreamModel(
           name: 'Dutch',

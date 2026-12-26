@@ -1020,6 +1020,7 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
       player.serverStillPlaying = _serverStillPlaying;
       player.serverAnswers = _serverAnswers;
       player.knownDuration = () => ref.read(playBackModel)?.item.overview.runTime;
+      player.subtitleTracks = () => ref.read(playBackModel)?.mediaStreams?.subStreams;
       player.onItemSent = () => _checkReceiverStreamSoon(name);
       final device = _pickedDevice;
       if (SettingFields.castOriginalFiles.appliesHere && device != null && device.id == id) {

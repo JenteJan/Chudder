@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:typed_data';
 
-import 'package:flutter/foundation.dart' show ValueListenable;
+import 'package:flutter/foundation.dart' show ValueListenable, listEquals;
 import 'package:flutter/material.dart';
 
 import 'package:clock/clock.dart' as time;
@@ -903,14 +903,64 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements ServerItemPl
       audioStreamIndex: _audioStreamIndex,
       subtitleStreamIndex: _subtitleStreamIndex,
     );
+    _rememberTracks();
     _receiverPlaylist = [for (final item in options['items'] as List) (item as Map)['Id'] as String];
     return options;
   }
 
-  // Track switching restarts playback via PlayNow at the current position
-  // rather than SetAudio/SetSubtitleStreamIndex — the receiver's in-place
-  // changeStream has a display race that flips it to the idle splash, and it
-  // leaves a burned-in subtitle on screen when switching away from one.
+  /// The subtitle tracks of what plays, as the app lists them now.
+  List<SubStreamModel>? Function()? subtitleTracks;
+
+  /// That list as it was when the item went out. The receiver keeps the
+  /// tracks of that moment, by number: a subtitle downloaded since moves the
+  /// numbers up, and the receiver would show another one than was picked.
+  List<SubStreamModel>? _sentTracks;
+
+  /// Whether the running stream began with a text subtitle on. Only then are
+  /// the text tracks known to be in the receiver: it says that a track is on
+  /// even when it has none by that number.
+  bool _beganWithText = false;
+
+  void _rememberTracks() {
+    _sentTracks = [...?subtitleTracks?.call()];
+    _beganWithText = _besidePicture(_sentTracks, _subtitleStreamIndex);
+  }
+
+  /// Whether the receiver shows track [index] of [tracks] beside the picture.
+  /// It takes VTT and nothing else, which the server makes of plain text; a
+  /// styled or a picture subtitle it draws into the picture.
+  static bool _besidePicture(List<SubStreamModel>? tracks, int? index) =>
+      index != null &&
+      index >= 0 &&
+      (tracks?.any((track) =>
+              track.index == index &&
+              const {'srt', 'subrip', 'mov_text', 'vtt', 'webvtt'}.contains(track.codec.toLowerCase())) ??
+          false);
+
+  /// Whether the receiver can go to [wanted] while the film plays on: from a
+  /// text subtitle beside the picture (or none) to another, or to none. One
+  /// drawn into the picture only leaves it with another stream.
+  bool _switchesInPlace(SubStreamModel wanted) {
+    if (_awaitingStart || _restarting || _startingAt != null || _trackCheckItem != null) return false;
+    final shown = _subtitleStreamIndex ?? -1;
+    if (wanted.index == -1) return _besidePicture(_sentTracks ?? subtitleTracks?.call(), shown);
+    if (!_beganWithText || (shown != -1 && !_besidePicture(_sentTracks, shown))) return false;
+    String told(SubStreamModel track) => '${track.index} ${track.codec} ${track.language} ${track.title}';
+    return _besidePicture(_sentTracks, wanted.index) &&
+        listEquals(_sentTracks?.map(told).toList(), subtitleTracks?.call()?.map(told).toList());
+  }
+
+  Future<void> _switchTextSubtitle(int index) async {
+    _clearSubtitlesTimer?.cancel();
+    if (index == -1) return _clearAutoSubtitles();
+    _log.info('Showing subtitle $index without a restart');
+    await sendCommand('SetSubtitleStreamIndex', {'index': index});
+  }
+
+  // Any other track switch restarts playback via PlayNow at the current
+  // position rather than SetAudio/SetSubtitleStreamIndex — the receiver's
+  // in-place changeStream has a display race that flips it to the idle splash,
+  // and it leaves a burned-in subtitle on screen when switching away from one.
   @override
   Future<int> setAudioTrack(AudioStreamModel? model, PlaybackModel playbackModel) async {
     if (model == null) return _audioStreamIndex ?? -1;
@@ -922,9 +972,14 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements ServerItemPl
   @override
   Future<int> setSubtitleTrack(SubStreamModel? model, PlaybackModel playbackModel) async {
     if (model == null) return _subtitleStreamIndex ?? -1;
+    final inPlace = _switchesInPlace(model);
     _subtitleStreamIndex = model.index;
     _chosenSubtitle = model.index;
-    await _restartAtCurrentPosition('subtitle track ${model.index}');
+    if (inPlace) {
+      await _switchTextSubtitle(model.index);
+    } else {
+      await _restartAtCurrentPosition('subtitle track ${model.index}');
+    }
     return model.index;
   }
 
@@ -965,6 +1020,9 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements ServerItemPl
     _audioStreamIndex = audioStreamIndex;
     _subtitleStreamIndex = subtitleStreamIndex;
     _chosenSubtitle = subtitleStreamIndex;
+    // Of an item the receiver began by itself nothing is known.
+    _sentTracks = null;
+    _beganWithText = false;
     _maxBitrate = maxBitrate;
     _image = image;
   }
@@ -1047,7 +1105,7 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements ServerItemPl
     _clearSubtitlesOnStart = false;
     Future<void> send() async {
       if (_closed || (_chosenSubtitle ?? -1) != -1) return;
-      _log.info('Turning off any subtitle the receiver chose by itself');
+      _log.info('Turning subtitles off on the receiver, without a restart');
       await sendCommand('SetSubtitleStreamIndex', {'index': -1});
     }
 
