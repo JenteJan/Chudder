@@ -319,6 +319,27 @@ class TvPlaybackModel extends PlaybackModel {
 
   @override
   Future<PlaybackModel?> updatePlaybackPosition(Duration position, bool isPlaying, Ref ref) async {
+    try {
+      // Without a position: a channel has no place to resume at.
+      final volume = reportedVolume(ref);
+      await ref.read(jellyApiProvider).sessionsPlayingProgressPost(
+            body: PlaybackProgressInfo(
+              canSeek: true,
+              itemId: item.id,
+              mediaSourceId: item.id,
+              playSessionId: playbackInfo?.playSessionId,
+              subtitleStreamIndex: serverSubtitleIndex(item.streamModel?.defaultSubStreamIndex),
+              audioStreamIndex: item.streamModel?.defaultAudioStreamIndex,
+              volumeLevel: volume,
+              playMethod: PlayMethod.directplay,
+              isMuted: volume == 0,
+              isPaused: !isPlaying,
+              repeatMode: RepeatMode.repeatall,
+            ),
+          );
+    } catch (error) {
+      log('Could not report live TV: $error');
+    }
     return this;
   }
 
@@ -327,6 +348,7 @@ class TvPlaybackModel extends PlaybackModel {
     if (_tickTimer == null) {
       startTracking(ref);
     }
+    final volume = reportedVolume(ref);
     await ref.read(jellyApiProvider).sessionsPlayingPost(
           body: PlaybackStartInfo(
             canSeek: true,
@@ -335,9 +357,9 @@ class TvPlaybackModel extends PlaybackModel {
             playSessionId: playbackInfo?.playSessionId,
             subtitleStreamIndex: serverSubtitleIndex(item.streamModel?.defaultSubStreamIndex),
             audioStreamIndex: item.streamModel?.defaultAudioStreamIndex,
-            volumeLevel: 100,
+            volumeLevel: volume,
             playMethod: PlayMethod.directplay,
-            isMuted: false,
+            isMuted: volume == 0,
             isPaused: false,
             repeatMode: RepeatMode.repeatall,
           ),

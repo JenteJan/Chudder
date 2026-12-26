@@ -8,14 +8,18 @@ import 'package:fake_async/fake_async.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:chudder/jellyfin/jellyfin_open_api.swagger.dart';
 import 'package:chudder/models/items/channel_model.dart';
 import 'package:chudder/models/items/channel_program.dart';
 import 'package:chudder/models/media_playback_model.dart';
 import 'package:chudder/models/playback/tv_playback_model.dart';
+import 'package:chudder/models/settings/video_player_settings.dart';
 import 'package:chudder/providers/api_provider.dart';
 import 'package:chudder/providers/service_provider.dart';
+import 'package:chudder/providers/settings/video_player_settings_provider.dart';
+import 'package:chudder/providers/shared_provider.dart';
 import 'package:chudder/providers/video_player_provider.dart';
 
 class _Service extends JellyService {
@@ -23,6 +27,23 @@ class _Service extends JellyService {
 
   int channels = 0;
   int programs = 0;
+
+  /// What the server was told is playing.
+  final starts = <PlaybackStartInfo?>[];
+  final progress = <PlaybackProgressInfo?>[];
+
+  @override
+  Future<Response> sessionsPlayingPost({required PlaybackStartInfo? body}) async {
+    starts.add(body);
+    return Response(http.Response('', 204), null);
+  }
+
+  @override
+  Future<Response> sessionsPlayingProgressPost({required PlaybackProgressInfo? body}) async {
+    progress.add(body);
+    if (body?.isPaused == true) throw Exception('the server is away');
+    return Response(http.Response('', 204), null);
+  }
 
   /// What the guide has for the channel.
   List<BaseItemDto> guide = const [];
@@ -55,6 +76,39 @@ class _Api extends JellyApi {
 }
 
 void main() {
+  test('another app controlling this one sees the volume, and a pause', () async {
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    final container = ProviderContainer(
+      overrides: [
+        jellyApiProvider.overrideWith(_Api.new),
+        sharedPreferencesProvider.overrideWithValue(prefs),
+      ],
+    );
+    addTearDown(container.dispose);
+    container.read(videoPlayerSettingsProvider.notifier).state = VideoPlayerSettingsModel(internalVolume: 40);
+    container.listen(jellyApiProvider, (_, _) {});
+    final service = container.read(jellyApiProvider) as _Service;
+    final channel = ChannelModel.fromBaseDto(
+      const BaseItemDto(id: 'one', name: 'One', type: BaseItemKind.tvchannel),
+      null,
+    );
+    final model = TvPlaybackModel(channel: channel, item: channel);
+    final ref = container.read(Provider<Ref>((ref) => ref));
+    addTearDown(model.stopTracking);
+
+    await model.playbackStarted(Duration.zero, ref);
+    expect(service.starts.single?.volumeLevel, 40);
+    await model.updatePlaybackPosition(const Duration(minutes: 1), true, ref);
+    expect(service.progress.single?.isPaused, isFalse);
+    expect(service.progress.single?.volumeLevel, 40);
+    expect(service.progress.single?.itemId, service.starts.single?.itemId);
+    expect(service.progress.single?.positionTicks, isNull, reason: 'a channel has no place to go on at');
+    // A report that does not arrive stops nothing.
+    await model.updatePlaybackPosition(const Duration(minutes: 1), false, ref);
+    expect(service.progress.last?.isPaused, isTrue);
+  });
+
   test('a hole in the guide is looked at once, and then now and again', () {
     fakeAsync((clock) {
       final container = ProviderContainer(overrides: [jellyApiProvider.overrideWith(_Api.new)]);
