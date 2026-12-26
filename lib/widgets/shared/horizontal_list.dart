@@ -309,57 +309,84 @@ class _HorizontalListState extends ConsumerState<HorizontalList> {
     _canScrollOn.value = position.pixels < position.maxScrollExtent - 1;
   }
 
-  /// Where a press on an arrow is taking the row, until it is there.
-  double? _nudgeTarget;
+  /// Presses on the arrows not yet gone through: on, or back when negative.
+  int _nudges = 0;
+  bool _nudging = false;
 
   /// A screenful along: the first card that was not whole comes to the row's
-  /// start going on, and to its end going back. Never one skipped over, and
-  /// none cut in half at the margin.
-  void _nudge(int direction) {
-    if (!_scrollController.hasClients) return;
-    final position = _scrollController.position;
-    // From where the last press is taking it, not from where it is on the
-    // way: a second quick press used to count from halfway and got nowhere.
-    final from = _nudgeTarget ?? position.pixels;
-    final window = position.viewportDimension - widget.contentPadding.horizontal;
-
-    double target;
-    if ((_firstItemWidth ?? 0) > 1) {
-      const slack = 1.0;
-      final count = widget.items.length;
-      if (direction > 0) {
-        var index = 0;
-        while (index < count - 1 && _cumulativeOffset(index) + _itemWidth(index) <= from + window + slack) {
-          index++;
-        }
-        target = _cumulativeOffset(index);
-        // One card wider than the row is still a step on.
-        if (target <= from + slack) target = _cumulativeOffset(index + 1);
-      } else {
-        var index = count - 1;
-        while (index > 0 && _cumulativeOffset(index) >= from - slack) {
-          index--;
-        }
-        // The first that fits with that one at the row's end.
-        final end = _cumulativeOffset(index) + _itemWidth(index);
-        var first = index;
-        while (first > 0 && end - _cumulativeOffset(first - 1) <= window + slack) {
-          first--;
-        }
-        target = _cumulativeOffset(first);
+  /// start going on, and to its end going back. Never one skipped over.
+  ///
+  /// One press after the other, each from where the row then is: a second
+  /// quick press used to count from halfway and got nowhere. Where a press
+  /// goes is read off the cards as they are laid out, which can each be of
+  /// their own width, and those further on only are once the row is there.
+  Future<void> _nudge(int direction) async {
+    _nudges += direction;
+    if (_nudging) return;
+    _nudging = true;
+    try {
+      while (mounted && _nudges != 0 && _scrollController.hasClients) {
+        final step = _nudges.sign;
+        _nudges -= step;
+        final target = _clampToExtent(_nudgeOffset(step));
+        await _scrollController.animateTo(
+          target,
+          duration: Duration(milliseconds: _nudges == 0 ? 250 : 120),
+          curve: Curves.easeOutCubic,
+        );
+        if (!mounted || !_scrollController.hasClients) return;
+        // Taken over on the way, by a drag or the wheel: theirs now.
+        if ((_scrollController.offset - target).abs() > 1) return;
+        if (_nudges != 0) await WidgetsBinding.instance.endOfFrame;
       }
-    } else {
-      target = from + direction * window * 0.8;
+    } finally {
+      _nudges = 0;
+      _nudging = false;
     }
-    target = _clampToExtent(target);
-    _nudgeTarget = target;
-    unawaited(
-      _scrollController
-          .animateTo(target, duration: const Duration(milliseconds: 250), curve: Curves.easeOutCubic)
-          .whenComplete(() {
-            if (_nudgeTarget == target) _nudgeTarget = null;
-          }),
-    );
+  }
+
+  double _nudgeOffset(int direction) {
+    const slack = 1.0;
+    final position = _scrollController.position;
+    final from = position.pixels;
+    final window = position.viewportDimension - widget.contentPadding.horizontal;
+    final cards = _laidOutCards();
+    if (direction > 0) {
+      for (final (:start, :width) in cards) {
+        // One wider than the row is stepped past.
+        if (start > from + slack && start + width > from + window + slack) return start;
+      }
+      return from + window;
+    }
+    for (final (:start, :width) in cards.reversed) {
+      if (start >= from - slack) continue;
+      // As many of its width as fit with it at the row's end: those before it
+      // may not be laid out.
+      final pitch = width + contentPadding;
+      final fit = ((window + contentPadding + slack) ~/ pitch).clamp(1, widget.items.length);
+      return start + pitch - fit * pitch;
+    }
+    return from - window;
+  }
+
+  /// Where the cards now laid out begin in the row, and how wide they are.
+  List<({double start, double width})> _laidOutCards() {
+    RenderSliverMultiBoxAdaptor? sliver;
+    void find(RenderObject child) {
+      if (sliver != null) return;
+      if (child is RenderSliverMultiBoxAdaptor) {
+        sliver = child;
+      } else {
+        child.visitChildren(find);
+      }
+    }
+
+    _listViewKey.currentContext?.findRenderObject()?.visitChildren(find);
+    return [
+      for (var child = sliver?.firstChild; child != null; child = sliver!.childAfter(child))
+        // Every other child is the gap between two cards.
+        if (sliver!.indexOf(child).isEven) (start: sliver!.childScrollOffset(child)!, width: child.size.width),
+    ];
   }
 
   @override

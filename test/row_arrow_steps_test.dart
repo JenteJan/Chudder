@@ -16,14 +16,21 @@ const _size = Size(1280, 720);
 const _margin = 80.0;
 const _count = 24;
 
-Future<ScrollPosition> _row(WidgetTester tester, {double Function(int index)? width}) async {
+Future<ScrollPosition> _row(
+  WidgetTester tester, {
+  double Function(int index)? width,
+  bool addMouse = true,
+}) async {
   tester.view.physicalSize = _size;
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
   await tester.pumpWidget(
     ProviderScope(
       child: AdaptiveLayout(
-        data: dpadLayout(_size, television: false).copyWith(inputDevice: InputDevice.pointer),
+        data: dpadLayout(
+          _size,
+          television: false,
+        ).copyWith(inputDevice: InputDevice.pointer),
         child: MaterialApp(
           home: Scaffold(
             body: Column(
@@ -31,13 +38,16 @@ Future<ScrollPosition> _row(WidgetTester tester, {double Function(int index)? wi
                 HorizontalList<int>(
                   label: 'Row',
                   height: 150,
-                  contentPadding: const EdgeInsets.symmetric(horizontal: _margin),
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: _margin,
+                  ),
                   items: List.generate(_count, (index) => index),
-                  itemWidthBuilder: width,
-                  itemBuilder: (context, index) =>
-                      SizedBox(
+                  itemBuilder: (context, index) => SizedBox(
                     width: width?.call(index) ?? 200,
-                    child: SizedBox.expand(key: ValueKey('box $index'), child: Text('Card $index')),
+                    child: SizedBox.expand(
+                      key: ValueKey('box $index'),
+                      child: Text('Card $index'),
+                    ),
                   ),
                 ),
               ],
@@ -49,12 +59,18 @@ Future<ScrollPosition> _row(WidgetTester tester, {double Function(int index)? wi
   );
   await tester.pumpAndSettle();
   final list = find.byType(ListView);
-  final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
-  await mouse.addPointer(location: Offset.zero);
-  addTearDown(mouse.removePointer);
-  await mouse.moveTo(tester.getCenter(list));
+  if (addMouse) {
+    final pointer = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await pointer.addPointer(location: Offset.zero);
+    addTearDown(pointer.removePointer);
+    await pointer.moveTo(tester.getCenter(list));
+  }
   await tester.pumpAndSettle();
-  return tester.state<ScrollableState>(find.descendant(of: list, matching: find.byType(Scrollable))).position;
+  return tester
+      .state<ScrollableState>(
+        find.descendant(of: list, matching: find.byType(Scrollable)),
+      )
+      .position;
 }
 
 /// The cards wholly between the row's margins.
@@ -62,7 +78,8 @@ Set<int> _whole(WidgetTester tester) => {
   for (var index = 0; index < _count; index++)
     if (find.byKey(ValueKey('box $index')).evaluate().isNotEmpty)
       if (tester.getRect(find.byKey(ValueKey('box $index'))) case final rect
-          when rect.left >= _margin - 1 && rect.right <= _size.width - _margin + 1)
+          when rect.left >= _margin - 1 &&
+              rect.right <= _size.width - _margin + 1)
         index,
 };
 
@@ -70,7 +87,9 @@ void main() {
   final on = find.byIcon(IconsaxPlusLinear.arrow_right_3);
   final back = find.byIcon(IconsaxPlusLinear.arrow_left_1);
 
-  testWidgets('three quick presses get as far as three slow ones, both ways', (tester) async {
+  testWidgets('three quick presses get as far as three slow ones, both ways', (
+    tester,
+  ) async {
     final position = await _row(tester);
     Future<double> press(Finder arrow, {required bool quick}) async {
       final at = tester.getCenter(arrow);
@@ -93,25 +112,66 @@ void main() {
     expect(await press(back, quick: true), slowBack);
   });
 
+  testWidgets('presses quicker than a frame or two still all count', (
+    tester,
+  ) async {
+    final position = await _row(tester);
+    position.jumpTo(position.maxScrollExtent);
+    await tester.pumpAndSettle();
+    final at = tester.getCenter(back);
+    for (var i = 0; i < 6; i++) {
+      await tester.tapAt(at);
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    await tester.pumpAndSettle();
+    expect(position.pixels, 0);
+  });
+
+  testWidgets('cards that changed size are stepped by the size they have now', (
+    tester,
+  ) async {
+    await _row(tester);
+    // The same row, still under the mouse.
+    final position = await _row(tester, width: (_) => 130, addMouse: false);
+    final whole = _whole(tester);
+    await tester.tapAt(tester.getCenter(on));
+    await tester.pumpAndSettle();
+    expect(
+      _whole(tester).reduce((a, b) => a < b ? a : b),
+      lessThanOrEqualTo(whole.length),
+    );
+    expect(position.pixels, greaterThan(0));
+  });
+
   for (final (name, width) in <(String, double Function(int)?)>[
     ('one width', null),
-    ('mixed widths', (index) => index.isEven ? 160 : 290),
+    // As the studios' chips: no width is told, the first far from the rest.
+    ('mixed widths', (index) => index == 0 ? 70 : 160 + (index % 4) * 50),
+    ('a card wider than the row', (index) => index == 5 ? 1400 : 200),
   ]) {
-    testWidgets('$name: every card is whole on screen once, and the row ends at its ends', (tester) async {
-      final position = await _row(tester, width: width);
-      for (final forward in [true, false]) {
-        final seen = _whole(tester);
-        // Until a press no longer moves it: the row's length is an estimate
-        // before its last cards are built.
-        for (double? before; before != position.pixels;) {
-          before = position.pixels;
-          await tester.tapAt(tester.getCenter(forward ? on : back));
-          await tester.pumpAndSettle();
-          seen.addAll(_whole(tester));
+    testWidgets(
+      '$name: every card is whole on screen once, and the row ends at its ends',
+      (tester) async {
+        final position = await _row(tester, width: width);
+        for (final forward in [true, false]) {
+          final seen = _whole(tester);
+          // Until a press no longer moves it: the row's length is an estimate
+          // before its last cards are built.
+          for (double? before; before != position.pixels;) {
+            before = position.pixels;
+            await tester.tapAt(tester.getCenter(forward ? on : back));
+            await tester.pumpAndSettle();
+            seen.addAll(_whole(tester));
+          }
+          expect(position.pixels, forward ? position.maxScrollExtent : 0);
+          // One wider than the row never is.
+          expect(seen, {
+            for (var index = 0; index < _count; index++)
+              if ((width?.call(index) ?? 200) <= _size.width - 2 * _margin)
+                index,
+          });
         }
-        expect(position.pixels, forward ? position.maxScrollExtent : 0);
-        expect(seen, {for (var index = 0; index < _count; index++) index});
-      }
-    });
+      },
+    );
   }
 }
