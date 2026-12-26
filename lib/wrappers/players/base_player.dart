@@ -67,7 +67,8 @@ abstract class BasePlayer {
   bool get takesQuality => true;
 
   /// Whether the sound can be picked away ("Off" among the audio tracks). A
-  /// device that is sent a stream plays the sound in it.
+  /// device that is sent a stream plays the sound in it, and a browser that of
+  /// the film.
   bool get canTurnAudioOff => true;
 
   /// The server's list of the film's subtitles was read again: the track that

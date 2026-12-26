@@ -2569,6 +2569,9 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
   /// output, a browser.
   bool get picturesUnseenMeanwhile => _appDrawsPictureSubtitles && (_player?.needsBitmapOverlay ?? false);
 
+  /// See [BasePlayer.canTurnAudioOff].
+  bool get canTurnAudioOff => _player?.canTurnAudioOff ?? !kIsWeb;
+
   /// Whether the subtitles' timing can be moved while playing (not while
   /// casting: the remote device draws them).
   bool get supportsSubtitleDelay => !isCasting && (_player?.supportsSubtitleDelay ?? false);

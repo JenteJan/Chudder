@@ -2000,6 +2000,9 @@ class LibMPV extends BasePlayer implements SaysVolumeControl {
   }
 
   @override
+  bool get canTurnAudioOff => !kIsWeb;
+
+  @override
   bool get supportsSubtitleDelay => _player?.platform is mpv.NativePlayer;
 
   @override
@@ -2679,6 +2682,9 @@ class LibMPV extends BasePlayer implements SaysVolumeControl {
   Future<int> setAudioTrack(AudioStreamModel? model, PlaybackModel playbackModel) async {
     final wantedAudioStream = model ?? playbackModel.defaultAudioStream;
     if (wantedAudioStream == null) return -1;
+    // The browser's player throws at any track: the pick is the server's to
+    // bring, by the reload that follows it.
+    if (_player case final player? when player.platform is! mpv.NativePlayer) return wantedAudioStream.index;
     final pick = ++_audioPick;
     if (wantedAudioStream.index == AudioStreamModel.no().index) {
       _log.info('Audio off: the model asked for no track '

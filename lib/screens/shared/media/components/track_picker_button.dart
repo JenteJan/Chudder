@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -122,7 +123,8 @@ class TrackPickerButton extends ConsumerWidget {
           ItemActionButton(selected: true, label: Text(streams.audioStreams.single.displayTitle)),
         ],
         TrackPickerKind.audio => [
-          for (final audio in [AudioStreamModel.no(), ...streams.audioStreams])
+          // Not in a browser, which plays a film with the sound that is in it.
+          for (final audio in [if (!kIsWeb) AudioStreamModel.no(), ...streams.audioStreams])
             ItemActionButton(
               selected: streams.currentAudioStream == audio,
               label: Text(audio.index == -1 ? context.localized.off : audio.displayTitle),
