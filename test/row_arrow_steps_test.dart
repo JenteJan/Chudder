@@ -1,5 +1,7 @@
 // The arrows at the ends of a row, under a mouse: every press counts, however
 // quick, and no card is passed over that was not whole on screen.
+import 'dart:math' as math;
+
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
@@ -7,8 +9,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:iconsax_plus/iconsax_plus.dart';
 
+import 'package:chudder/theme/button_look.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:chudder/widgets/shared/horizontal_list.dart';
+import 'package:chudder/widgets/shared/picture_arrow_button.dart';
 
 import 'dpad/dpad_walk.dart';
 
@@ -18,17 +22,19 @@ const _count = 24;
 
 Future<ScrollPosition> _row(
   WidgetTester tester, {
+  Size size = _size,
+  void Function(int index)? onCard,
   double Function(int index)? width,
   bool addMouse = true,
 }) async {
-  tester.view.physicalSize = _size;
+  tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
   await tester.pumpWidget(
     ProviderScope(
       child: AdaptiveLayout(
         data: dpadLayout(
-          _size,
+          size,
           television: false,
         ).copyWith(inputDevice: InputDevice.pointer),
         child: MaterialApp(
@@ -44,9 +50,13 @@ Future<ScrollPosition> _row(
                   items: List.generate(_count, (index) => index),
                   itemBuilder: (context, index) => SizedBox(
                     width: width?.call(index) ?? 200,
-                    child: SizedBox.expand(
-                      key: ValueKey('box $index'),
-                      child: Text('Card $index'),
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () => onCard?.call(index),
+                      child: SizedBox.expand(
+                        key: ValueKey('box $index'),
+                        child: Text('Card $index'),
+                      ),
                     ),
                   ),
                 ),
@@ -74,12 +84,12 @@ Future<ScrollPosition> _row(
 }
 
 /// The cards wholly between the row's margins.
-Set<int> _whole(WidgetTester tester) => {
+Set<int> _whole(WidgetTester tester, {Size size = _size}) => {
   for (var index = 0; index < _count; index++)
     if (find.byKey(ValueKey('box $index')).evaluate().isNotEmpty)
       if (tester.getRect(find.byKey(ValueKey('box $index'))) case final rect
           when rect.left >= _margin - 1 &&
-              rect.right <= _size.width - _margin + 1)
+              rect.right <= size.width - _margin + 1)
         index,
 };
 
@@ -174,4 +184,87 @@ void main() {
       },
     );
   }
+
+  testWidgets('pressing on past the end opens no card; a press later does', (
+    tester,
+  ) async {
+    final opened = <int>[];
+    final position = await _row(tester, onCard: opened.add);
+    final at = tester.getCenter(on);
+    for (var i = 0; i < 12; i++) {
+      await tester.tapAt(at);
+      await tester.pump(const Duration(milliseconds: 16));
+      await tester.pump(const Duration(milliseconds: 250));
+    }
+    expect(position.pixels, position.maxScrollExtent);
+    expect(opened, isEmpty);
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pumpAndSettle();
+    await tester.tapAt(at);
+    await tester.pumpAndSettle();
+    expect(opened, [_count - 1]);
+  });
+
+  // The step was once counted over the row and its margins together, and at
+  // some window widths a press went one card too far.
+  testWidgets('no window width passes a card over', (tester) async {
+    for (var width = 600.0; width <= 2600; width += 23) {
+      final size = Size(width, 720);
+      final position = await _row(
+        tester,
+        size: size,
+        addMouse: width == 600,
+      );
+      position.jumpTo(0);
+      await tester.pumpAndSettle();
+      final before = _whole(tester, size: size);
+      await tester.tapAt(tester.getCenter(on));
+      await tester.pumpAndSettle();
+      final after = _whole(tester, size: size);
+      if (position.pixels < position.maxScrollExtent) {
+        expect(
+          after.reduce(math.min),
+          before.reduce(math.max) + 1,
+          reason: 'window $width wide',
+        );
+      }
+    }
+  });
+
+  testWidgets('the arrow reads on a white poster in every look', (
+    tester,
+  ) async {
+    for (final look in ButtonLook.values) {
+      await tester.pumpWidget(
+        MaterialApp(
+          key: ValueKey(look),
+          theme: applyButtonLook(ThemeData.dark(), look),
+          home: Center(
+            child: PictureArrowButton(
+              icon: IconsaxPlusLinear.arrow_right_3,
+              onTap: () {},
+            ),
+          ),
+        ),
+      );
+      final arrow = find.byType(PictureArrowButton);
+      final glyph = IconTheme.of(
+        tester.element(find.descendant(of: arrow, matching: find.byType(Icon))),
+      ).color!;
+      final fill = tester
+          .widgetList<DecoratedBox>(
+            find.descendant(of: arrow, matching: find.byType(DecoratedBox)),
+          )
+          .map((box) => box.decoration)
+          .whereType<BoxDecoration>()
+          .map((decoration) => decoration.color)
+          .nonNulls
+          .first;
+      final disc = Color.alphaBlend(fill, Colors.white).computeLuminance();
+      final ink = glyph.computeLuminance();
+      final contrast =
+          (math.max(disc, ink) + 0.05) / (math.min(disc, ink) + 0.05);
+      expect(contrast, greaterThan(3), reason: '$look');
+    }
+  });
 }

@@ -8,7 +8,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:iconsax_plus/iconsax_plus.dart';
 import 'package:chudder/providers/settings/client_settings_provider.dart';
 import 'package:chudder/screens/shared/media/poster_widget.dart';
-import 'package:chudder/theme/button_look.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:chudder/util/focus_provider.dart';
 import 'package:chudder/util/list_padding.dart';
@@ -18,7 +17,7 @@ import 'package:chudder/widgets/navigation_scaffold/components/side_navigation_b
 import 'package:chudder/widgets/shared/ensure_visible.dart';
 import 'package:chudder/widgets/shared/follow_scroll.dart';
 import 'package:chudder/widgets/shared/focus_row.dart';
-import 'package:chudder/widgets/shared/look_icon_button.dart';
+import 'package:chudder/widgets/shared/picture_arrow_button.dart';
 import 'package:chudder/widgets/shared/route_of.dart';
 
 /// The rows currently on screen, so that something drawn on top of them can
@@ -1190,7 +1189,7 @@ class HorizontalRailFocus extends WidgetOrderTraversalPolicy {
 /// read as one control rather than two takes on the same idea. It appears
 /// while the pointer is over the row, and only on the side there is something
 /// left to scroll to.
-class _EdgeArrow extends StatelessWidget {
+class _EdgeArrow extends StatefulWidget {
   const _EdgeArrow({
     required this.alignment,
     required this.inset,
@@ -1217,17 +1216,53 @@ class _EdgeArrow extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
+  State<_EdgeArrow> createState() => _EdgeArrowState();
+}
+
+class _EdgeArrowState extends State<_EdgeArrow> {
+  /// How long after a press the arrow's place still takes presses once the
+  /// arrow itself is gone.
+  static const _holdFor = Duration(milliseconds: 700);
+
+  /// Just pressed. At the row's end the arrow goes from under the mouse, and
+  /// one more quick press then opened the card it had been lying over.
+  bool _held = false;
+  Timer? _release;
+
+  void _hold() {
+    _release?.cancel();
+    _release = Timer(_holdFor, () => setState(() => _held = false));
+    if (!_held) setState(() => _held = true);
+  }
+
+  void _press() {
+    _hold();
+    widget.onTap();
+  }
+
+  @override
+  void dispose() {
+    _release?.cancel();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final EdgeInsets padding = EdgeInsets.only(
+      left: widget.alignment == Alignment.centerLeft ? widget.inset + 16 : 16,
+      right: widget.alignment == Alignment.centerRight ? widget.inset + 16 : 16,
+    );
+    final held = _held;
     return ValueListenableBuilder<double>(
-      valueListenable: artworkFraction,
+      valueListenable: widget.artworkFraction,
       builder: (context, fraction, child) => Align(
-        alignment: Alignment(alignment.x, fraction - 1),
+        alignment: Alignment(widget.alignment.x, fraction - 1),
         child: child,
       ),
       child: ListenableBuilder(
-        listenable: Listenable.merge([visible, hovered]),
+        listenable: Listenable.merge([widget.visible, widget.hovered]),
         builder: (context, child) {
-          final show = visible.value && hovered.value;
+          final show = widget.visible.value && widget.hovered.value;
           // Pressable once it is there, not once it has been asked for: the
           // arrow lies over the first and last poster of the row, and for the
           // quarter second it spent fading in it took the press meant for
@@ -1237,21 +1272,14 @@ class _EdgeArrow extends StatelessWidget {
             duration: const Duration(milliseconds: 250),
             child: child,
             builder: (context, opacity, child) => IgnorePointer(
-              ignoring: opacity < 1,
+              ignoring: opacity < 1 && !held,
               child: Opacity(opacity: opacity, child: child),
             ),
           );
         },
         child: Padding(
-          padding: EdgeInsets.only(
-            left: alignment == Alignment.centerLeft ? inset + 16 : 16,
-            right: alignment == Alignment.centerRight ? inset + 16 : 16,
-          ),
-          child: LookIconButton(
-            role: LookRole.secondary,
-            onTap: onTap,
-            icon: Icon(icon),
-          ),
+          padding: padding,
+          child: PictureArrowButton(icon: widget.icon, onTap: _press),
         ),
       ),
     );

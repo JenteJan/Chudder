@@ -12,7 +12,6 @@ import 'package:chudder/models/item_base_model.dart';
 import 'package:chudder/providers/arguments_provider.dart';
 import 'package:chudder/providers/low_memory_provider.dart';
 import 'package:chudder/screens/details_screens/components/overview_header.dart';
-import 'package:chudder/screens/shared/look_style.dart';
 import 'package:chudder/screens/shared/media/components/page_dots.dart';
 import 'package:chudder/screens/shared/media/components/wide_card_art.dart';
 import 'package:chudder/screens/shared/media/poster_row.dart';
@@ -26,6 +25,7 @@ import 'package:chudder/widgets/shared/card_preview.dart';
 import 'package:chudder/widgets/shared/edge_safe_shader_mask.dart';
 import 'package:chudder/screens/shared/media/banner_backdrop.dart';
 import 'package:chudder/screens/shared/media/banner_text_backing.dart';
+import 'package:chudder/widgets/shared/picture_arrow_button.dart';
 import 'package:chudder/widgets/shared/size_select.dart';
 import 'package:chudder/widgets/shared/safe_html.dart';
 
@@ -644,13 +644,13 @@ class _DetailedBannerState extends ConsumerState<DetailedBanner> {
                     right: geometry.backArrowRight,
                     centre: geometry.arrowCentre,
                     shown: _heroHovered,
-                    button: _backArrow.of(null, () => _StepArrow.makeButton(context, IconsaxPlusLinear.arrow_left_1, () => _step(-1))),
+                    button: _backArrow.of(null, () => _StepArrow.makeButton(IconsaxPlusLinear.arrow_left_1, () => _step(-1))),
                   ),
                   _StepArrow(
                     right: 16,
                     centre: geometry.arrowCentre,
                     shown: _heroHovered,
-                    button: _nextArrow.of(null, () => _StepArrow.makeButton(context, IconsaxPlusLinear.arrow_right_3, () => _step(1))),
+                    button: _nextArrow.of(null, () => _StepArrow.makeButton(IconsaxPlusLinear.arrow_right_3, () => _step(1))),
                   ),
                 ],
               ],
@@ -917,8 +917,8 @@ class _StepArrow extends StatelessWidget {
   /// kept, as this is placed again on every step of a window resize.
   final Widget button;
 
-  static Widget makeButton(BuildContext context, IconData icon, VoidCallback onTap) => Center(
-        child: IconButton.filledTonal(style: lookTonalIconStyle(context), onPressed: onTap, icon: Icon(icon)),
+  static Widget makeButton(IconData icon, VoidCallback onTap) => Center(
+        child: PictureArrowButton(icon: icon, onTap: onTap),
       );
 
   @override

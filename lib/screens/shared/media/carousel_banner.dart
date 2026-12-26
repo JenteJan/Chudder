@@ -20,6 +20,7 @@ import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/util/themes_data.dart';
 import 'package:chudder/widgets/shared/card_preview.dart';
 import 'package:chudder/widgets/shared/ensure_visible.dart';
+import 'package:chudder/widgets/shared/picture_arrow_button.dart';
 
 class CarouselBanner extends ConsumerStatefulWidget {
   final PageController? controller;
@@ -240,23 +241,21 @@ class _CarouselBannerState extends ConsumerState<CarouselBanner> {
                                   mainAxisSize: MainAxisSize.max,
                                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                                   children: [
-                                    IconButton.filledTonal(
-                                      style: lookTonalIconStyle(context),
-                                      onPressed: () {
+                                    PictureArrowButton(
+                                      icon: IconsaxPlusLinear.arrow_left_1,
+                                      onTap: () {
                                         final currentPos = carouselController.position;
                                         carouselController.animateTo(currentPos.pixels - itemExtent,
                                             curve: Curves.easeInOutCubic, duration: const Duration(milliseconds: 250));
                                       },
-                                      icon: const Icon(IconsaxPlusLinear.arrow_left_1),
                                     ),
-                                    IconButton.filledTonal(
-                                      style: lookTonalIconStyle(context),
-                                      onPressed: () {
+                                    PictureArrowButton(
+                                      icon: IconsaxPlusLinear.arrow_right_3,
+                                      onTap: () {
                                         final currentPos = carouselController.position;
                                         carouselController.animateTo(currentPos.pixels + itemExtent,
                                             curve: Curves.easeInOutCubic, duration: const Duration(milliseconds: 250));
                                       },
-                                      icon: const Icon(IconsaxPlusLinear.arrow_right_3),
                                     ),
                                   ],
                                 ),

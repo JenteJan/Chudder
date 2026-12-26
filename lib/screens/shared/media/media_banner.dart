@@ -17,6 +17,7 @@ import 'package:chudder/util/list_padding.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/util/themes_data.dart';
 import 'package:chudder/widgets/shared/fladder_slider.dart';
+import 'package:chudder/widgets/shared/picture_arrow_button.dart';
 
 class MediaBanner extends ConsumerStatefulWidget {
   final PageController? controller;
@@ -243,10 +244,9 @@ class _MediaBannerState extends ConsumerState<MediaBanner> {
                             child: Column(
                               mainAxisAlignment: MainAxisAlignment.center,
                               children: [
-                                IconButton.filledTonal(
-                                  style: lookTonalIconStyle(context),
-                                  onPressed: () => nextSlide(),
-                                  icon: const Icon(IconsaxPlusLinear.arrow_right_3),
+                                PictureArrowButton(
+                                  icon: IconsaxPlusLinear.arrow_right_3,
+                                  onTap: () => nextSlide(),
                                 )
                               ],
                             ),
