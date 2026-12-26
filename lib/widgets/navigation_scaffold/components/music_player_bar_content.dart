@@ -61,7 +61,7 @@ class MusicFloatingPlayerBarContent extends ConsumerWidget {
     );
     final viewSize = AdaptiveLayout.viewSizeOf(context);
 
-    final playerVolume = ref.watch(videoPlayerSettingsProvider.select((value) => value.volume));
+    final playerVolume = ref.watch(videoPlayerSettingsProvider.select((value) => value.internalVolume));
 
     final pointer = AdaptiveLayout.inputDeviceOf(context) == InputDevice.pointer;
 

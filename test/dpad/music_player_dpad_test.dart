@@ -20,7 +20,9 @@ import 'package:chudder/models/playback/playback_model.dart';
 import 'package:chudder/models/playback/playback_queue_state.dart';
 import 'package:chudder/models/syncing/sync_settings_model.dart';
 import 'package:chudder/models/syncing/sync_item.dart';
+import 'package:chudder/models/settings/video_player_settings.dart';
 import 'package:chudder/providers/audio_lyrics_provider.dart';
+import 'package:chudder/providers/settings/video_player_settings_provider.dart';
 import 'package:chudder/providers/shared_provider.dart';
 import 'package:chudder/providers/sync_provider.dart';
 import 'package:chudder/providers/user_provider.dart';
@@ -29,6 +31,7 @@ import 'package:chudder/screens/details_screens/components/item_toggle_buttons.d
 import 'package:chudder/screens/video_player/audio_player_full_screen.dart';
 import 'package:chudder/screens/video_player/components/player_ui.dart';
 import 'package:chudder/screens/video_player/components/video_player_queue.dart';
+import 'package:chudder/screens/video_player/components/video_player_volume_indicator.dart';
 import 'package:chudder/util/fladder_image.dart';
 import 'package:chudder/util/focus_provider.dart';
 import 'package:chudder/widgets/navigation_scaffold/components/music_player_bar_content.dart';
@@ -327,8 +330,7 @@ void main() {
     }
   });
 
-  testWidgets('the wide music bar: every control by remote', (tester) async {
-    await pumpDpad(
+  Future<void> pumpWideBar(WidgetTester tester) => pumpDpad(
       tester,
       size: const Size(1280, 800),
       overrides: overrides(),
@@ -354,8 +356,28 @@ void main() {
         ),
       ),
     );
+
+  testWidgets('the wide music bar: every control by remote', (tester) async {
+    await pumpWideBar(tester);
     expect(find.byType(PlayerPlayButton), findsOneWidget);
     final walk = await walkDpad(tester);
     walk.expectAllReachable(within: find.byType(MusicFloatingPlayerBarContent));
+  });
+
+  // On a phone or tablet the player itself stays at full: the volume shown is
+  // the device's.
+  testWidgets('the mute button on the music bar shows the sound is off', (tester) async {
+    await pumpWideBar(tester);
+    VideoPlayerSettingsModel.systemVolumeIsTheKnob = true;
+    addTearDown(() => VideoPlayerSettingsModel.systemVolumeIsTheKnob = null);
+    final settings = ProviderScope.containerOf(
+      tester.element(find.byType(MusicFloatingPlayerBarContent)),
+    ).read(videoPlayerSettingsProvider.notifier);
+    settings.noteVolume(80);
+    await tester.pump();
+    expect(find.byIcon(volumeIcon(80)), findsOneWidget);
+    settings.noteVolume(0);
+    await tester.pump();
+    expect(find.byIcon(volumeIcon(0)), findsOneWidget);
   });
 }
