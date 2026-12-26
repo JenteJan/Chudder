@@ -11,7 +11,7 @@ class SteadyRefreshRateTest {
     @Test
     fun `a film goes to the highest rate it divides into`() {
         for (fps in listOf(23.976f, 24f, 29.97f, 30f, 59.94f, 60f)) assertEquals(120f, rate(fps, pixel), 0.01f)
-        assertEquals(60f, rate(30f, listOf(60f, 90f)), 0f)
+        assertEquals(90f, rate(30f, listOf(60f, 90f)), 0f)
         assertEquals(48f, rate(24f, listOf(48f, 60f, 90f)), 0f)
     }
 
