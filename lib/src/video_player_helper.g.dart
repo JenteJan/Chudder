@@ -1601,6 +1601,47 @@ class VideoPlayerApi {
     ;
   }
 
+  /// Plays the sound the server lists as [index] (-1: none), picked outside
+  /// the player's own screen. A pick from there is played already, and does
+  /// nothing here.
+  Future<void> setAudioTrack(int index) async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.uk_jentejan_chudder.video.VideoPlayerApi.setAudioTrack$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[index]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    _extractReplyValueOrThrow(
+        pigeonVar_replyList,
+        pigeonVar_channelName,
+        isNullValid: true,
+    )
+    ;
+  }
+
+  /// Shows the subtitle the server lists as [index] (-1: none), as
+  /// [setAudioTrack].
+  Future<void> setSubtitleTrack(int index) async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.uk_jentejan_chudder.video.VideoPlayerApi.setSubtitleTrack$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[index]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    _extractReplyValueOrThrow(
+        pigeonVar_replyList,
+        pigeonVar_channelName,
+        isNullValid: true,
+    )
+    ;
+  }
+
   Future<void> setSubtitleSettings(SubtitleSettings settings) async {
     final pigeonVar_channelName = 'dev.flutter.pigeon.uk_jentejan_chudder.video.VideoPlayerApi.setSubtitleSettings$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(

@@ -538,6 +538,14 @@ class SubStreamModel extends AudioAndSubStreamModel {
     }
   }
 
+  /// [url] where it is a file's: a track the server gives no address has the
+  /// server's own (see [subtitleDeliveryPath]).
+  String? get fileUrl {
+    final url = this.url;
+    if (url == null || !url.startsWith('http')) return url;
+    return Uri.tryParse(url)?.pathSegments.lastOrNull?.contains('.') == true ? url : null;
+  }
+
   /// The file this subtitle was read from, or nothing for a track that lives
   /// inside the media container.
   String get fileName {

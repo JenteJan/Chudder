@@ -2572,6 +2572,8 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
   Future<void> setNativeSubtitlesHidden(bool hidden) async {
     final playback = ref.read(playBackModel);
     if (playback == null) return;
+    // Nothing of the app's is over Android's own player to draw it instead.
+    if (_player is NativePlayer) return;
     if (hidden) {
       await _player?.setSubtitleTrack(SubStreamModel.no(), playback);
     } else {

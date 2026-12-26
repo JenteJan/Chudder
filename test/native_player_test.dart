@@ -1,5 +1,5 @@
-// Android's own player as the app sees it: what its word does to the film and
-// to a group.
+// Android's own player as the app sees it: what it is told of a track picked
+// elsewhere, and what its word does to the film and to a group.
 import 'dart:async';
 
 import 'package:flutter/services.dart';
@@ -104,6 +104,57 @@ void main() {
     addTearDown(container.dispose);
     return playingFrom(container.read(_ref), servers, film, null);
   }
+
+  test('a track picked from elsewhere reaches the player; the pick after a load is its own', () async {
+    final model = await app();
+    final player = NativePlayer();
+    await player.setAudioTrack(null, model);
+    await player.setSubtitleTrack(null, model);
+    expect(told, isEmpty);
+
+    final audio = AudioStreamModel.no(index: 2);
+    expect(await player.setAudioTrack(audio, model), 2);
+    expect(await player.setSubtitleTrack(SubStreamModel.no(), model), -1);
+    expect([for (final (call, given) in told) (call, given.single)], [('setAudioTrack', 2), ('setSubtitleTrack', -1)]);
+  });
+
+  test('the app does not turn its subtitle off to draw it itself', () async {
+    final model = await app();
+    container.read(playBackModel.notifier).state = model;
+    final wrapper = container.read(videoPlayerProvider)..debugPlayer = NativePlayer();
+    await wrapper.setNativeSubtitlesHidden(true);
+    expect(told, isEmpty);
+  });
+
+  test('a subtitle of a conversion goes with its file, or without one', () async {
+    final model = await app();
+    SubStreamModel sub(int index, String url) => SubStreamModel.no().copyWith(index: index, url: () => url);
+    final conversion = TranscodePlaybackModel(
+      item: model.item,
+      media: const Media(url: 'film.m3u8'),
+      playbackInfo: null,
+      mediaStreams: MediaStreamsModel(
+        versionStreams: [
+          VersionStreamModel(
+            name: '',
+            index: 0,
+            id: 'film',
+            defaultAudioStreamIndex: null,
+            defaultSubStreamIndex: null,
+            videoStreams: const [],
+            audioStreams: const [],
+            subStreams: [
+              sub(3, 'https://media.example/jellyfin/Videos/a/b/Subtitles/3/0/Stream.srt?key=1'),
+              sub(4, 'https://media.example/jellyfin'),
+            ],
+          ),
+        ],
+      ),
+    );
+    await NativePlayer().sendPlaybackDataToNative(null, conversion, Duration.zero);
+    final data = told.single.$2.single! as PlayableData;
+    expect([for (final sub in data.subtitleTracks) sub.url], ['', contains('Stream.srt'), null]);
+  });
 
   group('waiting for film', () {
     PlaybackState says({bool playing = false, bool buffering = false, required bool toPlay}) => PlaybackState(

@@ -20,8 +20,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import uk.jentejan.chudder.objects.Localized
 import uk.jentejan.chudder.objects.Translate
 import uk.jentejan.chudder.objects.VideoPlayerObject
-import uk.jentejan.chudder.utility.clearAudioTrack
-import uk.jentejan.chudder.utility.setInternalAudioTrack
+import uk.jentejan.chudder.utility.pickAudio
 
 @OptIn(UnstableApi::class)
 @Composable
@@ -31,35 +30,20 @@ fun AudioPicker(
 ) {
     val selectedIndex by VideoPlayerObject.currentAudioTrackIndex.collectAsState()
     val audioTracks by VideoPlayerObject.audioTracks.collectAsState(emptyList())
-    val internalAudioTracks by VideoPlayerObject.exoAudioTracks.collectAsState(emptyList())
 
-    if (internalAudioTracks.isEmpty()) return
+    if (audioTracks.isEmpty()) return
 
-    val focusOffTrack = remember { FocusRequester() }
-    val focusRequesters = remember(internalAudioTracks) {
-        internalAudioTracks.associateWith { FocusRequester() }
+    // The server's list, "off" first: a conversion's stream has one track.
+    val focusRequesters = remember(audioTracks) {
+        audioTracks.associateWith { FocusRequester() }
     }
 
     val listState = rememberLazyListState()
 
-    LaunchedEffect(selectedIndex, audioTracks, internalAudioTracks) {
-        if (selectedIndex == -1) {
-            focusOffTrack.requestFocus()
-            return@LaunchedEffect
-        }
-
-        val serverTrackIndex = audioTracks.indexOfFirst { it.index == selectedIndex.toLong() }
-
-        if (serverTrackIndex <= 0) {
-            focusOffTrack.requestFocus()
-            return@LaunchedEffect
-        }
-
-        val internalIndex = serverTrackIndex - 1
-        val lazyColumnIndex = internalIndex + 1
-
-        listState.scrollToItem(lazyColumnIndex)
-        focusRequesters[internalAudioTracks[internalIndex]]?.requestFocus()
+    LaunchedEffect(selectedIndex, audioTracks) {
+        val row = audioTracks.indexOfFirst { it.index == selectedIndex.toLong() }.coerceAtLeast(0)
+        listState.scrollToItem(row)
+        focusRequesters[audioTracks[row]]?.requestFocus()
     }
 
     CustomModalBottomSheet(
@@ -72,40 +56,22 @@ fun AudioPicker(
                 .fillMaxWidth()
                 .padding(horizontal = 8.dp, vertical = 16.dp),
         ) {
-            item {
-                val selectedOff = selectedIndex == -1
-                TrackButton(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .focusRequester(focusOffTrack),
-                    onClick = {
-                        VideoPlayerObject.setAudioTrackIndex(-1)
-                        player.clearAudioTrack()
-                    },
-                    selected = selectedOff
-                ) {
-                    Translate(Localized::off) {
-                        Text(it)
-                    }
-                }
-            }
-
-            internalAudioTracks.forEachIndexed { index, track ->
-                val serverTrack = audioTracks.elementAtOrNull(index + 1)
-                val selected = serverTrack?.index?.toInt() == selectedIndex
-
+            audioTracks.forEach { track ->
                 item {
                     TrackButton(
                         modifier = Modifier
                             .fillMaxWidth()
                             .focusRequester(focusRequesters[track]!!),
-                        onClick = {
-                            serverTrack?.index?.let { VideoPlayerObject.setAudioTrackIndex(it.toInt()) }
-                            player.setInternalAudioTrack(track)
-                        },
-                        selected = selected
+                        onClick = { player.pickAudio(track.index) },
+                        selected = track.index == selectedIndex.toLong(),
                     ) {
-                        Text(serverTrack?.name ?: "")
+                        if (track.index < 0) {
+                            Translate(Localized::off) {
+                                Text(it)
+                            }
+                        } else {
+                            Text(track.name)
+                        }
                     }
                 }
             }

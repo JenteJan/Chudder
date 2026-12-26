@@ -21,8 +21,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import uk.jentejan.chudder.objects.Localized
 import uk.jentejan.chudder.objects.Translate
 import uk.jentejan.chudder.objects.VideoPlayerObject
-import uk.jentejan.chudder.utility.clearSubtitleTrack
-import uk.jentejan.chudder.utility.setInternalSubtitleTrack
+import uk.jentejan.chudder.utility.pickSubtitle
 
 @OptIn(UnstableApi::class)
 @Composable
@@ -32,7 +31,6 @@ fun SubtitlePicker(
 ) {
     val selectedIndex by VideoPlayerObject.currentSubtitleTrackIndex.collectAsState()
     val subTitles by VideoPlayerObject.subtitleTracks.collectAsState(emptyList())
-    val internalSubTracks by VideoPlayerObject.exoSubTracks.collectAsState(emptyList())
 
     if (subTitles.isEmpty()) return
 
@@ -70,22 +68,7 @@ fun SubtitlePicker(
                         modifier = Modifier
                             .fillMaxWidth()
                             .focusRequester(focusRequesters[serverSub]!!),
-                        onClick = {
-                            if (isOffTrack) {
-                                VideoPlayerObject.setSubtitleTrackIndex(-1)
-                                player.clearSubtitleTrack()
-                            } else {
-                                val internalTrackIndex = index - 1
-
-                                val internalSubTrack =
-                                    internalSubTracks.elementAtOrNull(internalTrackIndex)
-
-                                if (internalSubTrack != null) {
-                                    VideoPlayerObject.setSubtitleTrackIndex(serverSub.index.toInt())
-                                    player.setInternalSubtitleTrack(internalSubTrack)
-                                }
-                            }
-                        },
+                        onClick = { player.pickSubtitle(serverSub.index) },
                         selected = selected,
                     ) {
                         if (isOffTrack) {

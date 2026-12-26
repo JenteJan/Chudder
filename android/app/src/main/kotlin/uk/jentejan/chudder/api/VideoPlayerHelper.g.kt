@@ -1408,6 +1408,17 @@ interface VideoPlayerApi {
   /** Seeks to the given playback position, in milliseconds. */
   fun seekTo(position: Long)
   fun stop()
+  /**
+   * Plays the sound the server lists as [index] (-1: none), picked outside
+   * the player's own screen. A pick from there is played already, and does
+   * nothing here.
+   */
+  fun setAudioTrack(index: Long)
+  /**
+   * Shows the subtitle the server lists as [index] (-1: none), as
+   * [setAudioTrack].
+   */
+  fun setSubtitleTrack(index: Long)
   fun setSubtitleSettings(settings: SubtitleSettings)
   /**
    * Sets the SyncPlay command state for the native player overlay.
@@ -1596,6 +1607,42 @@ interface VideoPlayerApi {
           channel.setMessageHandler { _, reply ->
             val wrapped: List<Any?> = try {
               api.stop()
+              listOf(null)
+            } catch (exception: Throwable) {
+              VideoPlayerHelperPigeonUtils.wrapError(exception)
+            }
+            reply.reply(wrapped)
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.uk_jentejan_chudder.video.VideoPlayerApi.setAudioTrack$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val indexArg = args[0] as Long
+            val wrapped: List<Any?> = try {
+              api.setAudioTrack(indexArg)
+              listOf(null)
+            } catch (exception: Throwable) {
+              VideoPlayerHelperPigeonUtils.wrapError(exception)
+            }
+            reply.reply(wrapped)
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.uk_jentejan_chudder.video.VideoPlayerApi.setSubtitleTrack$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val indexArg = args[0] as Long
+            val wrapped: List<Any?> = try {
+              api.setSubtitleTrack(indexArg)
               listOf(null)
             } catch (exception: Throwable) {
               VideoPlayerHelperPigeonUtils.wrapError(exception)

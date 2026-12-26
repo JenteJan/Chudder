@@ -1,17 +1,22 @@
 package uk.jentejan.chudder.utility
 
+import PlayableData
+import PlaybackType
+import SubtitleTrack
 import androidx.annotation.OptIn
 import androidx.media3.common.C
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
+import uk.jentejan.chudder.objects.VideoPlayerObject
 
 data class InternalTrack(
     val rendererIndex: Int,
     val groupIndex: Int,
     val trackIndex: Int,
-    val label: String
+    val label: String,
+    val id: String? = null,
 )
 
 @OptIn(UnstableApi::class)
@@ -34,6 +39,7 @@ fun ExoPlayer.getAudioTracks(): List<InternalTrack> {
                         groupIndex = groupIndex,
                         trackIndex = trackIndex,
                         label = format.label ?: format.language ?: "Audiotrack: $trackIndex",
+                        id = format.id,
                     )
                 )
             }
@@ -103,6 +109,7 @@ fun ExoPlayer.getSubtitleTracks(): List<InternalTrack> {
                         groupIndex = groupIndex,
                         trackIndex = trackIndex,
                         label = format.label ?: format.language ?: "Subtitletrack: $trackIndex",
+                        id = format.id,
                     )
                 )
             }
@@ -165,4 +172,88 @@ fun ExoPlayer.setInternalSubtitleTrack(subtitleTrack: InternalTrack) {
     } catch (e: Exception) {
         e.printStackTrace()
     }
+}
+
+val PlayableData.isTV get() = mediaInfo.playbackType == PlaybackType.TV
+
+/** Whether the server converts the film: its stream has one sound and no subtitles. */
+val PlayableData.isTranscoded get() = mediaInfo.playbackType == PlaybackType.TRANSCODED
+
+/**
+ * The subtitles that come as files next to the film. Of a conversion those
+ * inside the film do too, wherever the server gave an address. Media3 reads
+ * such a file once it is picked.
+ */
+internal fun PlayableData.subtitleFiles(): List<SubtitleTrack> =
+    subtitleTracks.filter { (it.external || isTranscoded) && !it.url.isNullOrEmpty() }
+
+private const val SUBTITLE_FILE = "server"
+
+/**
+ * What the file of the server's subtitle [index] is called in the player. ASS
+ * files fail without a name. No colon in it: Media3 puts numbers with one
+ * in front of the names it was given.
+ */
+internal fun subtitleFileId(index: Long) = "$SUBTITLE_FILE$index"
+
+private val InternalTrack.givenId get() = id?.substringAfterLast(':')
+
+/**
+ * The player's track among [tracks] for the server's subtitle [index]: a file
+ * by its name, one inside the film by its place among those.
+ */
+internal fun PlayableData.findSubtitle(tracks: List<InternalTrack>, index: Long): InternalTrack? {
+    tracks.firstOrNull { it.givenId == subtitleFileId(index) }?.let { return it }
+    if (isTranscoded) return null
+    val place = subtitleTracks.filter { it.index >= 0 && !it.external }.indexOfFirst { it.index == index }
+    return tracks.filter { it.givenId?.startsWith(SUBTITLE_FILE) != true }.getOrNull(place)
+}
+
+/** The player's track among [tracks] for the server's audio [index]: by its place in the film. */
+internal fun PlayableData.findAudio(tracks: List<InternalTrack>, index: Long): InternalTrack? =
+    tracks.getOrNull(audioTracks.filter { it.index >= 0 }.indexOfFirst { it.index == index })
+
+/** Plays the server's audio [index] (-1: none); false when the player has no such track. */
+fun ExoPlayer.playServerAudio(data: PlayableData, index: Long): Boolean {
+    if (index < 0) {
+        clearAudioTrack()
+        return true
+    }
+    if (data.isTranscoded) {
+        // The one it has; another comes with the stream the app then loads.
+        clearAudioTrack(false)
+        return true
+    }
+    val track = data.findAudio(getAudioTracks(), index) ?: return false
+    clearAudioTrack(false)
+    setInternalAudioTrack(track)
+    return true
+}
+
+/** Shows the server's subtitle [index] (-1: none); false when the player has no such track. */
+fun ExoPlayer.showServerSubtitle(data: PlayableData, index: Long): Boolean {
+    if (index < 0) {
+        clearSubtitleTrack()
+        return true
+    }
+    setInternalSubtitleTrack(data.findSubtitle(getSubtitleTracks(), index) ?: return false)
+    return true
+}
+
+/** Audio picked in the player's own screen, which tells the app. */
+fun ExoPlayer.pickAudio(index: Long) {
+    val data = VideoPlayerObject.implementation.playbackData.value ?: return
+    if (playServerAudio(data, index)) VideoPlayerObject.setAudioTrackIndex(index.toInt())
+}
+
+/**
+ * A subtitle picked in the player's own screen, as [pickAudio]. Of a
+ * conversion also one the player does not have: the app loads that with it.
+ */
+fun ExoPlayer.pickSubtitle(index: Long) {
+    val data = VideoPlayerObject.implementation.playbackData.value ?: return
+    val shown = showServerSubtitle(data, index)
+    if (!shown && !data.isTranscoded) return
+    if (!shown) clearSubtitleTrack()
+    VideoPlayerObject.setSubtitleTrackIndex(index.toInt())
 }

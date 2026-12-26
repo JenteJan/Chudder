@@ -16,6 +16,7 @@ import uk.jentejan.chudder.VideoPlayerActivity
 import uk.jentejan.chudder.fake.FakeHelperObjects
 import uk.jentejan.chudder.messengers.VideoPlayerImplementation
 import uk.jentejan.chudder.utility.InternalTrack
+import uk.jentejan.chudder.utility.isTranscoded
 
 object VideoPlayerObject {
     data class SyncPlayCommandUiState(
@@ -88,8 +89,10 @@ object VideoPlayerObject {
     val audioTracks = implementation.playbackData.map { it?.audioTracks ?: listOf() }
 
     val hasSubtracks: Flow<Boolean> =
-        combine(subtitleTracks, exoSubTracks.asStateFlow()) { sub, exo ->
-            sub.isNotEmpty() && exo.isNotEmpty()
+        combine(implementation.playbackData, exoSubTracks.asStateFlow()) { data, exo ->
+            // A conversion's stream need not have the ones that can be picked.
+            data != null && if (data.isTranscoded) data.subtitleTracks.size > 1
+            else data.subtitleTracks.isNotEmpty() && exo.isNotEmpty()
         }
 
     val hasAudioTracks: Flow<Boolean> =

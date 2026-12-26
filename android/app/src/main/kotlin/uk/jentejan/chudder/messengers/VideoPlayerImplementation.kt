@@ -23,11 +23,11 @@ import uk.jentejan.chudder.objects.PlayerSettingsObject
 import uk.jentejan.chudder.objects.VideoPlayerObject
 import uk.jentejan.chudder.utility.clearAudioTrack
 import uk.jentejan.chudder.utility.clearSubtitleTrack
-import uk.jentejan.chudder.utility.enableSubtitles
-import uk.jentejan.chudder.utility.getAudioTracks
-import uk.jentejan.chudder.utility.getSubtitleTracks
-import uk.jentejan.chudder.utility.setInternalAudioTrack
-import uk.jentejan.chudder.utility.setInternalSubtitleTrack
+import uk.jentejan.chudder.utility.isTV
+import uk.jentejan.chudder.utility.playServerAudio
+import uk.jentejan.chudder.utility.showServerSubtitle
+import uk.jentejan.chudder.utility.subtitleFileId
+import uk.jentejan.chudder.utility.subtitleFiles
 import kotlin.time.Duration.Companion.seconds
 
 class VideoPlayerImplementation(
@@ -111,14 +111,14 @@ class VideoPlayerImplementation(
                     ".m3u8",
                     ignoreCase = true
                 )
-                val subTitles = playbackData.value?.subtitleTracks ?: listOf()
                 val mediaItemBuilder = MediaItem.Builder()
                     .setUri(url)
                     .setTag(playbackData.value?.currentItem?.title)
                     .setMediaId(playbackData.value?.currentItem?.id ?: "")
                     .setSubtitleConfigurations(
-                        subTitles.filter { it.external && !it.url.isNullOrEmpty() }.map { sub ->
+                        playbackData.value?.subtitleFiles().orEmpty().map { sub ->
                             MediaItem.SubtitleConfiguration.Builder(sub.url!!.toUri())
+                                .setId(subtitleFileId(sub.index))
                                 .setMimeType(guessSubtitleMimeType(sub.url))
                                 .setLanguage(sub.languageCode)
                                 .setLabel(sub.name)
@@ -207,6 +207,25 @@ class VideoPlayerImplementation(
         player?.stop()
     }
 
+    override fun setAudioTrack(index: Long) {
+        val data = playbackData.value ?: return
+        if (data.isTV || data.audioTracks.none { it.index == index }) return
+        // Also for when the film's tracks are read, should that be to come.
+        playbackData.value = data.copy(defaultAudioTrack = index)
+        if (VideoPlayerObject.currentAudioTrackIndex.value.toLong() == index) return
+        VideoPlayerObject.setAudioTrackIndex(index.toInt(), true)
+        player?.playServerAudio(data, index)
+    }
+
+    override fun setSubtitleTrack(index: Long) {
+        val data = playbackData.value ?: return
+        if (data.isTV || data.subtitleTracks.none { it.index == index }) return
+        playbackData.value = data.copy(defaultSubtrack = index)
+        if (VideoPlayerObject.currentSubtitleTrackIndex.value.toLong() == index) return
+        VideoPlayerObject.setSubtitleTrackIndex(index.toInt(), true)
+        player?.let { if (!it.showServerSubtitle(data, index)) it.clearSubtitleTrack() }
+    }
+
     override fun setSyncPlayCommandState(processing: Boolean, commandType: SyncPlayCommandType) {
         VideoPlayerObject.setSyncPlayCommandState(
             processing = processing,
@@ -232,40 +251,19 @@ fun guessSubtitleMimeType(fileName: String): String = when {
     fileName.contains(".srt", ignoreCase = true) -> MimeTypes.APPLICATION_SUBRIP
     fileName.contains(".vtt", ignoreCase = true) -> MimeTypes.TEXT_VTT
     fileName.contains(".ass", ignoreCase = true) -> MimeTypes.TEXT_SSA
+    fileName.contains(".ssa", ignoreCase = true) -> MimeTypes.TEXT_SSA
     else -> MimeTypes.APPLICATION_SUBRIP
 }
 
 fun ExoPlayer.properlySetSubAndAudioTracks(playableData: PlayableData) {
-    if (playableData.mediaInfo.playbackType == PlaybackType.TV) {
+    if (playableData.isTV) {
         // In TV mode, do not set tracks here as they are handled differently
         return
     }
     try {
-        val currentSubIndex = playableData.defaultSubtrack
-        val indexOfSubtitleTrack =
-            playableData.subtitleTracks.indexOfFirst { it.index == currentSubIndex }
-        val internalSubTracks = this.getSubtitleTracks()
-
-        val wantedSubIndex = indexOfSubtitleTrack - 1
-        if (wantedSubIndex < 0) {
-            clearSubtitleTrack()
-        } else {
-            enableSubtitles()
-            setInternalSubtitleTrack(internalSubTracks[wantedSubIndex])
-        }
-
-        val currentAudioIndex = playableData.defaultAudioTrack
-        val indexOfAudioTrack =
-            playableData.audioTracks.indexOfFirst { it.index == currentAudioIndex }
-        val internalAudioTracks = this.getAudioTracks()
-
-        val wantedAudioIndex = indexOfAudioTrack - 1
-        if (wantedAudioIndex < 0) {
-            clearAudioTrack()
-        } else {
-            clearAudioTrack(false)
-            setInternalAudioTrack(internalAudioTracks[wantedAudioIndex])
-        }
+        if (!showServerSubtitle(playableData, playableData.defaultSubtrack)) clearSubtitleTrack()
+        // A track the player does not have leaves it the one it chose itself.
+        if (!playServerAudio(playableData, playableData.defaultAudioTrack)) clearAudioTrack(false)
     } catch (e: Exception) {
         e.printStackTrace()
     }

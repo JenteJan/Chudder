@@ -223,6 +223,15 @@ abstract class VideoPlayerApi {
 
   void stop();
 
+  /// Plays the sound the server lists as [index] (-1: none), picked outside
+  /// the player's own screen. A pick from there is played already, and does
+  /// nothing here.
+  void setAudioTrack(int index);
+
+  /// Shows the subtitle the server lists as [index] (-1: none), as
+  /// [setAudioTrack].
+  void setSubtitleTrack(int index);
+
   void setSubtitleSettings(SubtitleSettings settings);
 
   /// Sets the SyncPlay command state for the native player overlay.

@@ -253,9 +253,9 @@ internal fun ExoPlayer(
 
                 if (!subsInitialized) {
                     VideoPlayerObject.implementation.subsInitialized = true
-                    val playbackData = VideoPlayerObject.implementation.playbackData.value
                     Handler(Looper.getMainLooper()).postDelayed(delayInMillis = 1.seconds.inWholeMilliseconds) {
-                        playbackData?.let {
+                        // As it is by then: a track may be picked meanwhile.
+                        VideoPlayerObject.implementation.playbackData.value?.let {
                             exoPlayer.properlySetSubAndAudioTracks(it)
                         }
                         VideoPlayerObject.exoSubTracks.value = subTracks

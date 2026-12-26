@@ -180,6 +180,8 @@ class NativePlayer extends BasePlayer implements VideoPlayerListenerCallback {
 
   @override
   Future<int> setAudioTrack(AudioStreamModel? model, PlaybackModel playbackModel) async {
+    // None given is the pick after a load, which it makes itself.
+    if (model != null) await player.setAudioTrack(model.index);
     return model?.index ?? 0;
   }
 
@@ -188,15 +190,14 @@ class NativePlayer extends BasePlayer implements VideoPlayerListenerCallback {
     await player.setPlaybackSpeed(speed);
   }
 
-  /// A no-op: Android's own player picks its subtitles in its own screen,
-  /// from the list [sendPlaybackDataToNative] handed it. So nothing the app
-  /// does to the subtitle timing after that - a correction turned on or
-  /// off, the timing bar, the app drawing the lines itself
-  /// (setNativeSubtitlesHidden) - reaches it; a correction counts from the
-  /// next time the video is loaded. Reaching it would take a native call to
-  /// swap the subtitle in place.
+  /// One of the list [sendPlaybackDataToNative] handed it, picked from
+  /// elsewhere; what is picked in its own screen it plays already. Nothing
+  /// the app does to the subtitle timing after that - a correction turned on
+  /// or off, the timing bar - reaches it: a correction counts from the next
+  /// time the video is loaded.
   @override
   Future<int> setSubtitleTrack(SubStreamModel? model, PlaybackModel playbackModel) async {
+    if (model != null) await player.setSubtitleTrack(model.index);
     return model?.index ?? 0;
   }
 
@@ -378,7 +379,7 @@ class NativePlayer extends BasePlayer implements VideoPlayerListenerCallback {
                   codec: sub.codec,
                   index: sub.index,
                   external: sub.isExternal,
-                  url: subtitleUrls[sub.index] ?? sub.url,
+                  url: subtitleUrls[sub.index] ?? sub.fileUrl,
                 ),
               )
               .toList() ??
