@@ -344,11 +344,18 @@ class VideoPlayerSettingsProviderNotifier extends StateNotifier<VideoPlayerSetti
 
   void setPlayVideoInBackground(bool value) => state = state.copyWith(playVideoInBackground: value);
 
-  void setEnableReplayGain(bool value) => state = state.copyWith(enableReplayGain: value);
+  /// ReplayGain and its level, on the song playing at once.
+  void setEnableReplayGain(bool value) {
+    state = state.copyWith(enableReplayGain: value);
+    ref.read(videoPlayerProvider).applySoundSettings(state);
+  }
 
   void setEnablePlayPauseFade(bool value) => state = state.copyWith(enablePlayPauseFade: value);
 
-  void setReplayGainVolumeLevel(ReplayGainVolumeLevel value) => state = state.copyWith(replayGainVolumeLevel: value);
+  void setReplayGainVolumeLevel(ReplayGainVolumeLevel value) {
+    state = state.copyWith(replayGainVolumeLevel: value);
+    ref.read(videoPlayerProvider).applySoundSettings(state);
+  }
 
   void setEnableCrossfade(bool value) {
     state = state.copyWith(enableCrossfade: value && state.canUseCrossfade);

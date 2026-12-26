@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 
+import 'package:chudder/models/items/audio_model.dart';
 import 'package:chudder/models/items/media_streams_model.dart';
 import 'package:chudder/models/settings/video_player_settings.dart';
 
@@ -284,6 +285,25 @@ MpvSound mpvSoundFor({
 double loudnessGain(double? normalizationGain) {
   if (normalizationGain == null || !normalizationGain.isFinite) return 0;
   return normalizationGain.clamp(-15.0, 6.0).toDouble();
+}
+
+/// mpv's ReplayGain properties for [song]: its own tags, else the gain the
+/// server measured, and on top the level the user picked. A film ([song]
+/// null) plays without, as does everything with the setting off - in full:
+/// mpv gives `replaygain-fallback` to any file without tags, whatever
+/// `replaygain` says.
+Map<String, String> mpvReplayGain(VideoPlayerSettingsModel settings, {AudioModel? song}) {
+  if (song == null || !settings.enableReplayGain) {
+    return const {'replaygain': 'no', 'replaygain-fallback': '0.0', 'replaygain-preamp': '0.0'};
+  }
+  final gain = song.normalizationGain;
+  final level = settings.replayGainVolumeLevel;
+  return {
+    'replaygain': 'track',
+    'replaygain-clip': 'yes',
+    'replaygain-fallback': '${level.adjustedReplayGainDb(gain == null || !gain.isFinite ? null : clampReplayGainDb(gain))}',
+    'replaygain-preamp': '${clampReplayGainDb(level.replayGainOffsetDb)}',
+  };
 }
 
 /// What the sound settings can do on the track playing now, for the

@@ -379,6 +379,11 @@ class LibMPV extends BasePlayer implements SaysVolumeControl {
   /// Test probes: the native mpv player and the video controller.
   @visibleForTesting
   dynamic get debugNative => _player?.platform;
+
+  /// Puts [player] behind this one as it is, without [init]: for tests that
+  /// follow what mpv is told.
+  @visibleForTesting
+  set debugMpv(mpv.Player player) => _player = player;
   @visibleForTesting
   VideoController? get debugController => _controller;
 
@@ -673,7 +678,7 @@ class LibMPV extends BasePlayer implements SaysVolumeControl {
       _loadCompleter = null;
       await existing.stop();
       setState(PlayerState());
-      await _applyReplayGainSettings();
+      await applyReplayGain(null);
       await _applyPictureSettings();
       await _applyBitmapSubtitleRendering('');
       await _applyPlainAssRendering('', _subtitlePick);
@@ -807,7 +812,7 @@ class LibMPV extends BasePlayer implements SaysVolumeControl {
       if (_plan.layerVo == mpvGpuNext) mpvRendererInUse.value = mpvGpuNext;
     }
 
-    await _applyReplayGainSettings();
+    await applyReplayGain(null);
     await _applyPictureSettings();
     await _applyTextSubtitleLook();
   }
@@ -1119,11 +1124,14 @@ class LibMPV extends BasePlayer implements SaysVolumeControl {
       dialogueBoost: settings.dialogueBoost,
       audioDelays: settings.audioDelays,
       surroundVolume: settings.surroundVolume,
+      enableReplayGain: settings.enableReplayGain,
+      replayGainVolumeLevel: settings.replayGainVolumeLevel,
     );
     _passthroughVolume.refresh();
     await _passthroughForVolume();
     await _applySound();
     await _applyAudioDelay();
+    await applyReplayGain(_replayGainSong);
   }
 
   /// The player whose audio delay follows the output (see [_watchOutputs]).
@@ -1802,9 +1810,9 @@ class LibMPV extends BasePlayer implements SaysVolumeControl {
     if (width > 0 && height > 0) _videoSize.value = Size(width.toDouble(), height.toDouble());
   }
 
-  Future<void> crossfadeToUrl(String url, Duration startPosition, {double? replayGainDb}) async {
+  Future<void> crossfadeToUrl(String url, Duration startPosition, {required ItemBaseModel item}) async {
     if (!_settings.enableCrossfade || !VideoPlayerSettingsModel.crossfadeSupportedOnCurrentPlatform) {
-      await _applyReplayGainSettings(trackGainDb: replayGainDb);
+      await applyReplayGain(item);
       await loadVideo(url, true, startPosition: startPosition);
       return;
     }
@@ -1825,7 +1833,7 @@ class LibMPV extends BasePlayer implements SaysVolumeControl {
       await (incomingPlayer.platform as dynamic).setProperty('start', '${startPosition.inMilliseconds / 1000}');
     }
 
-    await _applyReplayGainSettings(trackGainDb: replayGainDb, targetPlayer: incomingPlayer);
+    await applyReplayGain(item, targetPlayer: incomingPlayer);
     await _applyAudioOutput(incomingPlayer);
     _fadeTimer?.cancel();
     _fadeTimer = null;
@@ -2225,38 +2233,26 @@ class LibMPV extends BasePlayer implements SaysVolumeControl {
     // Music: night mode and dialogue boost are for films.
     soundTrack = null;
     await _applySound();
-    double? gainDb;
-    if (item is AudioModel) {
-      final gain = item.normalizationGain;
-      if (gain != null && !gain.isNaN && !gain.isInfinite) {
-        gainDb = gain.clamp(-60.0, 20.0).toDouble();
-      }
-    }
-    await _applyReplayGainSettings(trackGainDb: gainDb);
+    await applyReplayGain(item);
   }
 
-  double get _replayGainVolumeOffsetDb {
-    return _settings.replayGainVolumeLevel.replayGainOffsetDb;
-  }
+  /// The song ReplayGain was last set for; null for a film.
+  AudioModel? _replayGainSong;
 
-  Future<void> _applyReplayGainSettings({double? trackGainDb, mpv.Player? targetPlayer}) async {
+  /// ReplayGain for [item], a song; a film, or nothing, plays without. Set
+  /// for each: the mpv context, and what it was told, outlives them.
+  Future<void> applyReplayGain(ItemBaseModel? item, {mpv.Player? targetPlayer}) async {
+    _replayGainSong = item is AudioModel ? item : null;
     final player = targetPlayer ?? _player;
     if (player?.platform is! mpv.NativePlayer) {
       return;
     }
 
     final nativePlayer = player!.platform as dynamic;
-
-    if (!_settings.enableReplayGain) return;
-
-    final replayGainOffsetDb = clampReplayGainDb(_replayGainVolumeOffsetDb);
-    final replayGainFallbackDb = _settings.replayGainVolumeLevel.adjustedReplayGainDb(trackGainDb);
-
     try {
-      await nativePlayer.setProperty('replaygain', 'track');
-      await nativePlayer.setProperty('replaygain-clip', 'yes');
-      await nativePlayer.setProperty('replaygain-fallback', '$replayGainFallbackDb');
-      await nativePlayer.setProperty('replaygain-preamp', '$replayGainOffsetDb');
+      for (final MapEntry(:key, :value) in mpvReplayGain(_settings, song: _replayGainSong).entries) {
+        await nativePlayer.setProperty(key, value);
+      }
     } catch (error) {
       // mpv has had these since 0.13. The audio filters are the sound
       // settings' (see [_applySound]); the loudnorm once put there in place

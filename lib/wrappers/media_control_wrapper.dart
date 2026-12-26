@@ -301,6 +301,9 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
 
   bool _isAudioQueueMode = false;
   bool _audioQueueTransitioning = false;
+
+  /// The transition under way is mpv's own step to the next song.
+  bool _followingMpvStep = false;
   bool _wakelockEnabled = false;
 
   /// Last time the player's state stream pushed a state to the media session,
@@ -917,6 +920,7 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
         _upscalingGenresAsked = false;
         await applyUpscaling();
         await activePlayer.setLoudnessGain(null);
+        await activePlayer.applyReplayGain(model.item);
         activePlayer.conversion = model is TranscodePlaybackModel;
         _loudnessFor = model.item.id;
         if (ref.read(videoPlayerSettingsProvider).matchFilmLoudness) {
@@ -1181,7 +1185,7 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
   bool get takesQuality => _player?.takesQuality ?? true;
 
   /// Whether the sound can be picked away (see [BasePlayer.canTurnAudioOff]).
-  bool get canTurnAudioOff => _player?.canTurnAudioOff ?? true;
+  bool get canTurnAudioOff => _player?.canTurnAudioOff ?? !kIsWeb;
 
   /// Raised for the whole cast-handoff window: the local player's final
   /// pause/position events can fire after the phone's session is closed but
@@ -2568,9 +2572,6 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
   /// reads them (see [PgsSubtitles.unseenMeanwhile]): a television's direct
   /// output, a browser.
   bool get picturesUnseenMeanwhile => _appDrawsPictureSubtitles && (_player?.needsBitmapOverlay ?? false);
-
-  /// See [BasePlayer.canTurnAudioOff].
-  bool get canTurnAudioOff => _player?.canTurnAudioOff ?? !kIsWeb;
 
   /// Whether the subtitles' timing can be moved while playing (not while
   /// casting: the remote device draws them).

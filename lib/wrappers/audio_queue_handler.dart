@@ -8,8 +8,13 @@ extension AudioQueueHandler on MediaControlsWrapper {
     unawaited(_syncMpvPlaylist());
   }
 
+  /// With the settings as they are now: the queue's player was set up when it
+  /// began.
   Future<void> _applyReplayGain(ItemBaseModel item) async {
-    if (_player is LibMPV) await (_player as LibMPV).applyReplayGainForItem(item);
+    if (_player case final LibMPV player) {
+      player.refreshSettings(ref.read(videoPlayerSettingsProvider));
+      await player.applyReplayGainForItem(item);
+    }
   }
 
   Future<void> _withQueueTransition(Future<void> Function() op) async {
@@ -256,14 +261,8 @@ extension AudioQueueHandler on MediaControlsWrapper {
       final url = updatedModel.media?.url ?? '';
       if (_isAudioQueueMode && _player is LibMPV && _shouldCrossfade(currentModel.item, item, manual: manual)) {
         final mpvPlayer = _player as LibMPV;
-        double? gainDb;
-        if (item is AudioModel) {
-          final gain = item.normalizationGain;
-          if (gain != null && !gain.isNaN && !gain.isInfinite) {
-            gainDb = gain.clamp(-60.0, 20.0).toDouble();
-          }
-        }
-        await mpvPlayer.crossfadeToUrl(url, startPosition, replayGainDb: gainDb);
+        mpvPlayer.refreshSettings(ref.read(videoPlayerSettingsProvider));
+        await mpvPlayer.crossfadeToUrl(url, startPosition, item: item);
         _playlistIndexSub?.cancel();
         _playlistIndexSub = mpvPlayer.playlistIndexStream.listen(_onMpvPlaylistIndexChanged);
       } else {
@@ -328,19 +327,25 @@ extension AudioQueueHandler on MediaControlsWrapper {
     if (newIndex < 0 || newIndex >= _mpvPlaylistItems.length || newIndex == _mpvPlaylistCurrentIndex) return;
 
     _mpvPlaylistCurrentIndex = newIndex;
+    final newItem = _mpvPlaylistItems[newIndex];
+    // mpv plays it already, at the last song's gain: before anything is asked
+    // of the server. Not while a song is being loaded: that one sets its own,
+    // and the list here is still the one before it.
+    if (!_audioQueueTransitioning || _followingMpvStep) unawaited(_applyReplayGain(newItem));
     if (_audioQueueTransitioning) {
       await _syncMpvPlaylist();
       return;
     }
 
+    _followingMpvStep = true;
     await _withQueueTransition(() async {
       final playbackModel = ref.read(playBackModel);
       if (playbackModel == null) return;
-      final newItem = _mpvPlaylistItems[newIndex];
       final fromId = playbackModel.item.id;
       final newQueueState = playbackModel.playbackQueue.advanceFromCurrentTo(fromId, newItem.id);
       await _applyQueueItem(newItem, newQueueState, playbackModel, Duration.zero, load: false);
     });
+    _followingMpvStep = false;
     await _syncMpvPlaylist();
   }
 
