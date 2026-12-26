@@ -6,7 +6,9 @@ import 'package:auto_route/auto_route.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
+import 'package:chudder/models/settings/video_player_settings.dart';
 import 'package:chudder/providers/settings/subtitle_settings_provider.dart';
+import 'package:chudder/providers/settings/video_player_settings_provider.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:chudder/theme/button_look.dart';
 import 'package:chudder/theme/modal_scrim.dart';
@@ -99,6 +101,12 @@ class _VideoSubtitleControlsState extends ConsumerState<VideoSubtitleControls> {
   Widget build(BuildContext context) {
     final subSettings = ref.watch(subtitleSettingsProvider);
     final provider = ref.read(subtitleSettingsProvider.notifier);
+    // Android's own player draws one edge, in a width of its own: the
+    // outline, or without one the shadow.
+    final nativePlayer = ref.watch(
+      videoPlayerSettingsProvider.select((value) => value.wantedPlayer == PlayerOptions.nativePlayer),
+    );
+    final outlined = subSettings.outlineColor.a > 0;
     final controlsHidden = hideControls ? false : showPartial;
     final localized = context.localized;
     final percent = NumberFormat.percentPattern(Localizations.localeOf(context).toString());
@@ -216,17 +224,18 @@ class _VideoSubtitleControlsState extends ConsumerState<VideoSubtitleControls> {
           ),
         ],
       ),
-      slider(
-        const Key('outlineSize'),
-        icon: Icons.border_style,
-        label: localized.outlineSize,
-        value: localized.subtitleStylePixels(subSettings.outlineSize.round()),
-        current: subSettings.outlineSize,
-        min: 1,
-        max: 24,
-        divisions: 23,
-        onChanged: (value) => provider.setOutlineThickness(value),
-      ),
+      if (!nativePlayer)
+        slider(
+          const Key('outlineSize'),
+          icon: Icons.border_style,
+          label: localized.outlineSize,
+          value: localized.subtitleStylePixels(subSettings.outlineSize.round()),
+          current: subSettings.outlineSize,
+          min: 1,
+          max: 24,
+          divisions: 23,
+          onChanged: (value) => provider.setOutlineThickness(value),
+        ),
       slider(
         const Key('backGroundOpacity'),
         icon: Icons.square_rounded,
@@ -250,17 +259,18 @@ class _VideoSubtitleControlsState extends ConsumerState<VideoSubtitleControls> {
             ),
         ],
       ),
-      slider(
-        const Key('shadowSlider'),
-        icon: Icons.blur_circular_rounded,
-        label: localized.shadow,
-        value: percent.format(subSettings.shadow),
-        current: subSettings.shadow,
-        min: 0,
-        max: 1,
-        divisions: 20,
-        onChanged: (value) => provider.setShadowIntensity(value),
-      ),
+      if (!nativePlayer || !outlined)
+        slider(
+          const Key('shadowSlider'),
+          icon: Icons.blur_circular_rounded,
+          label: localized.shadow,
+          value: percent.format(subSettings.shadow),
+          current: subSettings.shadow,
+          min: 0,
+          max: 1,
+          divisions: 20,
+          onChanged: (value) => provider.setShadowIntensity(value),
+        ),
     ];
 
     final titleShown = activeKey == null ? controlsHidden : activeKey == const Key('title');

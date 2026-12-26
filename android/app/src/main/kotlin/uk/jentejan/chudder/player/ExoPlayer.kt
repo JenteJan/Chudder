@@ -334,18 +334,25 @@ internal fun ExoPlayer(
                             (subtitleSettings.fontSize / 1080.0).toFloat().coerceIn(0.01f, 1f)
                         setFractionalTextSize(frac)
 
+                        // Up to where three lines still fit under the top.
                         setBottomPaddingFraction(
-                            subtitleSettings.verticalOffset.toFloat().coerceIn(0f, 0.5f)
+                            subtitleSettings.verticalOffset.toFloat()
+                                .coerceIn(0f, (1f - 4f * frac).coerceAtLeast(0.5f))
                         )
 
+                        // One edge is all there is room for: the shadow where
+                        // the outline is off.
+                        val outlined = android.graphics.Color.alpha(subtitleSettings.outlineColor.toInt()) > 0
+                        val shadowed = !outlined && subtitleSettings.shadow > 0.01
                         setStyle(
                             CaptionStyleCompat(
                                 subtitleSettings.color.toInt(),
                                 subtitleSettings.backgroundColor.toInt(),
                                 android.graphics.Color.TRANSPARENT,
-                                CaptionStyleCompat.EDGE_TYPE_OUTLINE,
-                                subtitleSettings.outlineColor.toInt(),
-                                if (subtitleSettings.fontWeight >= 700) android.graphics.Typeface.DEFAULT_BOLD else android.graphics.Typeface.DEFAULT
+                                if (shadowed) CaptionStyleCompat.EDGE_TYPE_DROP_SHADOW else CaptionStyleCompat.EDGE_TYPE_OUTLINE,
+                                if (shadowed) android.graphics.Color.argb((subtitleSettings.shadow * 255).toInt(), 0, 0, 0)
+                                else subtitleSettings.outlineColor.toInt(),
+                                subtitleTypeface(subtitleSettings.fontWeight.toInt())
                             )
                         )
                     }
@@ -378,6 +385,13 @@ internal fun ExoPlayer(
             )
         }
     }
+}
+
+private fun subtitleTypeface(weight: Int): android.graphics.Typeface = when {
+    weight >= 700 -> android.graphics.Typeface.DEFAULT_BOLD
+    weight < 400 && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P ->
+        android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT, weight, false)
+    else -> android.graphics.Typeface.DEFAULT
 }
 
 /**
