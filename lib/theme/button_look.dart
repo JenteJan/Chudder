@@ -170,6 +170,18 @@ class ButtonLookData extends ThemeExtension<ButtonLookData> {
 
   bool get pill => buttonRadius >= 999;
 
+  /// The main button at rest. Glass's is a pane like the ones beside it with
+  /// a bright rim, not solid white: a white button among frosted ones read as
+  /// the selected one. [primaryFill] stays the look's solid light, for what is
+  /// on or filled: a switch, a tick, a progress bar.
+  ({Color fill, Color content, Color? border}) get mainButton => look == ButtonLook.glass
+      ? (
+          fill: ringColor.withValues(alpha: 0.16),
+          content: secondaryContent,
+          border: ringColor.withValues(alpha: 0.55),
+        )
+      : (fill: primaryFill, content: primaryContent, border: null);
+
   BorderRadius radiusFor(LookRole role) => BorderRadius.circular(switch (role) {
     LookRole.chip => 999,
     LookRole.segment => 4,
@@ -604,9 +616,17 @@ ThemeData applyButtonLook(ThemeData base, ButtonLook look) {
       overlayColor: data.hoverWash,
     ),
     floatingActionButtonTheme: base.floatingActionButtonTheme.copyWith(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(data.pill ? 999 : 16)),
-      backgroundColor: look == ButtonLook.glass ? data.primaryFill : base.floatingActionButtonTheme.backgroundColor,
-      foregroundColor: look == ButtonLook.glass ? data.primaryContent : base.floatingActionButtonTheme.foregroundColor,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(data.pill ? 999 : 16),
+        side: data.mainButton.border == null ? BorderSide.none : BorderSide(color: data.mainButton.border!),
+      ),
+      // Solid, as it floats over the page, in the main button's tone.
+      backgroundColor: look == ButtonLook.glass
+          ? Color.alphaBlend(data.mainButton.fill, colors.surfaceContainer.withValues(alpha: 1))
+          : base.floatingActionButtonTheme.backgroundColor,
+      foregroundColor: look == ButtonLook.glass
+          ? data.mainButton.content
+          : base.floatingActionButtonTheme.foregroundColor,
     ),
   );
 }

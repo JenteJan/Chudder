@@ -24,6 +24,7 @@ import 'package:chudder/widgets/shared/clickable_text.dart';
 import 'package:chudder/widgets/shared/focus_ring.dart';
 import 'package:chudder/widgets/shared/item_actions.dart';
 import 'package:chudder/widgets/shared/look_button.dart';
+import 'package:chudder/widgets/shared/picture_arrow_button.dart';
 import 'package:chudder/widgets/shared/look_menu.dart';
 import 'package:chudder/widgets/shared/modal_bottom_sheet.dart';
 import 'package:chudder/widgets/shared/anchored_surface.dart';
@@ -165,6 +166,9 @@ class _SeerrPosterCardState extends ConsumerState<SeerrPosterCard> {
                     // The look's main button over the poster.
                     child: LookButton(
                       role: LookRole.primary,
+                      fill: mainOnBarePicture(context).fill,
+                      content: mainOnBarePicture(context).content,
+                      border: mainOnBarePicture(context).border,
                       height: 36,
                       padding: const EdgeInsets.symmetric(horizontal: 8),
                       onTap: () => openSeerrRequestPopup(context, poster),

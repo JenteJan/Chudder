@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:chudder/l10n/generated/app_localizations.dart';
+import 'package:chudder/screens/shared/media/components/card_hover_controls.dart';
 import 'package:chudder/screens/video_player/components/player_ui.dart';
 import 'package:chudder/theme.dart';
 import 'package:chudder/theme/button_look.dart';
@@ -51,8 +52,10 @@ LookFocusMarkPainter? _mark(WidgetTester tester) => tester
     .firstOrNull;
 
 void main() {
-  Widget button(LookRole role) => LookButton(
+  Widget button(LookRole role, {Color? fill, Color? content}) => LookButton(
     role: role,
+    fill: fill,
+    content: content,
     forceFocused: true,
     onTap: () {},
     child: const Text('Play'),
@@ -65,7 +68,7 @@ void main() {
       tester,
       ButtonLook.glass,
       Brightness.dark,
-      button(LookRole.primary),
+      button(LookRole.secondary, fill: Colors.white, content: Colors.black),
     );
     final mark = _mark(tester)!;
     expect(mark.ring.computeLuminance(), greaterThan(0.5));
@@ -81,7 +84,7 @@ void main() {
         tester,
         ButtonLook.glass,
         Brightness.light,
-        button(LookRole.primary),
+        button(LookRole.secondary, fill: Colors.black, content: Colors.white),
       );
       final mark = _mark(tester)!;
       expect(mark.ring.computeLuminance(), lessThan(0.1));
@@ -110,6 +113,71 @@ void main() {
       expect(_mark(tester)!.ring.computeLuminance(), lessThan(0.5));
     },
   );
+
+  Color fillOf(WidgetTester tester) =>
+      (tester
+                  .widget<AnimatedContainer>(
+                    find.descendant(
+                      of: find.byType(LookButton),
+                      matching: find.byType(AnimatedContainer),
+                    ),
+                  )
+                  .decoration!
+              as BoxDecoration)
+          .color!;
+
+  for (final brightness in Brightness.values) {
+    testWidgets('glass main buttons are frosted, never solid: $brightness', (
+      tester,
+    ) async {
+      await _pump(
+        tester,
+        ButtonLook.glass,
+        brightness,
+        LookButton(
+          role: LookRole.primary,
+          onTap: () {},
+          child: const Text('Save'),
+        ),
+      );
+      expect(fillOf(tester).a, lessThan(0.5));
+      final fab = Theme.of(
+        tester.element(find.byType(LookButton)),
+      ).floatingActionButtonTheme.backgroundColor!;
+      final light = fab.computeLuminance();
+      expect(light, brightness == Brightness.dark ? lessThan(0.3) : greaterThan(0.4));
+    });
+  }
+
+  testWidgets('the play disc on a card reads on a white picture in glass', (
+    tester,
+  ) async {
+    await _pump(
+      tester,
+      ButtonLook.glass,
+      Brightness.dark,
+      CardHoverPlay(onPressed: () {}),
+    );
+    expect(
+      Color.alphaBlend(fillOf(tester), Colors.white).computeLuminance(),
+      lessThan(0.25),
+    );
+  });
+
+  testWidgets('the other looks keep their accent main button', (tester) async {
+    for (final look in [ButtonLook.classic, ButtonLook.spotlight]) {
+      await _pump(
+        tester,
+        look,
+        Brightness.dark,
+        CardHoverPlay(onPressed: () {}),
+      );
+      final scheme = Theme.of(
+        tester.element(find.byType(LookButton)),
+      ).colorScheme;
+      expect(fillOf(tester), scheme.primary);
+    }
+  });
 
   testWidgets(
     'play on its own over the picture is dark enough for its glyph on a white scene',

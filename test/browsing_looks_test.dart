@@ -241,6 +241,16 @@ void main() {
         }
       });
 
+      testWidgets('play holding the selection is not turned over for a mouse or a finger', (tester) async {
+        await _pump(tester, look);
+        final play = find.descendant(of: find.byType(MediaPlayButton), matching: find.byType(LookButton)).first;
+        final selected = tester.widget<LookButton>(play).fill;
+        FocusManager.instance.highlightStrategy = FocusHighlightStrategy.alwaysTouch;
+        await tester.pumpAndSettle();
+        expect(FocusManager.instance.primaryFocus?.context?.findAncestorWidgetOfExactType<MediaPlayButton>(), isNotNull);
+        expect(tester.widget<LookButton>(play).fill, isNot(selected));
+      });
+
       testWidgets('a link keeps the colour and underline it is given', (tester) async {
         await _pump(tester, look);
         final text = tester.widget<Text>(find.text('The Album'));

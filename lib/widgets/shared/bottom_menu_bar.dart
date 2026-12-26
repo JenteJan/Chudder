@@ -10,6 +10,7 @@ import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:chudder/widgets/navigation_scaffold/components/floating_player_bar.dart';
 import 'package:chudder/widgets/navigation_scaffold/components/floating_video_window.dart';
 import 'package:chudder/widgets/shared/item_actions.dart';
+import 'package:chudder/theme/button_look.dart';
 import 'package:chudder/widgets/shared/look_panel.dart';
 
 class BottomMenuBar extends ConsumerWidget {
@@ -46,8 +47,8 @@ class BottomMenuBar extends ConsumerWidget {
         ? Theme(
             data: theme.copyWith(
               floatingActionButtonTheme: FloatingActionButtonThemeData(
-                backgroundColor: theme.colorScheme.primary,
-                foregroundColor: theme.colorScheme.onPrimary,
+                backgroundColor: ButtonLookData.of(context).mainButton.fill,
+                foregroundColor: ButtonLookData.of(context).mainButton.content,
                 elevation: 0,
                 shape: FladderTheme.defaultShape,
               ),

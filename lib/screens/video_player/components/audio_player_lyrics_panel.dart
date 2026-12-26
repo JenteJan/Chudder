@@ -9,6 +9,7 @@ import 'package:chudder/providers/audio_lyrics_provider.dart';
 import 'package:chudder/theme/button_look.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/widgets/shared/look_button.dart';
+import 'package:chudder/widgets/shared/picture_arrow_button.dart';
 
 class AudioPlayerLyricsPanel extends ConsumerStatefulWidget {
   const AudioPlayerLyricsPanel({
@@ -168,6 +169,10 @@ class _AudioPlayerLyricsPanelState extends ConsumerState<AudioPlayerLyricsPanel>
             child: Center(
               child: LookButton(
                 role: LookRole.primary,
+                // The lines scroll on under it.
+                fill: mainOnBarePicture(context).fill,
+                content: mainOnBarePicture(context).content,
+                border: mainOnBarePicture(context).border,
                 onTap: () async {
                   ref.read(audioLyricsProvider.notifier).returnToSync();
                   await _scrollToActive(animated: true);

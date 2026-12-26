@@ -11,8 +11,8 @@ import 'package:chudder/providers/subtitles/bazarr_client.dart';
 import 'package:chudder/providers/user_provider.dart';
 import 'package:chudder/screens/shared/adaptive_dialog.dart';
 import 'package:chudder/screens/shared/outlined_text_field.dart';
-import 'package:chudder/theme/button_look.dart';
 import 'package:chudder/util/localization_helper.dart';
+import 'package:chudder/theme/button_look.dart';
 import 'package:chudder/widgets/shared/look_button.dart';
 import 'package:chudder/widgets/shared/look_icon_button.dart';
 import 'package:chudder/widgets/shared/look_panel.dart';
@@ -172,7 +172,7 @@ class _BazarrConnectionDialogState extends ConsumerState<BazarrConnectionDialog>
                   icon: _checking
                       ? SizedBox.square(
                           dimension: 16,
-                          child: LookSpinner(color: ButtonLookData.of(context).primaryContent),
+                          child: Builder(builder: (context) => LookSpinner(color: IconTheme.of(context).color)),
                         )
                       : const Icon(IconsaxPlusLinear.link),
                   child: Text(context.localized.bazarrConnect),

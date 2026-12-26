@@ -9,6 +9,7 @@ import 'package:chudder/screens/shared/chudder_icon.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:chudder/screens/shared/look_style.dart';
 import 'package:chudder/theme/button_look.dart';
+import 'package:chudder/util/key_steering.dart';
 import 'package:chudder/util/position_provider.dart';
 import 'package:chudder/widgets/shared/ensure_visible.dart';
 import 'package:chudder/util/localization_helper.dart';
@@ -161,14 +162,21 @@ class _PlayButtonState extends State<_PlayButton> {
   bool _focused = false;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => ValueListenableBuilder(
+    // Turned over for a remote or a keyboard only, as every button's mark is:
+    // with a mouse or a finger it stood white after a return to the page.
+    valueListenable: KeySteering.listenable,
+    builder: (context, steering, _) => _build(context, _focused && steering),
+  );
+
+  Widget _build(BuildContext context, bool focused) {
     final look = ButtonLookData.of(context);
     final radius = look.radiusFor(LookRole.primary);
     final progress = widget.progress;
     // Marked as the remote's selection either way: held itself, or standing
     // for the banner that holds it (see [MediaPlayButton.forceFocusOutline]).
-    final forced = widget.forceFocusOutline && !_focused;
-    final selected = _focused || widget.forceFocusOutline;
+    final forced = widget.forceFocusOutline && !focused;
+    final selected = focused || widget.forceFocusOutline;
     final started = progress > 0;
     final colors = Theme.of(context).colorScheme;
 
@@ -202,9 +210,7 @@ class _PlayButtonState extends State<_PlayButton> {
       seenFill = null;
       seenContent = content;
     } else if (glass) {
-      fill = pane.withValues(alpha: 0.16);
-      content = colors.onSurface;
-      rim = pane.withValues(alpha: 0.55);
+      (:fill, :content, border: rim) = look.mainButton;
       seenFill = pane.withValues(alpha: 0.22);
       seenContent = content;
     } else if (selected && look.focusMark == FocusMark.light) {

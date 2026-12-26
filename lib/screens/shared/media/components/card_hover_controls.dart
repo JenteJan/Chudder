@@ -4,6 +4,7 @@ import 'package:chudder/screens/shared/chudder_icon.dart';
 import 'package:chudder/theme/button_look.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/widgets/shared/look_button.dart';
+import 'package:chudder/widgets/shared/picture_arrow_button.dart';
 
 /// The round play button that comes up in the middle of a hovered card.
 ///
@@ -23,9 +24,13 @@ class CardHoverPlay extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final size = iconSize + 16;
+    final colors = mainOnBarePicture(context);
     return LookButton(
       role: LookRole.primary,
       overMedia: true,
+      fill: colors.fill,
+      content: colors.content,
+      border: colors.border,
       onTap: onPressed,
       tooltip: tooltip,
       width: size,

@@ -220,7 +220,7 @@ class _LookButtonState extends State<LookButton> {
   (Color fill, Color content, Color? border) _rest(ButtonLookData look, ColorScheme scheme) {
     final ink = widget.overMedia ? Colors.white : look.restContent;
     final (Color fill, Color content, Color? border) base = switch (widget.role) {
-      LookRole.primary => (look.primaryFill, look.primaryContent, null),
+      LookRole.primary => (look.mainButton.fill, look.mainButton.content, look.mainButton.border),
       LookRole.secondary || LookRole.tile => (look.secondaryFill, look.secondaryContent, look.secondaryBorder),
       LookRole.chip || LookRole.segment =>
         widget.selected
@@ -323,11 +323,6 @@ class _LookButtonState extends State<LookButton> {
       // chosen one does not, as the wash on top of a chosen pane added up to
       // an opaque grey slab and it read as neither chosen nor focused.
       fill = Color.alphaBlend(look.focusFill, fill);
-    }
-    // Glass's main button rests a step below pure white and lights to it on
-    // focus: solid white both ways, focus on it barely showed.
-    if (look.look == ButtonLook.glass && widget.role == LookRole.primary && widget.fill == null && !_marked) {
-      fill = Color.alphaBlend(Colors.black.withValues(alpha: 0.12), fill);
     }
     // Spotlight brings a dimmed control up to full strength under the mouse.
     if (_isHovered && !lit && look.look == ButtonLook.spotlight && fill.a < 0.5) {

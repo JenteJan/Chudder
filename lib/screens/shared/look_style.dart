@@ -184,7 +184,9 @@ OutlinedBorder lookFabShape(BuildContext context, {required double radius}) {
           // On the edge's inside, as every focus mark is: outside, a
           // clipping parent cut it.
           ? BorderSide(color: look.ringColor, width: 2.5)
-          : BorderSide.none,
+          : look.mainButton.border == null
+          ? BorderSide.none
+          : BorderSide(color: look.mainButton.border!),
     );
   });
 }
