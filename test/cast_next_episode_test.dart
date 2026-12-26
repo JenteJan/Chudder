@@ -147,5 +147,11 @@ void main() {
     expect(receiver.loads, hasLength(2));
     expect(subtitles, [one.mediaStreams!.defaultSubStreamIndex, two.mediaStreams!.defaultSubStreamIndex]);
     expect(subtitles.toSet(), hasLength(2));
+    // A phone's player stands at 100 under the system's volume: sent with
+    // every load, the television jumped to full at each next episode.
+    expect(receiver.volumes, isEmpty, reason: 'the television keeps its own volume');
+
+    await television.setVolume(1);
+    expect(receiver.volumes, [0.01], reason: '1 of 100, not full');
   });
 }

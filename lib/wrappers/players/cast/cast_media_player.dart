@@ -944,7 +944,7 @@ class CastMediaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPl
   }
 
   @override
-  Future<void> setVolume(double volume) => _link.setVolume((volume > 1 ? volume / 100 : volume).clamp(0.0, 1.0));
+  Future<void> setVolume(double volume) => _link.setVolume((volume / 100).clamp(0.0, 1.0));
 
   @override
   Future<void> setSpeed(double speed) async {}

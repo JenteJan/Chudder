@@ -126,6 +126,25 @@ void main() {
     });
   });
 
+  test('a step on a phone goes from the volume it has, not from the 100 of its player', () async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    SharedPreferences.setMockInitialValues({});
+    final preferences = await SharedPreferences.getInstance();
+    final container = ProviderContainer(overrides: [
+      sharedPreferencesProvider.overrideWithValue(preferences),
+      videoPlayerProvider.overrideWith((ref) => _Player(ref)),
+    ]);
+    addTearDown(container.dispose);
+    addTearDown(() => VideoPlayerSettingsModel.systemVolumeIsTheKnob = null);
+    final settings = container.read(videoPlayerSettingsProvider.notifier);
+    VideoPlayerSettingsModel.systemVolumeIsTheKnob = true;
+    settings.noteVolume(20);
+    settings.steppedVolume(-5);
+    expect(container.read(videoPlayerSettingsProvider).internalVolume, 15);
+    settings.steppedVolume(5);
+    expect(container.read(videoPlayerSettingsProvider).internalVolume, 20);
+  });
+
   // A television: the box is a full-volume device on HDMI, so the player's
   // own volume is the only one. Taken for a phone's (held at 100 under the
   // system volume), every step down started from 100: 95 was as low as it got.

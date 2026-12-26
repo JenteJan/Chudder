@@ -1204,7 +1204,7 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements ServerItemPl
 
   @override
   Future<void> setVolume(double volume) async {
-    final normalized = (volume > 1 ? volume / 100 : volume).clamp(0.0, 1.0);
+    final normalized = (volume / 100).clamp(0.0, 1.0);
     try {
       await transport.setVolume(normalized);
     } catch (error) {

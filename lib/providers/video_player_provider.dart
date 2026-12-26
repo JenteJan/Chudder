@@ -981,6 +981,14 @@ class VideoPlayerNotifier extends StateNotifier<MediaControlsWrapper> {
     }
   }
 
+  /// The app's volume, for the player that just loaded. A cast device keeps
+  /// its own: a phone's player stands at 100 under the system's volume, and
+  /// sent along, every next episode put the television at full.
+  Future<void> _volumeForLoad() async {
+    if (state.isCasting) return;
+    await state.setVolume(ref.read(videoPlayerSettingsProvider).volume);
+  }
+
   /// Tells the server how it stands here right now, between the reports that
   /// go with the position: another app that set the volume shows the last one
   /// reported, and put its slider back until the next came.
@@ -1274,7 +1282,7 @@ class VideoPlayerNotifier extends StateNotifier<MediaControlsWrapper> {
       // Together: the track selections each wait, capped at five seconds, for
       // mpv to have read the track list, and one after the other that cap
       // was paid twice; the volume needs none of that.
-      final volume = state.setVolume(ref.read(videoPlayerSettingsProvider).volume);
+      final volume = _volumeForLoad();
       final audio = state.setAudioTrack(null, model);
       final subtitles = state.setSubtitleTrack(null, model);
       final tracks = Future.wait([audio, subtitles]);
@@ -1412,7 +1420,7 @@ class VideoPlayerNotifier extends StateNotifier<MediaControlsWrapper> {
         ));
 
     await state.loadAudioQueue(queue, currentIndex, effectiveStartPosition, true);
-    await state.setVolume(ref.read(videoPlayerSettingsProvider).volume);
+    await _volumeForLoad();
 
     mediaState.update((state) => state.copyWith(
           buffering: false,

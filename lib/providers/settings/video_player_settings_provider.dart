@@ -199,8 +199,10 @@ class VideoPlayerSettingsProviderNotifier extends StateNotifier<VideoPlayerSetti
     } catch (_) {}
   }
 
+  /// From the volume as the person knows it (see [toggleMute]): a phone's
+  /// `volume` is always 100, and every step down landed on 95.
   void steppedVolume(int i) {
-    final value = (state.volume + i).clamp(0, maxVolume).toDouble();
+    final value = (state.internalVolume + i).clamp(0, maxVolume).toDouble();
     _setVolume(value);
   }
 

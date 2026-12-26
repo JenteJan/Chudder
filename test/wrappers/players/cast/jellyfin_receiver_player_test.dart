@@ -51,7 +51,8 @@ class _FakeTransport implements CastMessageTransport {
   }
 
   @override
-  Future<void> setVolume(double level) async {}
+  Future<void> setVolume(double level) async => volumes.add(level);
+  final List<double> volumes = [];
 
   @override
   final ValueNotifier<RemoteVolumeControl> volumeControl = ValueNotifier(RemoteVolumeControl.unknown);
@@ -531,6 +532,13 @@ void main() {
       expect(player.lastState.error, isFalse);
       expect(player.lastState.playing, isTrue);
     });
+  });
+
+  test('the lowest volume is not the loudest', () async {
+    for (final level in [50.0, 1.0, 0.5, 0.0]) {
+      await player.setVolume(level);
+    }
+    expect(transport.volumes, [0.5, 0.01, 0.005, 0.0]);
   });
 
   test('PlayNow always says which subtitle, -1 for none', () async {
