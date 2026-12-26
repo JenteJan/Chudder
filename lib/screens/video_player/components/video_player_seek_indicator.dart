@@ -42,6 +42,9 @@ class VideoPlayerSeekIndicatorState extends ConsumerState<VideoPlayerSeekIndicat
   bool visible = false;
   int seekPosition = 0;
 
+  /// Whether this run's skips went as they came, so nothing is left to send.
+  bool _sent = false;
+
   // Resolved here rather than in [dispose]: by the time dispose runs the
   // element is already unmounted, and `ref` throws - from inside Flutter's
   // own unmount, which then never finishes. What is left is a tree that
@@ -65,7 +68,7 @@ class VideoPlayerSeekIndicatorState extends ConsumerState<VideoPlayerSeekIndicat
     timer?.cancel();
     timer = null;
     ref.read(pendingSeekSecondsProvider.notifier).state = 0;
-    if (seekPosition == 0) return;
+    if (_sent || seekPosition == 0) return;
     final mediaPlayback = ref.read(mediaPlaybackProvider);
     final newPosition = (mediaPlayback.position.inSeconds + seekPosition).clamp(0, mediaPlayback.duration.inSeconds);
     // Through SyncPlay, like every other seek a person makes: straight to the
@@ -77,6 +80,9 @@ class VideoPlayerSeekIndicatorState extends ConsumerState<VideoPlayerSeekIndicat
   void onSeekStart(int value) {
     if (timer == null) {
       timer = RestartableTimer(const Duration(milliseconds: 500), () => onSeekEnd());
+      // Waiting for a next tap cost every double tap half a second before the
+      // film moved. Only a cast device or a group still gets the total.
+      _sent = ref.read(videoPlayerProvider).pacesScrubs;
       setState(() {
         seekPosition = 0;
       });
@@ -87,7 +93,11 @@ class VideoPlayerSeekIndicatorState extends ConsumerState<VideoPlayerSeekIndicat
       visible = true;
       seekPosition += value;
     });
-    ref.read(pendingSeekSecondsProvider.notifier).state = seekPosition;
+    if (_sent) {
+      skipBy(ref, context, value);
+    } else {
+      ref.read(pendingSeekSecondsProvider.notifier).state = seekPosition;
+    }
   }
 
   @override

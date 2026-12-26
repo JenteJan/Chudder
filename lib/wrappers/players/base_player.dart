@@ -136,6 +136,10 @@ abstract class BasePlayer {
   /// ScrubSeeker). The other players seek as usual.
   Future<void> scrubTo(Duration position) => seek(position);
 
+  /// Whether [scrubTo] paces a run of seeks, so each can be asked for as it
+  /// comes. Where it does not, a run is better added up and sent as one.
+  bool get pacesScrubs => false;
+
   /// Where a run of [scrubTo] seeks is heading while one is going on: the
   /// next step of the run counts from here, not from wherever the picture
   /// is on the way.

@@ -22,6 +22,20 @@ final seekUndoProvider = Provider<SeekUndo>((ref) {
   return undo;
 });
 
+/// Skips [seconds] on, or back when negative, at once: a skip button, a double
+/// tap, a key.
+///
+/// Pressed again and again, the skips are a run of seeks that the player
+/// paces: each step counts from where the run is heading, not from the
+/// keyframe the picture shows on the way. A skip never offers an undo of its
+/// own, but one inside a run of jumps carries the run on.
+void skipBy(WidgetRef ref, BuildContext context, int seconds) {
+  final playback = ref.read(mediaPlaybackProvider);
+  final from = ref.read(videoPlayerProvider).scrubTarget ?? playback.position;
+  final target = (from.inSeconds + seconds).clamp(0, playback.duration.inSeconds);
+  ref.read(seekUndoProvider).seek(Duration(seconds: target), context: context, opensUndo: false, scrub: true);
+}
+
 /// One undo for a run of seeks, rather than one for each.
 ///
 /// Every long jump used to bring its own toast with its own Undo: scrubbing

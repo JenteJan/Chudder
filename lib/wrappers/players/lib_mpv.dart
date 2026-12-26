@@ -2359,6 +2359,9 @@ class LibMPV extends BasePlayer {
   }
 
   @override
+  bool get pacesScrubs => true;
+
+  @override
   Duration? get scrubTarget => _scrubber.target;
 
   Future<void> _sendSeek(Duration position, SeekPrecision precision) async {

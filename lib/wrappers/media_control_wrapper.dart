@@ -2519,6 +2519,10 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
     return super.seek(position);
   }
 
+  /// Whether each seek of a quick run can go at once (see
+  /// [BasePlayer.pacesScrubs]). Not in a group, where each is everybody's.
+  bool get pacesScrubs => !_groupOwnsTransport && (_player?.pacesScrubs ?? false);
+
   /// Where a run of quick seeks is heading, while one is going on.
   Duration? get scrubTarget => _player?.scrubTarget;
 
