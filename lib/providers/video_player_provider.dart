@@ -1747,6 +1747,25 @@ class VideoPlayerNotifier extends StateNotifier<MediaControlsWrapper> {
     }
   }
 
+  /// The last frame step: where the player stood, and where it was sent.
+  ({Duration from, Duration to})? _frameStep;
+
+  /// Moves a paused film by [frames] pictures. From where the player stands:
+  /// the screen's copy of the position is up to a second behind it, and the
+  /// first step after a pause jumped back by that much. A step pressed before
+  /// the last one has landed goes on from where that one was sent.
+  void stepFrames(int frames) {
+    final frameRate = ref.read(playBackModel)?.mediaStreams?.videoStreams.firstOrNull?.frameRate;
+    if (frameRate == null || frameRate == 0) return;
+    final stands = state.seekBase;
+    final last = _frameStep;
+    final base = last != null && last.from == stands ? last.to : stands;
+    final micros = base.inMicroseconds + (1000000.0 / frameRate * frames).round();
+    final target = Duration(microseconds: micros.clamp(0, playbackState.duration.inMicroseconds));
+    _frameStep = (from: stands, to: target);
+    unawaited(state.seek(target));
+  }
+
   /// Whether [segment] may skip itself right now.
   ///
   /// Always, outside a group. In one, a skip is a seek for everybody, so it

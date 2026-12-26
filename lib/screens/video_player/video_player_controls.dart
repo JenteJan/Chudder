@@ -1963,14 +1963,8 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> with TickerPr
   }
 
   void _step(WidgetRef ref, int frames) {
-    final mediaPlayback = ref.read(mediaPlaybackProvider);
-    final framerate = ref.read(playBackModel.select((value) => value?.mediaStreams?.videoStreams.first.frameRate));
-    if (framerate == null || framerate == 0) return;
-
-    final step = ((1000000.0 / framerate) * frames).round();
     resetTimer();
-    final newPosition = (mediaPlayback.position.inMicroseconds + step).clamp(0, mediaPlayback.duration.inMicroseconds);
-    ref.read(videoPlayerProvider).seek(Duration(microseconds: newPosition));
+    ref.read(videoPlayerProvider.notifier).stepFrames(frames);
   }
 
   void seekBackWithIndicator() {

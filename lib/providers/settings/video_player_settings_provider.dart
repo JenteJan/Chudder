@@ -304,8 +304,6 @@ class VideoPlayerSettingsProviderNotifier extends StateNotifier<VideoPlayerSetti
         final nextChapterIndex = chapters.indexOf(currentChapter) + 1;
         if (nextChapterIndex < chapters.length) {
           ref.read(videoPlayerProvider).seek(chapters[nextChapterIndex].startPosition);
-        } else {
-          ref.read(videoPlayerProvider).seek(currentChapter.startPosition);
         }
       }
     }
