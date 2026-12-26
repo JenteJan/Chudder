@@ -9,6 +9,7 @@ import 'package:chudder/screens/video_player/video_player_route.dart';
 import 'package:chudder/models/item_base_model.dart';
 import 'package:chudder/models/items/media_segments_model.dart';
 import 'package:chudder/models/media_playback_model.dart';
+import 'package:chudder/models/playback/local_playback_model.dart';
 import 'package:chudder/models/playback/playback_model.dart';
 import 'package:chudder/models/settings/video_player_settings.dart';
 import 'package:chudder/providers/track_selection.dart';
@@ -1183,7 +1184,6 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> with TickerPr
         child: PlayerPlayButton(
           playing: false,
           size: 92,
-          alone: true,
           onPressed: () => ref.read(videoPlayerProvider.notifier).userPlay(),
         ),
       ),
@@ -1198,9 +1198,13 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> with TickerPr
   }
 
   /// A press on the title: [item]'s page, the film going on in the small
-  /// player. Nothing on a television, where leaving the player stops it.
-  VoidCallback? _openPlayingPage(ItemBaseModel? item) =>
-      _onTelevision || item == null ? null : () => item.openPlayingPage(context);
+  /// player. Nothing on a television, where leaving the player stops it, nor
+  /// for a file on this device the library does not know.
+  VoidCallback? _openPlayingPage(ItemBaseModel? item) {
+    if (_onTelevision || item == null) return null;
+    if (ref.read(playBackModel) case LocalPlaybackModel(libraryItemId: null)) return null;
+    return () => item.openPlayingPage(context);
+  }
 
   Widget topButtons(BuildContext context) {
     final currentItem = ref.watchEveryCopy(playBackModel, (value) => value?.item);

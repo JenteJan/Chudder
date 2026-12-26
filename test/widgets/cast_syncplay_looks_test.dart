@@ -101,6 +101,7 @@ void main() {
 
     testWidgets('cast remote $name', (tester) async {
       await loadLookCaptureFonts(tester);
+      var titles = 0;
       final stacked = !CastRemoteLayout.sideBySide(size);
       Widget value(String label, IconData icon, String? value) => PlayerValueButton(
             stacked: stacked,
@@ -117,6 +118,7 @@ void main() {
           overMedia: false,
           child: CastRemoteLayout(
             deviceName: 'Living room TV',
+            onTitle: () => titles++,
             title: 'The Long Way Home',
             subtitle: 'Show · S1 E2',
             progress: const SizedBox(height: 40),
@@ -149,6 +151,8 @@ void main() {
         ),
       );
       expect(tester.takeException(), isNull);
+      await tester.tap(find.text('The Long Way Home'));
+      expect(titles, 1);
       await lookCaptureAfter(tester, 'cast');
     });
 

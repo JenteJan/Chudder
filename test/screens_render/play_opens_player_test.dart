@@ -164,7 +164,7 @@ class _Scene {
 
   /// Plays [id] from the details page, as its play button does.
   Future<void> play(String id) async {
-    final page = r.tester.element(find.byType(MovieDetailScreen).first);
+    final page = r.tester.element(find.byType(MovieDetailScreen, skipOffstage: false).first);
     unawaited(film(id).play(page, page as WidgetRef));
     await r.settle(rounds: 6);
   }
@@ -316,6 +316,13 @@ void main() {
       expect(pages(), hasLength(2), reason: 'the $time press');
       expect(pages().last.argsAs<DetailsRouteArgs>().id, 'movie-1');
     }
+
+    // An episode's page is its show's, which does for the next one too.
+    await playAndPressTitle('ep-0-1-1');
+    final show = pages().last;
+    expect(show.argsAs<DetailsRouteArgs>().id, 'show-0');
+    await playAndPressTitle('ep-0-1-2');
+    expect(pages().last.matchId, show.matchId, reason: 'the show was opened a second time');
   });
 
   // Which collection a film is in can take a request for each one there is.

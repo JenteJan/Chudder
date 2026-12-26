@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:iconsax_plus/iconsax_plus.dart';
 
 import 'package:chudder/models/items/episode_model.dart';
 import 'package:chudder/models/items/item_shared_models.dart';
@@ -65,7 +66,11 @@ void main() {
     expect(played, 1, reason: 'Enter on the card as it arrives');
     await tester.tap(play);
     expect(played, 2);
-    expect(timer.timerIsActive, isFalse);
+    // The countdown's own button, stopped: a clock, not a play wedge.
+    expect(
+      find.descendant(of: find.byType(ProgressFloatingButton), matching: find.byIcon(IconsaxPlusLinear.timer_1)),
+      findsOneWidget,
+    );
   });
 
   testWidgets('the countdown button is reached and pressed by remote', (tester) async {
