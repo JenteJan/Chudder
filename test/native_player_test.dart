@@ -11,7 +11,11 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:chudder/models/items/media_streams_model.dart';
 import 'package:chudder/models/playback/playback_model.dart';
 import 'package:chudder/models/playback/transcode_playback_model.dart';
+import 'package:chudder/models/settings/arguments_model.dart';
+import 'package:chudder/models/settings/video_player_settings.dart';
 import 'package:chudder/models/syncplay/syncplay_models.dart';
+import 'package:chudder/profiles/default_profile.dart';
+import 'package:chudder/providers/settings/video_player_settings_provider.dart';
 import 'package:chudder/providers/shared_provider.dart';
 import 'package:chudder/providers/syncplay/syncplay_provider.dart';
 import 'package:chudder/providers/video_player_provider.dart';
@@ -160,5 +164,16 @@ void main() {
       expect(await skip(inAGroup: false), isEmpty);
       expect(await skip(inAGroup: false, playing: false), ['seek 20']);
     });
+  });
+
+  test('the server is asked for what the player chosen takes', () async {
+    leanBackMode = true;
+    addTearDown(() => leanBackMode = false);
+    await app();
+    String? segments() => container.read(videoProfileProvider).transcodingProfiles!.single.container;
+    expect(segments(), 'mp4');
+    final settings = container.read(videoPlayerSettingsProvider.notifier);
+    settings.state = settings.state.copyWith(playerOptions: PlayerOptions.nativePlayer);
+    expect(segments(), 'ts');
   });
 }

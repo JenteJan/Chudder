@@ -13,13 +13,12 @@ import 'package:chudder/profiles/hardware_codec_profiles.dart';
 import 'package:chudder/profiles/web_profile.dart';
 import 'package:chudder/providers/settings/client_settings_provider.dart';
 import 'package:chudder/providers/settings/video_player_settings_provider.dart';
-import 'package:chudder/providers/video_player_provider.dart';
 import 'package:chudder/wrappers/players/mpv_renderer.dart';
 
 /// The profile sent with every playback request: what the player that will
 /// play takes, from what this device's decoders take (see [DecodePolicy]).
 final videoProfileProvider = Provider.autoDispose<DeviceProfile>((ref) {
-  final player = ref.watch(videoPlayerProvider.select((value) => value.backend)) ?? PlayerOptions.platformDefaults;
+  final player = ref.watch(videoPlayerSettingsProvider.select((value) => value.wantedPlayer));
   return ref.watch(playerProfileProvider(player));
 });
 
