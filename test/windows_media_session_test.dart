@@ -136,4 +136,29 @@ void main() {
       world.server.close();
     });
   });
+
+  test("the taskbar's Stop stops, with an episode to go on to on screen as well", () async {
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    FakeAsync(initialTime: DateTime.utc(2026, 12, 25, 20)).run((async) {
+      final world = SimWorld(Random(3), prefs);
+      final member = SimMember(world, 'pc', Link.lan, prefs);
+      world.members.add(member);
+      unawaited(
+        member.player.loadPlaybackItem(
+          member.lonelyModel(member.firstEpisodes.first),
+          Duration.zero,
+          openFullScreen: true,
+        ),
+      );
+      async.elapse(const Duration(seconds: 5));
+      var wentOn = false;
+      member.container.read(nextUpPlayNowProvider.notifier).state = () => wentOn = true;
+      member.container.read(videoPlayerProvider).thumbnailControls.onStop();
+      async.elapse(const Duration(seconds: 2));
+      expect(wentOn, isFalse);
+      expect(member.container.read(playBackModel), isNull);
+      world.server.close();
+    });
+  });
 }

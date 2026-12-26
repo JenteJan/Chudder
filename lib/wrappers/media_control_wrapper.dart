@@ -230,10 +230,12 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
 
   /// Transport buttons under the taskbar thumbnail preview. Windows builds
   /// these from nothing but what we publish - SMTC doesn't feed them.
-  late final WindowsThumbnailControls _thumbnailControls = WindowsThumbnailControls(
+  @visibleForTesting
+  late final WindowsThumbnailControls thumbnailControls = WindowsThumbnailControls(
     // Same route as the media keys: past the next-up / skip prompts first.
     onPlayPause: () => _handleMediaButtonLater(playbackState.value.playing ? pause : play),
-    onStop: () => _handleMediaButtonLater(stop),
+    // Not that way: a stop is no press to skip the intro with.
+    onStop: () => Future(stop),
   );
 
   /// Android audio focus. Held from the first play until playback stops, so
@@ -1598,7 +1600,7 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
           controls?.setPosition(value.position);
           controls?.setPlaybackStatus(status);
         }
-        unawaited(_thumbnailControls.show(playing: value.playing));
+        unawaited(thumbnailControls.show(playing: value.playing));
       } catch (error, stack) {
         _log.warning('Updating the Windows media controls failed', error, stack);
       }
@@ -2121,7 +2123,7 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
 
     smtc?.enableSmtc();
     smtc?.setPlaybackStatus(playing ? PlaybackStatus.playing : PlaybackStatus.paused);
-    unawaited(_thumbnailControls.show(playing: playing));
+    unawaited(thumbnailControls.show(playing: playing));
   }
 
   /// Silences the player and tears the media session down. Split out of
@@ -2143,7 +2145,7 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
     _smtcStatus = null;
     smtc?.setPlaybackStatus(PlaybackStatus.stopped);
     smtc?.clearMetadata();
-    unawaited(_thumbnailControls.hide());
+    unawaited(thumbnailControls.hide());
     _mediaKeysTaken = false;
     _stops++;
     await systemMediaKeys.release();
