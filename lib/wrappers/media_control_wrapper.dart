@@ -495,13 +495,73 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
           usage: AndroidAudioUsage.media,
         ),
         androidAudioFocusGainType: AndroidAudioFocusGainType.gain,
-        androidWillPauseWhenDucked: true,
       ));
+      if (_audioSession == null) {
+        // For the app's lifetime, as the session is.
+        session.interruptionEventStream.listen(audioInterrupted);
+        session.becomingNoisyEventStream.listen((_) => audioBecameNoisy());
+      }
       _audioSession = session;
     } catch (error, stackTrace) {
       log('Unable to configure the audio session. Error: $error\n$stackTrace');
     }
   }
+
+  /// Whether the pause we are in is one for another app's sound that Android
+  /// says will be over: it plays on after that, unless someone has touched
+  /// it since.
+  bool _pausedForSound = false;
+
+  /// Whether what plays is this device's own sound to pause. Android's own
+  /// player does this for itself, and a cast device's sound is not here.
+  bool get _soundIsHere =>
+      !isCasting && !_isStopped && _player?.takesAudioFocus == false && _player?.lastState.playing == true;
+
+  /// A call, another app that starts to play: what plays here pauses, as
+  /// Android's own player does. A short sound over it - a notification, a
+  /// spoken direction - only turns it down, which Android does by itself.
+  ///
+  /// Not held back by [startingGrace], nor by a group's: those are for the
+  /// key a headset sends as it is handed over, and this is not repeated.
+  @visibleForTesting
+  Future<void> audioInterrupted(AudioInterruptionEvent event) async {
+    if (event.type == AudioInterruptionType.duck) return;
+    if (event.begin) {
+      // Gone for good after all: it does not come back by itself.
+      if (event.type == AudioInterruptionType.unknown) _pausedForSound = false;
+      if (!_soundIsHere) return;
+      _log.info('another app has the sound: pausing');
+      final paused = _pauseForSound();
+      // A group is not started again by one member's call that ended.
+      _pausedForSound = event.type == AudioInterruptionType.pause && !ref.read(isSyncPlayActiveProvider);
+      await paused;
+      return;
+    }
+    if (!_pausedForSound) return;
+    _pausedForSound = false;
+    if (holdsOutsidePlay('the sound coming back') || _isStopped || isCasting) return;
+    final lifecycle = WidgetsBinding.instance.lifecycleState;
+    final appLeft = lifecycle == AppLifecycleState.paused || lifecycle == AppLifecycleState.hidden;
+    // As leaving the app pauses a film, it does not start unseen.
+    if (appLeft &&
+        ref.read(playBackModel)?.item is! AudioModel &&
+        !ref.read(videoPlayerSettingsProvider).playVideoInBackground) {
+      return;
+    }
+    _log.info('the sound is ours again: playing on');
+    await play();
+  }
+
+  /// Headphones pulled out, or a Bluetooth set gone: not aloud from the
+  /// speaker.
+  @visibleForTesting
+  Future<void> audioBecameNoisy() async {
+    if (!_soundIsHere) return;
+    _log.info('the headphones are gone: pausing');
+    await _pauseForSound();
+  }
+
+  Future<void> _pauseForSound() => ref.read(isSyncPlayActiveProvider) ? _playerNotifier.userPause() : pause();
 
   /// Takes audio focus so whatever else is playing on the device stops.
   ///
@@ -836,6 +896,7 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
     _betweenItems = false;
     _lastLoadPosition = startPosition;
     _loadedAt = clock.now();
+    _pausedForSound = false;
     try {
       await bringPlayerBack();
       if (_player is NativePlayer) {
@@ -1642,6 +1703,7 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
   Future<void> _playbackBecameActive({PlaybackModel? model}) async {
     if (_mediaKeysTaken || _settlingTransport) return;
     _mediaKeysTaken = true;
+    _pausedForSound = false;
     _log.info('playback active: taking the media keys');
     final stops = _stops;
     // Cast, nothing plays on this device: the keys are taken for the remote
@@ -1932,6 +1994,7 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
 
   @override
   Future<void> pause() async {
+    _pausedForSound = false;
     if (_isStopped) return;
     if (_groupOwnsTransport) {
       await _playerNotifier.transportFromOutside(play: false);
