@@ -475,14 +475,18 @@ class VideoPlayerNotifier extends StateNotifier<MediaControlsWrapper> {
       // Infer SyncPlay user actions from native player state stream (reviewer request).
       if (value.changeSource == PlaybackChangeSource.user) {
         final prev = playbackState;
-        if (value.playing != prev.playing) {
+        // The jump first: a seek makes the player wait for film, and read as
+        // a pause it stopped the group instead of taking it along.
+        if ((value.position - prev.position).inSeconds.abs() > 2) {
+          // It is there already. The group is told, and, for the server, a
+          // paused film.
+          if (_isSyncPlayActive || !value.playing) userSeek(value.position);
+        } else if (value.playing != prev.playing) {
           if (value.playing) {
             userPlay();
           } else {
             userPause();
           }
-        } else if ((value.position - prev.position).inSeconds.abs() > 2) {
-          userSeek(value.position);
         }
       }
       updateBuffering(value.buffering);

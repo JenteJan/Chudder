@@ -261,7 +261,9 @@ class NativePlayer extends BasePlayer implements VideoPlayerListenerCallback {
       return;
     }
     lastState = lastState.update(
-      playing: state.playing,
+      // Waiting for film it is still to play, as mpv says it: read as paused,
+      // a pause from elsewhere was one too many and did nothing.
+      playing: state.playing || (_started && state.buffering && state.playWhenReady),
       position: Duration(milliseconds: state.position),
       buffer: Duration(milliseconds: state.buffered),
       // Below zero until Media3 knows it.

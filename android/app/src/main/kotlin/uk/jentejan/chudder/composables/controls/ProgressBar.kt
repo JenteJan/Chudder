@@ -667,6 +667,8 @@ internal fun RowScope.SimpleProgressBar(
                             if (scrubbingTimeLine) {
                                 VideoPlayerObject.setPendingPlaybackChangeSource(PlaybackChangeSource.USER)
                                 player.seekTo(tempPosition)
+                                // Two things to tell a group: the seek takes the first.
+                                VideoPlayerObject.setPendingPlaybackChangeSource(PlaybackChangeSource.USER)
                                 player.play()
                                 onScrubbingChanged(false)
                                 true
