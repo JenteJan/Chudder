@@ -8,6 +8,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'package:auto_route/auto_route.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -25,8 +26,12 @@ import 'package:chudder/providers/settings/language_preferences_provider.dart';
 import 'package:chudder/providers/user_provider.dart';
 import 'package:chudder/providers/video_player_provider.dart';
 import 'package:chudder/screens/details_screens/movie_detail_screen.dart';
+import 'package:chudder/routes/auto_router.gr.dart';
+import 'package:chudder/providers/router_provider.dart';
+import 'package:chudder/screens/video_player/components/player_ui.dart';
 import 'package:chudder/screens/video_player/video_player.dart';
 import 'package:chudder/screens/video_player/video_player_controls.dart';
+import 'package:chudder/screens/video_player/video_player_route.dart';
 import 'package:chudder/util/item_base_model/play_item_helpers.dart';
 import 'package:chudder/widgets/navigation_scaffold/components/floating_video_window.dart';
 import 'package:chudder/widgets/shared/look_panel.dart';
@@ -261,6 +266,56 @@ void main() {
     expect(r.container.read(playerOpeningProvider), isNull);
     expect(find.byType(VideoPlayer), findsOneWidget);
     expect(find.byType(DesktopControls), findsOneWidget, reason: 'no controls once the film came');
+  });
+
+  // The title in the player is the way to its page: the film goes on in the
+  // small player, and a page that is already there is not opened twice.
+  renderScreen('player_title_opens_page', sizes: sizes, (r) async {
+    final s = await _open(r);
+    // Counted, and only the last by its id: the router writes the newest
+    // page's address on every page of the stack.
+    List<RouteData> pages() {
+      final tab = r.container.read(routerProvider)!.topMostRouter(ignorePagelessRoutes: true) as StackRouter;
+      return [
+        for (final page in tab.stack)
+          if (page.name == DetailsRoute.name) page.routeData,
+      ];
+    }
+
+    Future<void> playAndPressTitle(String id) async {
+      if (s.models.pending[id]?.isCompleted ?? false) {
+        // Playing on minimized: the player comes back up as it is.
+        r.container.read(mediaPlaybackProvider.notifier).update((state) => state.copyWith(state: VideoPlayerState.fullScreen));
+        final page = r.tester.element(find.byType(MovieDetailScreen).first);
+        unawaited(Navigator.of(page, rootNavigator: true).push(VideoPlayerRoute()));
+      } else {
+        await s.play(id);
+        s.models.ready(id);
+      }
+      await r.settle(rounds: 8);
+      expect(find.byType(DesktopControls), findsOneWidget);
+      final title = find.byType(PlayerTitleLink);
+      expect(title, findsOneWidget);
+      if (r.size.isTv) return;
+      await r.tester.tap(title);
+      await r.settle(rounds: 10);
+      expect(find.byType(VideoPlayer), findsNothing, reason: 'the player stayed over the page');
+      expect(r.container.read(mediaPlaybackProvider).state, VideoPlayerState.minimized);
+    }
+
+    await playAndPressTitle('movie-0');
+    if (r.size.isTv) {
+      // Leaving the player stops the film there: only words.
+      expect(r.tester.widget<PlayerTitleLink>(find.byType(PlayerTitleLink)).onTap, isNull);
+      return;
+    }
+    expect(pages(), hasLength(1), reason: 'its page was opened a second time');
+
+    for (final time in ['first', 'second']) {
+      await playAndPressTitle('movie-1');
+      expect(pages(), hasLength(2), reason: 'the $time press');
+      expect(pages().last.argsAs<DetailsRouteArgs>().id, 'movie-1');
+    }
   });
 
   // Which collection a film is in can take a request for each one there is.

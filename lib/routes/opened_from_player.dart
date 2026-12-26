@@ -126,6 +126,15 @@ class LeavePlayerGuard extends AutoRouteGuard {
   }
 }
 
+/// The item [page] shows, when it is a details page. One opened by its
+/// address (a link, the browser's reload) has its id there and no arguments.
+/// Only for the page on top: the router writes the newest page's address on
+/// every page of the stack.
+String? _detailsId(RouteData page) => switch (page.args) {
+  DetailsRouteArgs(:final id) => id,
+  _ => page.name == DetailsRoute.name ? page.queryParams.optString('id') : null,
+};
+
 extension OpenFromPlayer on ItemBaseModel {
   /// [navigateTo], for a page opened from a player: "show details", the title
   /// in the floating bar, a related film, the album or artist under a song.
@@ -190,14 +199,29 @@ extension OpenFromPlayer on ItemBaseModel {
     }
   }
 
+  /// [openFromPlayer] for the title of what plays: its page, unless that is
+  /// what the player already stands on. A show's page counts for each of its
+  /// episodes, on whichever it was opened: they are all on it.
+  Future<void> openPlayingPage(BuildContext context) async {
+    final root = ProviderScope.containerOf(context, listen: false).read(routerProvider);
+    final tab = root?.topMostRouter(ignorePagelessRoutes: true);
+    final page = tab is StackRouter ? tab.stack.lastOrNull?.routeData : null;
+    if (page != null && _detailsId(page) == _pageId && leavePlayerForPage()) return;
+    return openFromPlayer(context);
+  }
+
+  /// The id of the page [navigateTo] opens: an episode's or a season's is
+  /// its show's.
+  String get _pageId => switch (this) {
+    EpisodeModel(:final parentId) => parentId ?? id,
+    SeasonModel(:final showId) => showId,
+    _ => id,
+  };
+
   /// Whether [page] is the page [navigateTo] opens for this item.
   bool _isPageOfThis(DetailsRouteArgs page) => isSameDetailsPage(
     page,
-    id: switch (this) {
-      EpisodeModel(:final parentId) => parentId ?? id,
-      SeasonModel(:final showId) => showId,
-      _ => id,
-    },
+    id: _pageId,
     item: this,
   );
 

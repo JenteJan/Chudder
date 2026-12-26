@@ -111,6 +111,32 @@ class PlayerAppTheme extends InheritedWidget {
   bool updateShouldNotify(PlayerAppTheme oldWidget) => theme != oldWidget.theme;
 }
 
+/// The name of what plays, which opens its page: the film goes on in the small
+/// player. Under a mouse it says so by its cursor and a tooltip. Not a stop
+/// for a remote, whose menu has "Show details": on a television leaving the
+/// player stops the film. Null [onTap] is only the words.
+class PlayerTitleLink extends StatelessWidget {
+  const PlayerTitleLink({required this.onTap, required this.child, super.key});
+
+  final VoidCallback? onTap;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    if (onTap == null) return child;
+    return Tooltip(
+      message: context.localized.showDetails,
+      child: Semantics(
+        button: true,
+        child: MouseRegion(
+          cursor: SystemMouseCursors.click,
+          child: GestureDetector(behavior: HitTestBehavior.opaque, onTap: onTap, child: child),
+        ),
+      ),
+    );
+  }
+}
+
 /// Where a player control sits, for the look to draw it: on the picture or
 /// on a panel ([overMedia]), and whether it is one of a group sharing one
 /// glass capsule ([grouped], see [PlayerControlGroup]). Read by

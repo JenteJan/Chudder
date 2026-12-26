@@ -684,6 +684,7 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> with TickerPr
               ? () => ref.read(videoPlayerProvider.notifier).retryOnCast()
               : null,
           onMinimize: _onTelevision ? null : () => minimizePlayer(context),
+          onTitle: _openPlayingPage(item),
           // Held upright on a touch screen, down from the still pulls the
           // remote to the bar, as it pulls the video held upright.
           onPullStart: castPullable(context, ref) ? _pullStart : null,
@@ -959,10 +960,14 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> with TickerPr
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  Text(title,
-                                      maxLines: 2,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold, fontSize: 21)),
+                                  PlayerTitleLink(
+                                    onTap: _openPlayingPage(item),
+                                    child: Text(title,
+                                        maxLines: 2,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: theme.textTheme.titleLarge
+                                            ?.copyWith(fontWeight: FontWeight.bold, fontSize: 21)),
+                                  ),
                                   Consumer(builder: (context, ref, child) {
                                     // What is left by the second: "ends at" moves no
                                     // finer than that.
@@ -1191,6 +1196,11 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> with TickerPr
     return item.overview.yearAired?.toString();
   }
 
+  /// A press on the title: [item]'s page, the film going on in the small
+  /// player. Nothing on a television, where leaving the player stops it.
+  VoidCallback? _openPlayingPage(ItemBaseModel? item) =>
+      _onTelevision || item == null ? null : () => item.openPlayingPage(context);
+
   Widget topButtons(BuildContext context) {
     final currentItem = ref.watchEveryCopy(playBackModel, (value) => value?.item);
     return Container(
@@ -1244,12 +1254,20 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> with TickerPr
                     Expanded(
                       child: currentItem == null
                           ? const SizedBox.shrink()
-                          : _TopTitle(
-                              title: currentItem.title,
-                              subtitle: _topSubtitle(context, currentItem),
-                              // The buttons' own height: the words sit in
-                              // exactly the band the buttons beside them take.
-                              height: playerIconSide(context, 24),
+                          // As wide as its words: the rest of the bar is
+                          // still the picture's.
+                          : Align(
+                              alignment: AlignmentDirectional.centerStart,
+                              child: PlayerTitleLink(
+                                onTap: _openPlayingPage(currentItem),
+                                child: _TopTitle(
+                                  title: currentItem.title,
+                                  subtitle: _topSubtitle(context, currentItem),
+                                  // The buttons' own height: the words sit in
+                                  // exactly the band the buttons beside them take.
+                                  height: playerIconSide(context, 24),
+                                ),
+                              ),
                             ),
                     ),
                     // Open the SyncPlay group sheet (join/leave, state,

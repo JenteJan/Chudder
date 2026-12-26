@@ -34,6 +34,7 @@ class CastRemoteLayout extends StatelessWidget {
     required this.onMinimize,
     required this.onDevice,
     this.subtitle,
+    this.onTitle,
     this.still,
     this.stillOverlay,
     this.problem,
@@ -57,6 +58,9 @@ class CastRemoteLayout extends StatelessWidget {
   final String? deviceName;
   final String title;
   final String? subtitle;
+
+  /// Opens the page of what plays; null where there is none to go to.
+  final VoidCallback? onTitle;
   final ImageData? still;
 
   /// Laid over the still's corner: the skip-intro button, where the eye
@@ -106,6 +110,7 @@ class CastRemoteLayout extends StatelessWidget {
         key: controlsKey,
         title: title,
         subtitle: subtitle,
+        onTitle: onTitle,
         progress: progress,
         transport: transport,
         trackButtons: trackButtons,
@@ -252,6 +257,7 @@ class RemoteControlsPanel extends StatelessWidget {
     required this.transport,
     required this.trackButtons,
     this.subtitle,
+    this.onTitle,
     this.volume,
     this.stacked,
     super.key,
@@ -259,6 +265,7 @@ class RemoteControlsPanel extends StatelessWidget {
 
   final String title;
   final String? subtitle;
+  final VoidCallback? onTitle;
   final Widget progress;
 
   /// Previous, back, play/pause, forward, next.
@@ -285,13 +292,19 @@ class RemoteControlsPanel extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: [
-        Text(
-          title,
-          maxLines: 2,
-          overflow: TextOverflow.ellipsis,
-          style: upright
-              ? theme.textTheme.titleLarge?.copyWith(fontSize: 21, fontWeight: FontWeight.bold)
-              : theme.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.bold),
+        Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: PlayerTitleLink(
+            onTap: onTitle,
+            child: Text(
+              title,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: upright
+                  ? theme.textTheme.titleLarge?.copyWith(fontSize: 21, fontWeight: FontWeight.bold)
+                  : theme.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.bold),
+            ),
+          ),
         ),
         if (subtitle != null && subtitle!.isNotEmpty)
           Padding(
