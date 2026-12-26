@@ -56,11 +56,9 @@ abstract class JellyfinSessionLink {
 /// That app plays the item from the server itself and reports its own
 /// progress, so this one stays quiet ([reportsOwnProgress]) and can leave it
 /// playing. What it plays is followed from its session on the server.
-class JellyfinSessionPlayer extends BasePlayer implements ServerItemPlayer {
+class JellyfinSessionPlayer extends BasePlayer implements ServerItemPlayer, StepsVolume {
   JellyfinSessionPlayer(this.link, this.target, {required this.onSessionEnded}) {
-    _volumeControl.value = target.supports(GeneralCommandType.setvolume)
-        ? RemoteVolumeControl.adjustable
-        : RemoteVolumeControl.fixed;
+    _noteCommands(target);
   }
 
   final JellyfinSessionLink link;
@@ -89,6 +87,20 @@ class JellyfinSessionPlayer extends BasePlayer implements ServerItemPlayer {
 
   @override
   ValueListenable<RemoteVolumeControl> get volumeControl => _volumeControl;
+
+  /// The commands the app there says it takes now. It may say otherwise while
+  /// it plays: a television passing surround sound on as it is has no volume
+  /// to set until the film is over.
+  void _noteCommands(JellyfinSessionTarget now) {
+    _takes = now;
+    _volumeControl.value = now.supports(GeneralCommandType.setvolume)
+        ? RemoteVolumeControl.adjustable
+        : now.supports(GeneralCommandType.volumeup) && now.supports(GeneralCommandType.volumedown)
+        ? RemoteVolumeControl.steps
+        : RemoteVolumeControl.fixed;
+  }
+
+  late JellyfinSessionTarget _takes;
 
   int? _volumeLevel;
 
@@ -309,7 +321,7 @@ class JellyfinSessionPlayer extends BasePlayer implements ServerItemPlayer {
   /// Switches a track in place where the app takes the command, and otherwise
   /// starts the item again where it is with the new choice.
   Future<void> _switchTrack(GeneralCommandType command, int index) async {
-    if (target.supports(command)) {
+    if (_takes.supports(command)) {
       await _guard(command.value!, () => link.command(command, {'Index': '$index'}));
       return;
     }
@@ -325,7 +337,7 @@ class JellyfinSessionPlayer extends BasePlayer implements ServerItemPlayer {
 
   @override
   Future<void> setVolume(double volume) async {
-    if (_volumeControl.value == RemoteVolumeControl.fixed) return;
+    if (_volumeControl.value != RemoteVolumeControl.adjustable) return;
     final level = volume.round().clamp(0, 100);
     _volumeLevel = level;
     _volumeToSend = level;
@@ -347,6 +359,32 @@ class JellyfinSessionPlayer extends BasePlayer implements ServerItemPlayer {
   /// and an earlier level had the last word.
   int? _volumeToSend;
   bool _sendingVolume = false;
+
+  /// Steps still to send, up or down: one at a time, as a key held down asks
+  /// for them faster than they go over. No more than [_mostSteps] wait, or the
+  /// volume went on moving long after the key was let go.
+  int _stepsToSend = 0;
+  bool _sendingSteps = false;
+  static const _mostSteps = 3;
+
+  @override
+  Future<void> stepVolume({required bool up}) async {
+    if (_volumeControl.value != RemoteVolumeControl.steps) return;
+    // The other way: what was still to come is taken back.
+    if (_stepsToSend != 0 && up != _stepsToSend > 0) _stepsToSend = 0;
+    _stepsToSend = (_stepsToSend + (up ? 1 : -1)).clamp(-_mostSteps, _mostSteps);
+    if (_sendingSteps) return;
+    _sendingSteps = true;
+    try {
+      while (_stepsToSend != 0 && !_closed) {
+        final command = _stepsToSend > 0 ? GeneralCommandType.volumeup : GeneralCommandType.volumedown;
+        _stepsToSend -= _stepsToSend.sign;
+        await _guard(command.value!, () => link.command(command));
+      }
+    } finally {
+      _sendingSteps = false;
+    }
+  }
 
   // Nothing to say the speed with.
   @override
@@ -382,7 +420,7 @@ class JellyfinSessionPlayer extends BasePlayer implements ServerItemPlayer {
     final audio = _wantedAudio;
     if (audio != null &&
         audio != playState.audioStreamIndex &&
-        target.supports(GeneralCommandType.setaudiostreamindex)) {
+        _takes.supports(GeneralCommandType.setaudiostreamindex)) {
       unawaited(
         _guard('SetAudioStreamIndex', () => link.command(GeneralCommandType.setaudiostreamindex, {'Index': '$audio'})),
       );
@@ -390,7 +428,7 @@ class JellyfinSessionPlayer extends BasePlayer implements ServerItemPlayer {
     final subtitle = _wantedSubtitle ?? -1;
     if (_wantedSubtitle != null &&
         subtitle != (playState.subtitleStreamIndex ?? -1) &&
-        target.supports(GeneralCommandType.setsubtitlestreamindex)) {
+        _takes.supports(GeneralCommandType.setsubtitlestreamindex)) {
       unawaited(
         _guard(
           'SetSubtitleStreamIndex',
@@ -420,6 +458,7 @@ class JellyfinSessionPlayer extends BasePlayer implements ServerItemPlayer {
       return;
     }
     _listed = true;
+    if (session.supportedCommands != null) _noteCommands(JellyfinSessionTarget.fromSession(session));
     final itemId = session.nowPlayingItem?.id;
     if (itemId != null) {
       _sawPlaying = true;

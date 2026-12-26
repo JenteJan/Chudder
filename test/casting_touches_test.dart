@@ -346,7 +346,7 @@ void main() {
           child: _miniBar(),
           overrides: [
             castProvider.overrideWith((ref) => _Cast(ref, _connected)),
-            castVolumeFixedProvider.overrideWithValue(fixed),
+            volumeControlProvider.overrideWithValue(fixed ? RemoteVolumeControl.fixed : RemoteVolumeControl.unknown),
           ],
         );
         expect(find.byType(VideoVolumeSlider), shown ? findsOneWidget : findsNothing);
@@ -360,7 +360,7 @@ void main() {
         size: const Size(800, 600),
         viewSize: ViewSize.desktop,
         child: const Center(child: VideoVolumeSlider(stretch: true)),
-        overrides: [castVolumeFixedProvider.overrideWithValue(true)],
+        overrides: [volumeControlProvider.overrideWithValue(RemoteVolumeControl.fixed)],
       );
       expect(find.byTooltip('Volume'), findsNothing);
       expect(tester.getSize(find.byType(VideoVolumeSlider)), Size.zero);

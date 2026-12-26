@@ -578,7 +578,7 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
     // Whatever this player plays is a start of its own for the system.
     _mediaKeysTaken = false;
     _watchedVolumeControl?.removeListener(_onVolumeControl);
-    _watchedVolumeControl = newPlayer is RemotePlayer ? (newPlayer as RemotePlayer).volumeControl : null;
+    _watchedVolumeControl = newPlayer is SaysVolumeControl ? (newPlayer as SaysVolumeControl).volumeControl : null;
     _watchedVolumeControl?.addListener(_onVolumeControl);
     await newPlayer.init(ref.read(videoPlayerSettingsProvider));
     _initPlayer();
@@ -593,21 +593,31 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
   /// device tells us its volume (Jellyfin Cast receiver does).
   int _remoteVolumeLevel = 50;
 
-  /// The cast device's word on whether its volume can be set; the media
-  /// session is told again when it changes.
+  /// The player's word on whether its volume can be set; the media session is
+  /// told again when it changes.
   ValueListenable<RemoteVolumeControl>? _watchedVolumeControl;
 
-  final ValueNotifier<bool> _remoteVolumeFixed = ValueNotifier(false);
+  final _volumeControl = ValueNotifier(RemoteVolumeControl.unknown);
 
-  /// Casting to a device whose volume cannot be set from here. The one answer
-  /// to that: the volume controls hide by it (castVolumeFixedProvider), and
-  /// the volume keys and commands are dropped by it.
-  bool get remoteVolumeFixed => _remoteVolumeFixed.value;
+  /// What can be done to the volume of what plays: of the device cast to, or
+  /// here, where surround sound that goes out as it is has none. The one
+  /// answer to that: the volume controls hide by it or become a minus and a
+  /// plus (volumeControlProvider), and the volume keys and commands go by it.
+  RemoteVolumeControl get volumeControl => _volumeControl.value;
 
-  ValueListenable<bool> get remoteVolumeFixedListenable => _remoteVolumeFixed;
+  ValueListenable<RemoteVolumeControl> get volumeControlListenable => _volumeControl;
+
+  /// Whether a level can be set at all.
+  bool get volumeCanBeSet =>
+      volumeControl != RemoteVolumeControl.fixed && volumeControl != RemoteVolumeControl.steps;
+
+  /// One step up or down, for a device that takes only that.
+  Future<void> stepVolume({required bool up}) async {
+    if (_player case final StepsVolume player) await player.stepVolume(up: up);
+  }
 
   void _onVolumeControl() {
-    _remoteVolumeFixed.value = isCasting && _watchedVolumeControl?.value == RemoteVolumeControl.fixed;
+    _volumeControl.value = _watchedVolumeControl?.value ?? RemoteVolumeControl.unknown;
     _syncAndroidPlaybackInfo();
   }
 
@@ -617,7 +627,15 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
   /// stream, exactly like the official client. Back to local when not casting.
   void _syncAndroidPlaybackInfo() {
     if (kIsWeb || !Platform.isAndroid) return;
-    if (remoteVolumeFixed) {
+    if (isCasting && volumeControl == RemoteVolumeControl.steps) {
+      // The keys send a step each, and the system shows no level: none is
+      // known.
+      androidPlaybackInfo.add(RemoteAndroidPlaybackInfo(
+        volumeControlType: AndroidVolumeControlType.relative,
+        maxVolume: 100,
+        volume: _remoteVolumeLevel,
+      ));
+    } else if (isCasting && volumeControl == RemoteVolumeControl.fixed) {
       // Still remote, so the keys don't turn the phone's own volume instead,
       // but fixed: the system shows the volume can't be changed rather than a
       // slider that moves and does nothing.
@@ -660,7 +678,7 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
 
   @override
   Future<void> androidSetRemoteVolume(int volumeIndex) async {
-    if (!isCasting || remoteVolumeFixed) return;
+    if (!isCasting || !volumeCanBeSet) return;
     _remoteVolumeSetAt = clock.now();
     _noteRemoteVolume(volumeIndex);
     await _player?.setVolume(_remoteVolumeLevel.toDouble());
@@ -675,6 +693,10 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
         : direction == AndroidVolumeDirection.lower
             ? -5
             : 0;
+    if (volumeControl == RemoteVolumeControl.steps) {
+      if (step != 0) await stepVolume(up: step > 0);
+      return;
+    }
     await androidSetRemoteVolume(_remoteVolumeLevel + step);
   }
 
@@ -2509,8 +2531,9 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
       _player?.setVolume(volume > 100 ? volume : 100);
       return;
     }
-    // Nothing to send to a cast device whose volume is fixed.
-    if (remoteVolumeFixed) return;
+    // Nothing to send to a cast device whose volume can't be set. The player
+    // here is always told: the next track may well go by it.
+    if (isCasting && !volumeCanBeSet) return;
     // Set from the app while casting (the mute button, a slider): the volume
     // keys carry on from here, not from where they last left it.
     if (isCasting) {

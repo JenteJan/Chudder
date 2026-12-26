@@ -342,7 +342,7 @@ void main() {
           child: SizedBox(width: 452, child: VideoOptions(showVolume: true)),
         ),
       ),
-      overrides: [...overrides, castVolumeFixedProvider.overrideWithValue(true)],
+      overrides: [...overrides, volumeFixedProvider.overrideWithValue(true)],
     );
     expect(find.text('Volume'), findsNothing);
     expect(find.byType(VideoVolumeSlider), findsNothing);

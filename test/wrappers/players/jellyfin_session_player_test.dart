@@ -73,7 +73,9 @@ SessionInfoDto _session({
   int? audio,
   int? subtitle,
   int? volume,
+  List<GeneralCommandType>? takes,
 }) => SessionInfoDto(
+  supportedCommands: takes,
   id: 'session-1',
   deviceId: 'pc',
   deviceName: 'Living room PC',
@@ -183,6 +185,57 @@ void main() {
       {'Volume': '90'},
       {'Volume': '40'},
     ]);
+  });
+
+  test('the app there loses its volume while it plays, but for up and down, and gets it back', () async {
+    await load();
+    const all = [GeneralCommandType.setvolume, GeneralCommandType.volumeup, GeneralCommandType.volumedown];
+    link.session(_session(item: 'ep-1', takes: all));
+    await _settle();
+    expect(player.volumeControl.value, RemoteVolumeControl.adjustable);
+    await player.stepVolume(up: true);
+    expect(link.sent, ['PlayNow'], reason: 'a level can be set: no steps');
+
+    link.session(_session(item: 'ep-1', takes: all.sublist(1)));
+    await _settle();
+    expect(player.volumeControl.value, RemoteVolumeControl.steps);
+    await player.setVolume(20);
+    await player.stepVolume(up: true);
+    await player.stepVolume(up: false);
+    expect(link.sent, ['PlayNow', 'VolumeUp', 'VolumeDown']);
+
+    link.session(_session(item: 'ep-1', takes: []));
+    await _settle();
+    expect(player.volumeControl.value, RemoteVolumeControl.fixed);
+    await player.stepVolume(up: true);
+    expect(link.sent, hasLength(3));
+
+    link.session(_session(item: 'ep-1'));
+    await _settle();
+    expect(player.volumeControl.value, RemoteVolumeControl.fixed, reason: 'nothing said about it: as it was');
+    link.session(_session(item: 'ep-1', takes: all));
+    await _settle();
+    expect(player.volumeControl.value, RemoteVolumeControl.adjustable);
+  });
+
+  test('a volume key held down: one step on its way at a time, and it stops soon after', () async {
+    link.session(_session(item: 'ep-1', takes: [GeneralCommandType.volumeup, GeneralCommandType.volumedown]));
+    await player.waitForNowPlayingItem(const Duration(seconds: 1));
+    link.sent.clear();
+    link.answersIn = const Duration(milliseconds: 10);
+    for (var i = 0; i < 20; i++) {
+      unawaited(player.stepVolume(up: true));
+    }
+    await Future<void>.delayed(const Duration(milliseconds: 150));
+    expect(link.sent, List.filled(4, 'VolumeUp'));
+    link.sent.clear();
+
+    // The other key: what was still to come is dropped.
+    unawaited(player.stepVolume(up: true));
+    unawaited(player.stepVolume(up: true));
+    unawaited(player.stepVolume(up: false));
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+    expect(link.sent, ['VolumeUp', 'VolumeDown']);
   });
 
   test('pause, seek and volume go over as commands; a seek is not undone by a report from before it', () async {

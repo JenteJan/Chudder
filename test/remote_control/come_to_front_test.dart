@@ -14,6 +14,7 @@ import 'package:chudder/providers/remote_control/remote_control_provider.dart';
 import 'package:chudder/providers/websocket/jellyfin_websocket.dart';
 import 'package:chudder/providers/websocket/jellyfin_websocket_provider.dart';
 import 'package:chudder/services/app_foreground.dart';
+import 'package:chudder/wrappers/players/remote_device.dart';
 
 class _Socket extends JellyfinWebSocketController {
   @override
@@ -57,7 +58,11 @@ void main() {
     });
     addTearDown(() => binding.defaultBinaryMessenger.setMockMethodCallHandler(AppForeground.channel, null));
     final container = ProviderContainer(
-      overrides: [jellyfinWebSocketControllerProvider.overrideWith(_Socket.new)],
+      overrides: [
+        jellyfinWebSocketControllerProvider.overrideWith(_Socket.new),
+        // The player is not part of this.
+        remoteVolumeTakenProvider.overrideWithValue(RemoteVolumeControl.adjustable),
+      ],
     );
     addTearDown(container.dispose);
     final receiver = container.read(remoteControlProvider)

@@ -12,7 +12,9 @@ import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/providers/settings/video_player_settings_provider.dart';
 import 'package:chudder/util/list_padding.dart';
 import 'package:chudder/widgets/shared/fladder_slider.dart';
+import 'package:chudder/widgets/navigation_scaffold/components/shared/player_bar_shared.dart' show showVolumeSheet;
 import 'package:chudder/widgets/shared/look_icon_button.dart';
+import 'package:chudder/wrappers/players/remote_device.dart';
 
 class VideoVolumeSlider extends ConsumerStatefulWidget {
   final double? width;
@@ -76,6 +78,7 @@ class _VideoVolumeSliderState extends ConsumerState<VideoVolumeSlider> {
     // unrolled panel sits in the app's overlay, where the button's MouseRegion
     // never fires and that flag stays false.
     if (sliderActive) return;
+    if (ref.read(volumeControlProvider) == RemoteVolumeControl.steps) return _stepVolume(event.scrollDelta.dy > 0 ? -1 : 1);
     final volume = ref.read(videoPlayerSettingsProvider).internalVolume;
     // 5 per notch of a wheel, as everywhere in the player.
     final delta = event.scrollDelta.dy / 100.0 * 5;
@@ -181,18 +184,13 @@ class _VideoVolumeSliderState extends ConsumerState<VideoVolumeSlider> {
 
   // On a player it is one of the player's controls and drawn as they are;
   // anywhere else (a sheet, the mini bar) the look's icon button.
-  Widget _muteButton(double volume) => PlayerControlPlace.maybeOf(context) != null
-      ? PlayerIconButton(
-          tooltip: context.localized.playerVolume,
-          icon: Icon(volumeIcon(volume)),
-          onPressed: _toggleMute,
-        )
-      : LookIconButton(
-          tooltip: context.localized.playerVolume,
-          icon: Icon(volumeIcon(volume)),
-          iconSize: 24,
-          onTap: _toggleMute,
-        );
+  Widget _button({required String? tooltip, required IconData icon, required VoidCallback onPressed}) =>
+      PlayerControlPlace.maybeOf(context) != null
+      ? PlayerIconButton(tooltip: tooltip, icon: Icon(icon), onPressed: onPressed)
+      : LookIconButton(tooltip: tooltip, icon: Icon(icon), iconSize: 24, onTap: onPressed);
+
+  Widget _muteButton(double volume) =>
+      _button(tooltip: context.localized.playerVolume, icon: volumeIcon(volume), onPressed: _toggleMute);
 
   Widget _slider(double volume) {
     // The limit set, but 100 while casting or with a player that does not
@@ -216,8 +214,11 @@ class _VideoVolumeSliderState extends ConsumerState<VideoVolumeSlider> {
   @override
   Widget build(BuildContext context) {
     // A cast device whose volume is fixed (a Google TV that leaves the sound
-    // to the television): there is nothing for this control to turn.
-    if (ref.watch(castVolumeFixedProvider)) return const SizedBox.shrink();
+    // to the television), or surround sound that goes out as it is: there is
+    // nothing for this control to turn.
+    final control = ref.watch(volumeControlProvider);
+    if (control == RemoteVolumeControl.fixed) return const SizedBox.shrink();
+    if (control == RemoteVolumeControl.steps) return _steps();
     final volume = ref.watch(videoPlayerSettingsProvider.select((value) => value.internalVolume));
     return _scrollable(
       MouseRegion(
@@ -226,10 +227,58 @@ class _VideoVolumeSliderState extends ConsumerState<VideoVolumeSlider> {
           widget.onChanged?.call();
         },
         onExit: (_) => setState(() => mouseHovering = false),
-        child: widget.collapsed ? _collapsed(volume) : _expanded(volume),
+        child: widget.collapsed ? _collapsed(() => _panelBody(volume), _muteButton(volume)) : _expanded(volume),
       ),
     );
   }
+
+  /// A device that only takes "up" and "down": a minus and a plus, and no
+  /// level, as none is known.
+  Widget _steps() => _scrollable(
+    widget.collapsed
+        ? _collapsed(_stepsPanel, _stepsButton())
+        : Row(
+            mainAxisSize: widget.stretch ? MainAxisSize.max : MainAxisSize.min,
+            mainAxisAlignment: MainAxisAlignment.center,
+            spacing: widget.stretch ? 16 : 6,
+            children: [_step(up: false), Icon(volumeIcon(100), size: 20), _step(up: true)],
+          ),
+  );
+
+  Widget _step({required bool up}) => _button(
+    tooltip: up ? context.localized.volumeUp : context.localized.volumeDown,
+    icon: up ? IconsaxPlusLinear.add : IconsaxPlusLinear.minus,
+    onPressed: () => _stepVolume(up ? 1 : -1),
+  );
+
+  void _stepVolume(int by) {
+    widget.onChanged?.call();
+    ref.read(videoPlayerSettingsProvider.notifier).steppedVolume(by);
+  }
+
+  /// The collapsed one, whose panel opens on hover. Pressed without a mouse,
+  /// the two are in a sheet: a remote could not reach the panel's.
+  Widget _stepsButton() => Semantics(
+    label: context.localized.playerVolume,
+    child: _button(
+      // Its words would come up right over the minus.
+      tooltip: null,
+      icon: volumeIcon(100),
+      onPressed: () {
+        widget.onChanged?.call();
+        if (!_panel.isShowing) showVolumeSheet(context);
+      },
+    ),
+  );
+
+  Widget _stepsPanel() => _panelSurface(
+    Column(
+      mainAxisSize: MainAxisSize.min,
+      spacing: 8,
+      children: [_step(up: true), _step(up: false)],
+    ),
+    const EdgeInsets.all(8),
+  );
 
   Widget _expanded(double volume) {
     return Row(
@@ -255,7 +304,8 @@ class _VideoVolumeSliderState extends ConsumerState<VideoVolumeSlider> {
     );
   }
 
-  Widget _collapsed(double volume) {
+  /// [button] alone, with [panel] unrolling above it.
+  Widget _collapsed(Widget Function() panel, Widget button) {
     return CompositedTransformTarget(
       link: _link,
       child: OverlayPortal(
@@ -281,7 +331,7 @@ class _VideoVolumeSliderState extends ConsumerState<VideoVolumeSlider> {
               // hover regions meet rather than leaving a seam to fall through.
               child: Padding(
                 padding: const EdgeInsets.only(bottom: 6),
-                child: _scrollable(_panelBody(volume)),
+                child: _scrollable(panel()),
               ),
             ),
           ),
@@ -295,24 +345,23 @@ class _VideoVolumeSliderState extends ConsumerState<VideoVolumeSlider> {
             _onButton = false;
             _closePanelSoon();
           },
-          child: _muteButton(volume),
+          child: button,
         ),
       ),
     );
   }
 
+  Widget _panelSurface(Widget child, EdgeInsets padding) => Material(
+    color: Theme.of(context).colorScheme.surface.withValues(alpha: 0.95),
+    borderRadius: BorderRadius.circular(24),
+    clipBehavior: Clip.antiAlias,
+    child: Padding(padding: padding, child: child),
+  );
+
   Widget _panelBody(double volume) {
     final theme = Theme.of(context);
-    return Material(
-      color: theme.colorScheme.surface.withValues(alpha: 0.95),
-      borderRadius: BorderRadius.circular(24),
-      clipBehavior: Clip.antiAlias,
-      child: Padding(
-        // Deeper at the bottom than the top: the readout and its gap already
-        // stand the track well clear of the top edge, so an even inset left
-        // the zero end of the slider sitting almost on the panel's rim.
-        padding: const EdgeInsets.only(top: 12, bottom: 20, left: 9, right: 9),
-        child: Column(
+    return _panelSurface(
+        Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             Text(
@@ -328,7 +377,10 @@ class _VideoVolumeSliderState extends ConsumerState<VideoVolumeSlider> {
             ),
           ],
         ),
-      ),
+        // Deeper at the bottom than the top: the readout and its gap already
+        // stand the track well clear of the top edge, so an even inset left
+        // the zero end of the slider sitting almost on the panel's rim.
+        const EdgeInsets.only(top: 12, bottom: 20, left: 9, right: 9),
     );
   }
 }

@@ -29,6 +29,7 @@ void main() {
         'enableTunneling',
         'audioPassthrough',
         'passthroughFormats',
+        'surroundVolume',
         'nightMode',
         'dialogueBoost',
         'audioDelays',

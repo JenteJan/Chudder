@@ -207,6 +207,7 @@ abstract final class SettingFields {
     'passthroughFormats',
     scope: SettingScope.device,
   );
+  static const surroundVolume = SettingField(SettingsSection.player, 'surroundVolume', scope: SettingScope.device);
   /// Night mode and dialogue boost: what suits the room and the speakers.
   static const nightMode = SettingField(SettingsSection.player, 'nightMode', scope: SettingScope.device);
   static const dialogueBoost = SettingField(SettingsSection.player, 'dialogueBoost', scope: SettingScope.device);
@@ -525,6 +526,7 @@ abstract final class SettingFields {
     tunneling,
     passthrough,
     passthroughFormats,
+    surroundVolume,
     nightMode,
     dialogueBoost,
     matchFilmLoudness,

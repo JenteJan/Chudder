@@ -971,14 +971,16 @@ class _FloatingVideoWindowControls extends ConsumerWidget {
     // The full player's volume button: hovering unrolls the slider above it,
     // scrolling over either changes it, a click mutes. The slider floats
     // outside the window, so the window is told to keep its controls up
-    // while it is open.
-    final volumeControl = ShedControl(
-      width: stride,
-      priority: 10,
-      child: VideoVolumeSlider(collapsed: true, onPanelVisible: onHold),
-      // Folded into the ⋯ it still sets a level, not only a mute.
-      menuEntry: minimizedVolumeEntry(context, volume),
-    );
+    // while it is open. None where there is no volume to set.
+    final volumeControl = ref.watch(volumeFixedProvider)
+        ? null
+        : ShedControl(
+            width: stride,
+            priority: 10,
+            child: VideoVolumeSlider(collapsed: true, onPanelVisible: onHold),
+            // Folded into the ⋯ it still sets a level, not only a mute.
+            menuEntry: minimizedVolumeEntry(context, volume),
+          );
     final expandControl = ShedControl(
       width: stride,
       priority: 0,
@@ -1012,9 +1014,11 @@ class _FloatingVideoWindowControls extends ConsumerWidget {
       final middleWidth = _bandBetween(height, m) ? rowWidth : max(0.0, rowWidth - stride * 2 - 8);
       final middle = shedControls([?seekBack, play, ?seekForward], middleWidth, overflowWidth: 0);
       final othersShed = middle.menu.isNotEmpty;
-      final bottom = shedControls([volumeControl, expandControl], rowWidth, overflowWidth: othersShed ? 0 : stride);
+      final bottom = shedControls([?volumeControl, expandControl], rowWidth, overflowWidth: othersShed ? 0 : stride);
       final menu = [...middle.menu, ...bottom.menu];
-      final bottomUsed = bottom.kept.length == 2 ? volumeControl.width + expandControl.width : expandControl.width;
+      final bottomUsed = volumeControl != null && bottom.kept.length == 2
+          ? volumeControl.width + expandControl.width
+          : expandControl.width;
       final time = "${duration.readAbleDuration} / ${duration.readAbleDuration}";
       final showTime = rowWidth - bottomUsed >= time.length * 7.0 + 8;
       // As the player: minimize and stop in the top corners, playback in the

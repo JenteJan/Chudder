@@ -85,6 +85,7 @@ const _sameInDutch = {
   'subtitleTagSdh',
   'subtitleTimingLaterBy',
   'subtitleTimingValue',
+  'surroundVolumeChudder',
   'syncPlay',
   'syncPlayOpen',
   'syncPlayTimeOffsetLater',

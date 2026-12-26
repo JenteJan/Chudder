@@ -481,7 +481,7 @@ class _VideoOptionsState extends ConsumerState<VideoOptions> {
               onTap: () => _then((host) => _showUpscalingContentPicker(host, anchorKey: anchorKey)),
             ),
         ],
-        if (widget.showVolume && !ref.watch(castVolumeFixedProvider))
+        if (widget.showVolume && !ref.watch(volumeFixedProvider))
           _SliderRow(
             icon: PlayerOptionIcon.volume,
             label: localized.playerVolume,

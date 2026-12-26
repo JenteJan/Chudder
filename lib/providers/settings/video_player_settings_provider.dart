@@ -17,6 +17,7 @@ import 'package:chudder/models/playback/picture_size.dart';
 import 'package:chudder/providers/picture_size_provider.dart';
 import 'package:chudder/providers/video_player_provider.dart';
 import 'package:chudder/wrappers/players/audio_output.dart';
+import 'package:chudder/wrappers/players/remote_device.dart';
 import 'package:chudder/wrappers/players/mpv_scaling.dart';
 import 'package:chudder/wrappers/players/display_hdr.dart';
 import 'package:chudder/wrappers/players/upscaling_guard.dart';
@@ -136,6 +137,12 @@ class VideoPlayerSettingsProviderNotifier extends StateNotifier<VideoPlayerSetti
     state = state.copyWith(passthroughFormats: formats);
   }
 
+  /// Who sets the volume of passed-through sound, on the playing film at once.
+  void setSurroundVolume(SurroundVolume value) {
+    state = state.copyWith(surroundVolume: value);
+    ref.read(videoPlayerProvider).applySoundSettings(state);
+  }
+
   /// Where the volume tops out right now: the limit set, but only while mpv
   /// is the player - the native player and a cast device stop at 100. Every slider, wheel,
   /// key and unmute goes through this.
@@ -168,6 +175,7 @@ class VideoPlayerSettingsProviderNotifier extends StateNotifier<VideoPlayerSetti
   /// `volume` is the player's own, which on a phone is always 100 - read
   /// from that, the button muted and could never unmute.
   void toggleMute() {
+    if (!ref.read(videoPlayerProvider).volumeCanBeSet) return;
     final current = state.internalVolume;
     if (current > 0) {
       _volumeBeforeMute = current;
@@ -199,18 +207,25 @@ class VideoPlayerSettingsProviderNotifier extends StateNotifier<VideoPlayerSetti
     } catch (_) {}
   }
 
-  /// From the volume as the person knows it (see [toggleMute]): a phone's
-  /// `volume` is always 100, and every step down landed on 95.
+  /// The volume [i] up or down, from the volume as the person knows it (see
+  /// [toggleMute]): a phone's `volume` is always 100, and every step down
+  /// landed on 95. Every key and wheel comes here. A device that only takes
+  /// "up" and "down" gets one of those.
   void steppedVolume(int i) {
+    final player = ref.read(videoPlayerProvider);
+    if (player.volumeControl == RemoteVolumeControl.steps) {
+      player.stepVolume(up: i > 0);
+      return;
+    }
     final value = (state.internalVolume + i).clamp(0, maxVolume).toDouble();
     _setVolume(value);
   }
 
   void _setVolume(double value) {
     final player = ref.read(videoPlayerProvider);
-    // A cast device whose volume is fixed: no key, wheel or mute moves a
-    // number that changes nothing.
-    if (player.remoteVolumeFixed) return;
+    // A cast device whose volume is fixed, or surround sound that goes out
+    // as it is: no key, wheel or mute moves a number that changes nothing.
+    if (!player.volumeCanBeSet) return;
     state = state.copyWith(internalVolume: value);
     // While casting, volume goes to the remote device only — don't also move
     // the phone's system volume (it's quantized and reports back, making the

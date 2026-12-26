@@ -705,7 +705,7 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> with TickerPr
           trackButtons: parts.trackButtons,
           // The TV's own volume: the phone's keys only reach it on some casts.
           // None for a device whose volume is fixed.
-          volume: ref.watch(castVolumeFixedProvider) ? null : const VideoVolumeSlider(stretch: true),
+          volume: ref.watch(volumeFixedProvider) ? null : const VideoVolumeSlider(stretch: true),
         ),
       );
     });
@@ -1366,7 +1366,7 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> with TickerPr
       final showArrows = (hasPrevious || hasNext) && width >= 720;
       final showEpisodes = hasEpisodes && width >= 640;
       final showQueue = hasQueue && width >= 640;
-      final volumeFixed = ref.watch(castVolumeFixedProvider);
+      final volumeFixed = ref.watch(volumeFixedProvider);
       final showVolume = !handheld && (pointer || television) && width >= 540 && !volumeFixed;
       final showFullScreen = pointer && !handheld && !television && width >= 470;
       final showSkips = width >= 400;

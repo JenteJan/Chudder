@@ -7,6 +7,7 @@ import 'package:overflow_view/overflow_view.dart';
 import 'package:chudder/models/items/audio_model.dart';
 import 'package:chudder/models/items/item_shared_models.dart';
 import 'package:chudder/models/media_playback_model.dart';
+import 'package:chudder/providers/cast_provider.dart';
 import 'package:chudder/providers/settings/video_player_settings_provider.dart';
 import 'package:chudder/providers/video_player_provider.dart';
 import 'package:chudder/screens/details_screens/components/item_toggle_buttons.dart';
@@ -25,6 +26,7 @@ import 'package:chudder/widgets/shared/clickable_text.dart';
 import 'package:chudder/widgets/shared/item_actions.dart';
 import 'package:chudder/widgets/shared/theme_overwrite.dart';
 import 'package:chudder/wrappers/media_control_wrapper.dart';
+import 'package:chudder/wrappers/players/remote_device.dart';
 import 'package:chudder/routes/opened_from_player.dart';
 
 class MusicFloatingPlayerBarContent extends ConsumerWidget {
@@ -240,9 +242,9 @@ class MusicFloatingPlayerBarContent extends ConsumerWidget {
                               // hover, scrolling over it changes it. A touch
                               // screen keeps its mute next to the device's
                               // own keys.
-                              if (pointer)
+                              if (pointer || ref.watch(volumeControlProvider) == RemoteVolumeControl.steps)
                                 const VideoVolumeSlider(collapsed: true)
-                              else
+                              else if (!ref.watch(volumeFixedProvider))
                                 MinimizedIconButton(
                                   tooltip: context.localized.mute,
                                   onPressed: () => ref.read(videoPlayerSettingsProvider.notifier).toggleMute(),

@@ -2,6 +2,7 @@ package uk.jentejan.chudder.player
 
 import android.content.Context
 import android.media.AudioManager
+import android.util.Log
 import android.view.KeyEvent
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodChannel
@@ -28,12 +29,31 @@ class VolumeKeys(context: Context, messenger: BinaryMessenger) {
 
     init {
         channel.setMethodCallHandler { call, result ->
-            if (call.method == "take") {
-                taken = call.arguments == true
-                result.success(null)
-            } else {
-                result.notImplemented()
+            when (call.method) {
+                "take" -> {
+                    taken = call.arguments == true
+                    result.success(null)
+                }
+                "step" -> {
+                    step(up = call.arguments == true)
+                    result.success(null)
+                }
+                else -> result.notImplemented()
             }
+        }
+    }
+
+    /**
+     * One step of the media volume, as a press of a volume key: where the
+     * sound goes out over HDMI the audio service sends it on over CEC.
+     */
+    private fun step(up: Boolean) {
+        val direction = if (up) AudioManager.ADJUST_RAISE else AudioManager.ADJUST_LOWER
+        try {
+            audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, direction, AudioManager.FLAG_SHOW_UI)
+        } catch (error: SecurityException) {
+            // Do Not Disturb holds the volume where it is.
+            Log.w("VolumeKeys", "volume not changed: $error")
         }
     }
 

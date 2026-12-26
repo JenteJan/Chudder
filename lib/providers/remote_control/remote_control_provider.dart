@@ -5,6 +5,7 @@ import 'package:logging/logging.dart';
 
 import 'package:chudder/jellyfin/jellyfin_open_api.swagger.dart';
 import 'package:chudder/providers/api_provider.dart';
+import 'package:chudder/providers/cast_provider.dart';
 import 'package:chudder/providers/incognito_mode_provider.dart';
 import 'package:chudder/providers/remote_control/remote_commands.dart';
 import 'package:chudder/providers/remote_control/remote_control_dispatcher.dart';
@@ -23,6 +24,8 @@ import 'package:chudder/services/app_foreground.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/util/media_keys.dart';
 import 'package:chudder/util/settings_fields.dart';
+import 'package:chudder/wrappers/players/remote_device.dart';
+import 'package:chudder/wrappers/players/volume_keys.dart';
 
 final _log = Logger('RemoteControl');
 
@@ -39,9 +42,23 @@ final remoteControllableProvider = Provider<bool>(
       ref.watch(videoPlayerSettingsProvider.select((value) => value.allowRemoteControl)),
 );
 
+/// What another app may do to the volume here. As the controls on this screen
+/// have it, but for surround sound that goes to the TV as it is: on Android
+/// the system can still ask the TV for a step up or down (see
+/// [VolumeKeys.step]).
+final remoteVolumeTakenProvider = Provider<RemoteVolumeControl>((ref) {
+  final control = ref.watch(volumeControlProvider);
+  final casting = ref.watch(videoPlayerProvider).isCasting;
+  return switch (control) {
+    RemoteVolumeControl.unknown => RemoteVolumeControl.adjustable,
+    RemoteVolumeControl.fixed when !casting && VolumeKeys.canStep => RemoteVolumeControl.steps,
+    _ => control,
+  };
+});
+
 /// This app as a client other Jellyfin apps of the account can play on and
 /// control: it tells the server so whenever its socket connects (and again
-/// when [remoteControllableProvider] changes), and carries out the `Play`,
+/// when [remoteControllableProvider] or [remoteVolumeTakenProvider] changes), and carries out the `Play`,
 /// `Playstate` and `GeneralCommand` messages the server passes on.
 final remoteControlProvider = Provider<RemoteControlReceiver>((ref) {
   final receiver = RemoteControlReceiver(ref);
@@ -59,6 +76,9 @@ class RemoteControlReceiver implements RemoteControlActions {
     });
     if (socket.currentState == WebSocketConnectionState.connected) unawaited(postCapabilities());
     ref.listen(remoteControllableProvider, (previous, next) {
+      if (previous != next) unawaited(postCapabilities());
+    });
+    ref.listen(remoteVolumeTakenProvider, (previous, next) {
       if (previous != next) unawaited(postCapabilities());
     });
     ref.listen(lockScreenActiveProvider, (previous, next) {
@@ -106,13 +126,14 @@ class RemoteControlReceiver implements RemoteControlActions {
 
   Future<void> _postCapabilitiesOnce() async {
     final controllable = ref.read(remoteControllableProvider);
+    final volume = ref.read(remoteVolumeTakenProvider);
     try {
       final response = await ref
           .read(jellyApiProvider)
           .api
-          .sessionsCapabilitiesFullPost(body: chudderCapabilities(controllable: controllable));
+          .sessionsCapabilitiesFullPost(body: chudderCapabilities(controllable: controllable, volume: volume));
       _log.info(
-        'Capabilities posted (${controllable ? 'controllable' : 'not controllable'}): '
+        'Capabilities posted (${controllable ? 'controllable, volume ${volume.name}' : 'not controllable'}): '
         '${response.statusCode}',
       );
     } catch (error) {
@@ -223,11 +244,9 @@ class RemoteControlReceiver implements RemoteControlActions {
         if (level != null) volume.setVolume(level.toDouble());
         _reportVolume();
       case GeneralCommandType.volumeup:
-        volume.steppedVolume(5);
-        _reportVolume();
+        _stepVolume(5);
       case GeneralCommandType.volumedown:
-        volume.steppedVolume(-5);
-        _reportVolume();
+        _stepVolume(-5);
       case GeneralCommandType.mute:
         if (current > 0) volume.toggleMute();
         _reportVolume();
@@ -259,6 +278,16 @@ class RemoteControlReceiver implements RemoteControlActions {
       default:
         _log.fine('Remote ${command.name.value} is not one this app takes');
     }
+  }
+
+  /// The volume [by] up or down, here or - with surround sound that goes out
+  /// as it is - on the TV.
+  void _stepVolume(int by) {
+    final onTheTv =
+        ref.read(remoteVolumeTakenProvider) == RemoteVolumeControl.steps && !ref.read(videoPlayerProvider).isCasting;
+    if (onTheTv) return VolumeKeys.step(up: by > 0);
+    ref.read(videoPlayerSettingsProvider.notifier).steppedVolume(by);
+    _reportVolume();
   }
 
   Timer? _volumeReport;

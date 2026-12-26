@@ -72,6 +72,7 @@ import 'package:chudder/wrappers/players/upscaling_guard.dart';
 import 'package:chudder/wrappers/players/mpv_start_tracks.dart';
 import 'package:chudder/wrappers/players/passthrough_volume.dart';
 import 'package:chudder/wrappers/players/subtitle_server_copy.dart';
+import 'package:chudder/wrappers/players/remote_device.dart';
 import 'package:chudder/wrappers/players/video_hole.dart';
 
 // Lands in cast_log.txt, where the subtitle picker's choices can be read
@@ -374,7 +375,7 @@ String? get mpvRendererOverride {
   return Platform.environment['CHUDDER_MPV_RENDERER'];
 }
 
-class LibMPV extends BasePlayer {
+class LibMPV extends BasePlayer implements SaysVolumeControl {
   /// Test probes: the native mpv player and the video controller.
   @visibleForTesting
   dynamic get debugNative => _player?.platform;
@@ -641,6 +642,7 @@ class LibMPV extends BasePlayer {
   /// was built with is left alone: a change there sets the player up anew.
   void refreshSettings(VideoPlayerSettingsModel settings) {
     if (_sameContext(settings, _settings)) _settings = settings;
+    _passthroughVolume.refresh();
   }
 
   @override
@@ -1110,7 +1112,10 @@ class LibMPV extends BasePlayer {
       nightMode: settings.nightMode,
       dialogueBoost: settings.dialogueBoost,
       audioDelays: settings.audioDelays,
+      surroundVolume: settings.surroundVolume,
     );
+    _passthroughVolume.refresh();
+    await _passthroughForVolume();
     await _applySound();
     await _applyAudioDelay();
   }
@@ -1467,8 +1472,8 @@ class LibMPV extends BasePlayer {
     }
   }
 
-  /// The volume went under 100, or back to it: surround sound that was passed
-  /// through is decoded from here on, or passed through again (see
+  /// The volume went under 100, or back to it, or the setting for it changed:
+  /// surround sound is decoded from here on, or passed through again (see
   /// [PassthroughVolume]). mpv reopens the track's decoder and output for it
   /// by itself, in the middle of a film.
   Future<void> _passthroughForVolume() async {
@@ -1512,6 +1517,8 @@ class LibMPV extends BasePlayer {
   /// format it carries: a passed through track's (spdif-eac3 and the like)
   /// or decoded sound's. A receiver drops out of Dolby whenever it closes
   /// or changes; a seek or a pause only pauses it, and is not here.
+  /// It is also what says whether the volume means anything (see
+  /// [PassthroughVolume.output]).
   Future<void> _logAudioOutput() async {
     final platform = _player?.platform;
     if (platform is! mpv.NativePlayer) return;
@@ -1525,6 +1532,8 @@ class LibMPV extends BasePlayer {
     }
 
     final format = await property('audio-out-params/format');
+    if (!identical(platform, _player?.platform)) return;
+    _passthroughVolume.output(format);
     final line = format.isEmpty
         ? 'closed'
         : '$format ${await property('audio-out-params/samplerate')} Hz '
@@ -1609,6 +1618,7 @@ class LibMPV extends BasePlayer {
   Future<void> dispose() async {
     unawaited(releaseAudioSession(_audioSession));
     SoundNow.abilities.value = null;
+    _passthroughVolume.silence();
     _soundApplied = MpvSound.none;
     CurrentAudioOutput.key.value = null;
     _audioDelayApplied = 0;
@@ -3013,7 +3023,13 @@ class LibMPV extends BasePlayer {
 
   /// The formats the output takes: in effect while the volume is at 100.
   List<String> _passthroughOffered = const [];
-  final _passthroughVolume = PassthroughVolume();
+  late final _passthroughVolume = PassthroughVolume(
+    keepsOriginal: () => _settings.surroundVolume == SurroundVolume.device,
+  );
+
+  /// Fixed while surround sound goes out as it is and is to stay that way.
+  @override
+  ValueListenable<RemoteVolumeControl> get volumeControl => _passthroughVolume.control;
 
   /// What the sound settings last set on mpv.
   MpvSound _soundApplied = MpvSound.none;

@@ -85,7 +85,7 @@ void main() {
           ...playerFakes,
           sharedPreferencesProvider.overrideWithValue(preferences),
           playBackModel.overrideWith((ref) => playing),
-          if (volumeFixed) castVolumeFixedProvider.overrideWithValue(true),
+          if (volumeFixed) volumeFixedProvider.overrideWithValue(true),
           mediaPlaybackProvider.overrideWith(
             (ref) => MediaPlaybackModel(
               state: VideoPlayerState.minimized,

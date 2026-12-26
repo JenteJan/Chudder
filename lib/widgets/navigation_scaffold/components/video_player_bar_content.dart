@@ -310,7 +310,7 @@ class VideoPlayerBarControls extends ConsumerWidget {
       // it, scrolling over either changes it, a click mutes. On a phone and
       // a TV there is no hover, and it is the mute the bar always had.
       // Not for a cast device whose volume is fixed.
-      if (!ref.watch(castVolumeFixedProvider))
+      if (!ref.watch(volumeFixedProvider))
         ShedControl(
           width: icon + 4,
           priority: 10,

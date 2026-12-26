@@ -207,6 +207,9 @@ abstract class VideoPlayerSettingsModel with _$VideoPlayerSettingsModel {
     @Default(false) bool audioPassthrough,
     /// Which of them, as mpv names them: ac3, eac3, dts, dts-hd, truehd.
     @Default(['ac3', 'eac3', 'dts']) List<String> passthroughFormats,
+    /// Who turns such a passed-through sound up and down (see
+    /// PassthroughVolume).
+    @JsonKey(unknownEnumValue: SurroundVolume.chudder) @Default(SurroundVolume.chudder) SurroundVolume surroundVolume,
     /// "Reduce loud sounds": the loud parts of a film brought closer to the
     /// quiet ones (see mpvSoundFor), for late evenings.
     @Default(false) bool nightMode,
@@ -410,6 +413,37 @@ enum Screensaver {
         Screensaver.logo => context.localized.screensaverLogo,
         Screensaver.time => context.localized.screensaverTime,
         Screensaver.black => context.localized.screensaverBlack,
+      };
+}
+
+/// Where the volume of sound that is passed through is set. No player can turn
+/// such a bitstream down, so it is one or the other.
+enum SurroundVolume {
+  /// In Chudder: turned away from 100, the sound is decoded here, and is no
+  /// longer the original meanwhile.
+  chudder,
+
+  /// On the TV or receiver: the original always goes out as it is, and
+  /// Chudder's volume leaves it alone.
+  device;
+
+  String label(BuildContext context) => switch (this) {
+        SurroundVolume.chudder => context.localized.surroundVolumeChudder,
+        SurroundVolume.device => context.localized.surroundVolumeDevice,
+      };
+
+  /// What it gives, and what it gives up.
+  String desc(BuildContext context) => switch (this) {
+        SurroundVolume.chudder => context.localized.surroundVolumeChudderDesc,
+        SurroundVolume.device when !kIsWeb && defaultTargetPlatform == TargetPlatform.android =>
+          '${context.localized.surroundVolumeDeviceDesc} ${context.localized.surroundVolumeDeviceHdmi}',
+        SurroundVolume.device => context.localized.surroundVolumeDeviceDesc,
+      };
+
+  /// What it means for a volume past 100.
+  String boostDesc(BuildContext context) => switch (this) {
+        SurroundVolume.chudder => context.localized.volumeLimitSurroundConverted,
+        SurroundVolume.device => context.localized.volumeLimitSurroundOriginal,
       };
 }
 

@@ -103,6 +103,13 @@ _VideoPlayerSettingsModel _$VideoPlayerSettingsModelFromJson(
           ?.map((e) => e as String)
           .toList() ??
       const ['ac3', 'eac3', 'dts'],
+  surroundVolume:
+      $enumDecodeNullable(
+        _$SurroundVolumeEnumMap,
+        json['surroundVolume'],
+        unknownValue: SurroundVolume.chudder,
+      ) ??
+      SurroundVolume.chudder,
   nightMode: json['nightMode'] as bool? ?? false,
   dialogueBoost:
       $enumDecodeNullable(
@@ -174,6 +181,7 @@ Map<String, dynamic> _$VideoPlayerSettingsModelToJson(
   'allowRemoteControl': instance.allowRemoteControl,
   'audioPassthrough': instance.audioPassthrough,
   'passthroughFormats': instance.passthroughFormats,
+  'surroundVolume': _$SurroundVolumeEnumMap[instance.surroundVolume]!,
   'nightMode': instance.nightMode,
   'dialogueBoost': _$DialogueBoostEnumMap[instance.dialogueBoost]!,
   'matchFilmLoudness': instance.matchFilmLoudness,
@@ -293,6 +301,11 @@ const _$ReplayGainVolumeLevelEnumMap = {
   ReplayGainVolumeLevel.quiet: 'quiet',
   ReplayGainVolumeLevel.normal: 'normal',
   ReplayGainVolumeLevel.loud: 'loud',
+};
+
+const _$SurroundVolumeEnumMap = {
+  SurroundVolume.chudder: 'chudder',
+  SurroundVolume.device: 'device',
 };
 
 const _$DialogueBoostEnumMap = {

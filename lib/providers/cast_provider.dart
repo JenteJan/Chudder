@@ -241,14 +241,19 @@ final _log = Logger('Cast');
 
 final castProvider = StateNotifierProvider<CastNotifier, CastState>((ref) => CastNotifier(ref));
 
-/// Casting to a device whose volume is fixed: every volume control hides.
-/// The playback wrapper's answer, the one its volume keys and commands go by.
-final castVolumeFixedProvider = Provider<bool>((ref) {
-  final fixed = ref.watch(videoPlayerProvider).remoteVolumeFixedListenable;
-  fixed.addListener(ref.invalidateSelf);
-  ref.onDispose(() => fixed.removeListener(ref.invalidateSelf));
-  return fixed.value;
+/// What can be done to the volume of what plays, here or on the device cast
+/// to. The playback wrapper's answer, the one its volume keys and commands go
+/// by.
+final volumeControlProvider = Provider<RemoteVolumeControl>((ref) {
+  final control = ref.watch(videoPlayerProvider).volumeControlListenable;
+  control.addListener(ref.invalidateSelf);
+  ref.onDispose(() => control.removeListener(ref.invalidateSelf));
+  return control.value;
 });
+
+/// Nothing can: a cast device whose volume is fixed, or surround sound that
+/// goes to the TV or receiver as it is. Every volume control hides.
+final volumeFixedProvider = Provider<bool>((ref) => ref.watch(volumeControlProvider) == RemoteVolumeControl.fixed);
 
 class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver {
   CastNotifier(this.ref) : super(const CastState()) {

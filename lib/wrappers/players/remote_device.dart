@@ -110,6 +110,10 @@ enum RemoteVolumeControl {
   /// The device takes volume commands.
   adjustable,
 
+  /// The device only takes "up" and "down": no level can be set, and none is
+  /// known. Its player is a [StepsVolume].
+  steps,
+
   /// The device's volume is fixed - a Google TV whose sound the television
   /// or an amplifier over CEC owns, a DLNA renderer without RenderingControl.
   /// No volume control is offered and the volume keys don't pretend.
@@ -141,13 +145,24 @@ abstract interface class BringsPictureBack {
   abstract void Function()? onBringingBack;
 }
 
+/// A player that says whether its volume can be set: every [RemotePlayer], and
+/// the local one, whose passed-through sound has none (see PassthroughVolume).
+abstract interface class SaysVolumeControl {
+  ValueListenable<RemoteVolumeControl> get volumeControl;
+}
+
+/// A player whose device takes its volume a step at a time.
+abstract interface class StepsVolume {
+  Future<void> stepVolume({required bool up});
+}
+
 /// Never changes: for players that cannot tell.
 final ValueListenable<RemoteVolumeControl> unknownVolumeControl = ValueNotifier(RemoteVolumeControl.unknown);
 
 /// Implemented by the remote [BasePlayer]s (Chromecast / DLNA / AirPlay) so the
 /// playback wrapper can surface the connected device name regardless of
 /// protocol.
-abstract class RemotePlayer {
+abstract class RemotePlayer implements SaysVolumeControl {
   String get deviceName;
 
   /// Whether the remote device maintains its own playback session with the
@@ -166,6 +181,7 @@ abstract class RemotePlayer {
   int? get remoteVolumeLevel => null;
 
   /// Whether the device's volume can be set from here, as far as it has said.
+  @override
   ValueListenable<RemoteVolumeControl> get volumeControl => unknownVolumeControl;
 
   /// Whether [leave] really leaves the device playing. False where the stream

@@ -6,6 +6,8 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -16,6 +18,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:chudder/jellyfin/jellyfin_json_converter.dart';
 import 'package:chudder/jellyfin/jellyfin_open_api.swagger.dart';
 import 'package:chudder/providers/api_provider.dart';
+import 'package:chudder/providers/cast_provider.dart';
 import 'package:chudder/providers/incognito_mode_provider.dart';
 import 'package:chudder/providers/remote_control/remote_control_provider.dart';
 import 'package:chudder/providers/service_provider.dart';
@@ -25,6 +28,7 @@ import 'package:chudder/providers/video_player_provider.dart';
 import 'package:chudder/providers/websocket/jellyfin_websocket.dart';
 import 'package:chudder/providers/websocket/jellyfin_websocket_provider.dart';
 import 'package:chudder/screens/login/lock_screen.dart';
+import 'package:chudder/wrappers/players/remote_device.dart';
 
 final _requests = <http.Request>[];
 var _inFlight = 0;
@@ -85,6 +89,16 @@ class _Player extends VideoPlayerNotifier {
   void reportNow() => reported.add(ref.read(videoPlayerSettingsProvider).internalVolume);
 }
 
+/// What the player says of its volume.
+final _control = StateProvider<RemoteVolumeControl>((ref) => RemoteVolumeControl.adjustable);
+
+const _volumeCommands = ['SetVolume', 'VolumeUp', 'VolumeDown', 'Mute', 'Unmute', 'ToggleMute'];
+
+List<String> _volumeOffered() => [
+  for (final command in _capabilityPosts.last['SupportedCommands'] as List)
+    if (_volumeCommands.contains(command)) '$command',
+];
+
 final _incognito = StateProvider<bool>((ref) => false);
 
 List<Map<String, dynamic>> get _capabilityPosts => [
@@ -112,6 +126,7 @@ void main() {
         jellyfinWebSocketControllerProvider.overrideWith(() => socket = _Socket()),
         videoPlayerProvider.overrideWith((ref) => player = _Player(ref)),
         incognitoProvider.overrideWith((ref) => ref.watch(_incognito)),
+        volumeControlProvider.overrideWith((ref) => ref.watch(_control)),
       ],
     );
     container.read(jellyfinWebSocketControllerProvider);
@@ -193,6 +208,51 @@ void main() {
     await Future<void>.delayed(const Duration(milliseconds: 500));
     expect(player.reported, [45], reason: "the other app's slider goes by what is reported");
   });
+
+  for (final platform in [TargetPlatform.android, TargetPlatform.windows]) {
+    final android = platform == TargetPlatform.android;
+    test('surround sound going out as it is on ${platform.name}: ${android ? 'only up and down, which go to '
+        'the system' : 'no volume'} offered, and all of it again after', () async {
+      debugDefaultTargetPlatformOverride = platform;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      final asked = <String>[];
+      final messenger = TestWidgetsFlutterBinding.ensureInitialized().defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(const MethodChannel('uk.jentejan.chudder/volume_keys'), (call) async {
+        asked.add('${call.method} ${call.arguments}');
+        return null;
+      });
+      Future<void> command(String name, [Map<String, String> arguments = const {}]) async {
+        socket.deliver({
+          'MessageType': 'GeneralCommand',
+          'Data': {'Name': name, 'Arguments': arguments},
+        });
+        await _settle();
+      }
+
+      socket.connect();
+      await _settle();
+      expect(_volumeOffered(), unorderedEquals(_volumeCommands));
+
+      container.read(_control.notifier).state = RemoteVolumeControl.fixed;
+      await _settle();
+      expect(_capabilityPosts, hasLength(2), reason: 'said the moment it changes');
+      expect(_volumeOffered(), android ? ['VolumeUp', 'VolumeDown'] : isEmpty);
+      expect(_capabilityPosts.last['SupportedCommands'], contains('SetAudioStreamIndex'));
+      await command('VolumeUp');
+      await command('VolumeDown');
+      expect(asked, android ? ['step true', 'step false'] : isEmpty);
+
+      container.read(_control.notifier).state = RemoteVolumeControl.adjustable;
+      await _settle();
+      expect(_capabilityPosts, hasLength(3));
+      expect(_volumeOffered(), unorderedEquals(_volumeCommands));
+      asked.clear();
+      await command('SetVolume', {'Volume': '50'});
+      await command('VolumeDown');
+      expect(asked, isEmpty);
+      expect(container.read(videoPlayerSettingsProvider).internalVolume, 45);
+    });
+  }
 
   test('"Let other apps control this device" off: nothing offered at once, and no command taken', () async {
     final runs = <String>[];

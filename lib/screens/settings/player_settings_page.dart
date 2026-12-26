@@ -691,6 +691,15 @@ List<Widget> buildPlayerSettingsItems(BuildContext context, WidgetRef ref) {
                 trailing: LookStateMark(kind: LookMarkKind.toggle, value: videoSettings.audioPassthrough),
               ),
               dependents: [
+                SettingsListTileEnum.choice(
+                  context,
+                  label: Text(context.localized.surroundVolumeTitle),
+                  subLabel: Text(videoSettings.surroundVolume.desc(context)),
+                  value: videoSettings.surroundVolume,
+                  choices: SurroundVolume.values,
+                  labelOf: (context, choice) => choice.label(context),
+                  onChanged: provider.setSurroundVolume,
+                ),
                 for (final (format, name) in _passthroughFormats)
                   SettingsListTile(
                     label: Text(name),
@@ -756,7 +765,14 @@ List<Widget> buildPlayerSettingsItems(BuildContext context, WidgetRef ref) {
                   Text(context.localized.volumeLimitTitle, style: Theme.of(context).textTheme.titleMedium),
                   Padding(
                     padding: const EdgeInsets.only(bottom: 8),
-                    child: Text(context.localized.volumeLimitDesc, style: Theme.of(context).textTheme.bodyMedium),
+                    child: Text(
+                      [
+                        context.localized.volumeLimitDesc,
+                        if (passthroughSupported && videoSettings.audioPassthrough)
+                          videoSettings.surroundVolume.boostDesc(context),
+                      ].join(' '),
+                      style: Theme.of(context).textTheme.bodyMedium,
+                    ),
                   ),
                   Row(
                     children: [

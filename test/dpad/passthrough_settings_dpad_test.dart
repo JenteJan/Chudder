@@ -12,10 +12,11 @@ import 'package:chudder/providers/settings/video_player_settings_provider.dart';
 import 'package:chudder/providers/shared_provider.dart';
 import 'package:chudder/screens/settings/player_settings_page.dart';
 
+import '../helpers/look_capture.dart';
 import 'dpad_fakes.dart';
 import 'dpad_walk.dart';
 
-Future<ProviderContainer> _open(WidgetTester tester) async {
+Future<ProviderContainer> _open(WidgetTester tester, {Size size = tvSize}) async {
   SharedPreferences.setMockInitialValues({});
   await pumpDpad(
     tester,
@@ -23,6 +24,7 @@ Future<ProviderContainer> _open(WidgetTester tester) async {
       ...playerFakes,
       sharedPreferencesProvider.overrideWithValue(await SharedPreferences.getInstance()),
     ],
+    size: size,
     child: const PlayerSettingsPage(),
   );
   final container = ProviderScope.containerOf(tester.element(find.byType(PlayerSettingsPage)));
@@ -47,6 +49,18 @@ Future<void> _downTo(WidgetTester tester, String text) async {
 }
 
 void main() {
+  testWidgets('on Android it says what turning the TV up and down from a phone takes', (tester) async {
+    final container = await _open(tester, size: const Size(420, 900));
+    container.read(videoPlayerSettingsProvider.notifier)
+      ..setAudioPassthrough(true)
+      ..setSurroundVolume(SurroundVolume.device);
+    await tester.pumpAndSettle();
+    await _downTo(tester, 'Volume of surround sound');
+    expect(find.textContaining('HDMI (CEC)'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await lookCaptureAfter(tester, 'passthrough');
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
   testWidgets('passthrough on, then a format, by remote', (tester) async {
     final container = await _open(tester);
     expect(find.text('Dolby TrueHD (Atmos)'), findsNothing);
@@ -55,6 +69,20 @@ void main() {
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
     await tester.pumpAndSettle();
     expect(container.read(videoPlayerSettingsProvider).audioPassthrough, isTrue);
+
+    // Who turns it up and down: in Chudder unless chosen otherwise.
+    await _downTo(tester, 'Volume of surround sound');
+    await lookCaptureAfter(tester, 'passthrough');
+    expect(container.read(videoPlayerSettingsProvider).surroundVolume, SurroundVolume.chudder);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    await _downTo(tester, 'On the TV or receiver');
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(container.read(videoPlayerSettingsProvider).surroundVolume, SurroundVolume.device);
+    expect(find.textContaining("Chudder's volume does nothing on those films"), findsOneWidget);
+    expect(find.textContaining('are not amplified'), findsOneWidget, reason: 'the maximum volume says so too');
+    await lookCaptureAfter(tester, 'passthrough');
 
     // The formats show under it, the common three already on.
     expect(container.read(videoPlayerSettingsProvider).passthroughFormats, ['ac3', 'eac3', 'dts']);

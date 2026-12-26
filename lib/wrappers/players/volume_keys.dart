@@ -26,6 +26,17 @@ abstract final class VolumeKeys {
     _say(false);
   }
 
+  /// Whether [step] does anything.
+  static bool get canStep => _here;
+
+  /// One step of the system's own volume, with its panel. On a television box
+  /// whose sound goes out over HDMI Android passes it on to the TV or receiver
+  /// (CEC), where the box's settings let it; the app can't see whether they do.
+  static void step({required bool up}) {
+    if (!_here) return;
+    unawaited(_channel.invokeMethod<void>('step', up).catchError((Object _) {}));
+  }
+
   static bool get _here => !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
 
   static void _say(bool taken) => unawaited(_channel.invokeMethod<void>('take', taken).catchError((Object _) {}));

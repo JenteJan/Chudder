@@ -1,4 +1,5 @@
 import 'package:chudder/jellyfin/jellyfin_open_api.swagger.dart';
+import 'package:chudder/wrappers/players/remote_device.dart';
 
 /// What another Jellyfin app asked this one to do, from the server's `Play`,
 /// `Playstate` and `GeneralCommand` socket messages.
@@ -74,15 +75,24 @@ class RemoteGeneralCommand extends RemoteCommand {
   int? intArgument(String key) => int.tryParse(arguments[key] ?? '');
 }
 
-/// The general commands this app carries out, and says it does.
+/// The volume commands this app carries out, given what can be done to the
+/// volume now.
+List<GeneralCommandType> remoteVolumeCommands(RemoteVolumeControl volume) => switch (volume) {
+  RemoteVolumeControl.unknown || RemoteVolumeControl.adjustable => const [
+    GeneralCommandType.setvolume,
+    GeneralCommandType.volumeup,
+    GeneralCommandType.volumedown,
+    GeneralCommandType.mute,
+    GeneralCommandType.unmute,
+    GeneralCommandType.togglemute,
+  ],
+  RemoteVolumeControl.steps => const [GeneralCommandType.volumeup, GeneralCommandType.volumedown],
+  RemoteVolumeControl.fixed => const [],
+};
+
+/// The other general commands this app carries out, and says it does.
 const supportedRemoteCommands = <GeneralCommandType>[
   GeneralCommandType.displaymessage,
-  GeneralCommandType.setvolume,
-  GeneralCommandType.volumeup,
-  GeneralCommandType.volumedown,
-  GeneralCommandType.mute,
-  GeneralCommandType.unmute,
-  GeneralCommandType.togglemute,
   GeneralCommandType.setaudiostreamindex,
   GeneralCommandType.setsubtitlestreamindex,
   GeneralCommandType.play,
@@ -91,13 +101,16 @@ const supportedRemoteCommands = <GeneralCommandType>[
 ];
 
 /// What this app tells the server it is, as a client: with [controllable],
-/// one that plays video and audio and takes [supportedRemoteCommands], so
-/// other apps of the account list it to play on and send it commands; without
-/// (incognito, or the setting off), one that takes none, so it is not
-/// offered to them.
-ClientCapabilitiesDto chudderCapabilities({required bool controllable}) => ClientCapabilitiesDto(
+/// one that plays video and audio and takes [supportedRemoteCommands] and what
+/// [volume] allows, so other apps of the account list it to play on and send
+/// it commands; without (incognito, or the setting off), one that takes none,
+/// so it is not offered to them.
+ClientCapabilitiesDto chudderCapabilities({
+  required bool controllable,
+  RemoteVolumeControl volume = RemoteVolumeControl.adjustable,
+}) => ClientCapabilitiesDto(
   playableMediaTypes: controllable ? const [MediaType.video, MediaType.audio] : const [],
-  supportedCommands: controllable ? supportedRemoteCommands : const [],
+  supportedCommands: controllable ? [...supportedRemoteCommands, ...remoteVolumeCommands(volume)] : const [],
   supportsMediaControl: controllable,
   supportsPersistentIdentifier: true,
 );
