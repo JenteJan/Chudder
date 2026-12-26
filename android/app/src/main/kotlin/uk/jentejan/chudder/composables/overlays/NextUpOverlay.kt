@@ -115,7 +115,10 @@ internal fun NextUpOverlay(
                 delay(1000)
                 timeUntilNextVideo -= 1
             }
-            loadNextVideo()
+            if (isBuffering) return@LaunchedEffect
+            VideoPlayerObject.videoPlayerControls?.onNextUpCountdownDone {}
+            // The app may stay with this one: not asked again until the next.
+            disableUntilNextVideo = true
         }
     }
 

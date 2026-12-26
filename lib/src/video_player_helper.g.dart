@@ -1743,6 +1743,10 @@ abstract class VideoPlayerControlsCallback {
 
   void loadNextVideo();
 
+  /// The next-up card counted down to nothing: nobody pressed for the next
+  /// video, so the app decides whether to go on.
+  void onNextUpCountdownDone();
+
   void loadPreviousVideo();
 
   void onStop();
@@ -1777,6 +1781,25 @@ abstract class VideoPlayerControlsCallback {
         pigeonVar_channel.setMessageHandler((Object? message) async {
           try {
             api.loadNextVideo();
+            return wrapResponse(empty: true);
+          } on PlatformException catch (e) {
+            return wrapResponse(error: e);
+          }          catch (e) {
+            return wrapResponse(error: PlatformException(code: 'error', message: e.toString()));
+          }
+        });
+      }
+    }
+    {
+      final pigeonVar_channel = BasicMessageChannel<Object?>(
+          'dev.flutter.pigeon.uk_jentejan_chudder.video.VideoPlayerControlsCallback.onNextUpCountdownDone$messageChannelSuffix', pigeonChannelCodec,
+          binaryMessenger: binaryMessenger);
+      if (api == null) {
+        pigeonVar_channel.setMessageHandler(null);
+      } else {
+        pigeonVar_channel.setMessageHandler((Object? message) async {
+          try {
+            api.onNextUpCountdownDone();
             return wrapResponse(empty: true);
           } on PlatformException catch (e) {
             return wrapResponse(error: e);

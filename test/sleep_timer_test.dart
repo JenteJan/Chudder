@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:chudder/models/item_base_model.dart';
 import 'package:chudder/models/items/item_shared_models.dart';
 import 'package:chudder/models/items/media_streams_model.dart';
 import 'package:chudder/models/items/movie_model.dart';
@@ -30,6 +31,7 @@ class _Wrapper extends MediaControlsWrapper {
   _Wrapper({required super.ref});
 
   bool casting = false;
+  bool native = false;
   final fades = <double>[];
   var pauses = 0;
   var stops = 0;
@@ -37,6 +39,9 @@ class _Wrapper extends MediaControlsWrapper {
 
   @override
   bool get isCasting => casting;
+
+  @override
+  bool get isNativePlayerActive => native;
 
   @override
   Future<void> setOutputFade(double factor) async => fades.add(factor);
@@ -57,6 +62,18 @@ class _Player extends VideoPlayerNotifier {
   }
 
   late _Wrapper wrapper;
+}
+
+class _Helper extends PlaybackModelHelper {
+  _Helper({required super.ref});
+
+  final loaded = <(String, bool)>[];
+
+  @override
+  Future<PlaybackModel?> loadNewVideo(ItemBaseModel newItem, {bool finishedCurrent = false}) async {
+    loaded.add((newItem.id, finishedCurrent));
+    return null;
+  }
 }
 
 final _film = MovieModel(
@@ -81,6 +98,7 @@ final _film = MovieModel(
 
 PlaybackModel _playing(MovieModel item) => DirectPlaybackModel(
   item: item,
+  queue: [item, item.copyWith(id: 'next')],
   media: const Media(url: 'film'),
   mediaStreams: item.mediaStreams,
 );
@@ -107,6 +125,7 @@ void main() {
         sharedPreferencesProvider.overrideWithValue(preferences),
         videoPlayerProvider.overrideWith(_Player.new),
         syncPlayProvider.overrideWith(() => group),
+        playbackModelHelper.overrideWith((ref) => _Helper(ref: ref)),
         stillWatchingAskProvider.overrideWithValue(() async {
           final answer = answers[asked.length];
           asked.add(answer);
@@ -261,6 +280,59 @@ void main() {
         async.elapse(const Duration(minutes: 1));
         expect(player.pauses, 0);
         container.dispose();
+      });
+    });
+  });
+
+  group('the countdown on the screen of Android\'s own player', () {
+    List<(String, bool)> countDown(
+      FakeAsync async, {
+      bool inAGroup = false,
+      void Function(ProviderContainer container)? before,
+      List<bool>? asks,
+    }) {
+      final (:container, :player, group: _, :asked) = app(inAGroup: inAGroup, answers: [false]);
+      player.native = true;
+      before?.call(container);
+      player.onNextUpCountdownDone();
+      async.flushMicrotasks();
+      asks?.addAll(asked);
+      expect(player.stops, 0);
+      final loaded = (container.read(playbackModelHelper) as _Helper).loaded;
+      container.dispose();
+      return loaded;
+    }
+
+    test('goes on to the next', () {
+      fakeAsync((async) => expect(countDown(async), [('next', true)]));
+    });
+
+    test('leaves a group where it is', () {
+      fakeAsync((async) => expect(countDown(async, inAGroup: true), isEmpty));
+    });
+
+    test('stops at the end a sleep timer is set to', () {
+      fakeAsync(
+        (async) => expect(
+          countDown(async, before: (container) => container.read(sleepTimerProvider.notifier).setEndOfItem()),
+          isEmpty,
+        ),
+      );
+    });
+
+    test('does not ask whether anybody is watching under that screen, where nobody can answer', () {
+      fakeAsync((async) {
+        final asks = <bool>[];
+        final loaded = countDown(
+          async,
+          asks: asks,
+          before: (container) {
+            container.read(videoPlayerSettingsProvider.notifier).setStillWatchingPrompt(true);
+            container.read(viewerPresenceProvider).autoplayed = 20;
+          },
+        );
+        expect(asks, isEmpty);
+        expect(loaded, [('next', true)]);
       });
     });
   });

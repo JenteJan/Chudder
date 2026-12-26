@@ -656,25 +656,27 @@ List<Widget> buildPlayerSettingsItems(BuildContext context, WidgetRef ref) {
             onTap: () => provider.setRecommendNextItem(!videoSettings.recommendNextItem),
             trailing: LookStateMark(kind: LookMarkKind.toggle, value: videoSettings.recommendNextItem),
           ),
-          SettingsWithDependents(
-            show: videoSettings.stillWatchingPrompt,
-            parent: SettingsListTile(
-              label: Text(context.localized.settingsStillWatchingTitle),
-              subLabel: Text(context.localized.settingsStillWatchingDesc),
-              onTap: () => provider.setStillWatchingPrompt(!videoSettings.stillWatchingPrompt),
-              trailing: LookStateMark(kind: LookMarkKind.toggle, value: videoSettings.stillWatchingPrompt),
-            ),
-            dependents: [
-              SettingsListTileEnum.choice(
-                context,
-                label: Text(context.localized.settingsStillWatchingEpisodesTitle),
-                value: videoSettings.stillWatchingEpisodes,
-                choices: _stillWatchingEpisodeChoices,
-                labelOf: (context, episodes) => '$episodes',
-                onChanged: provider.setStillWatchingEpisodes,
+          // Android's own player cannot ask (see AutoAdvanceGate).
+          if (currentPlayer == PlayerOptions.libMPV)
+            SettingsWithDependents(
+              show: videoSettings.stillWatchingPrompt,
+              parent: SettingsListTile(
+                label: Text(context.localized.settingsStillWatchingTitle),
+                subLabel: Text(context.localized.settingsStillWatchingDesc),
+                onTap: () => provider.setStillWatchingPrompt(!videoSettings.stillWatchingPrompt),
+                trailing: LookStateMark(kind: LookMarkKind.toggle, value: videoSettings.stillWatchingPrompt),
               ),
-            ],
-          ),
+              dependents: [
+                SettingsListTileEnum.choice(
+                  context,
+                  label: Text(context.localized.settingsStillWatchingEpisodesTitle),
+                  value: videoSettings.stillWatchingEpisodes,
+                  choices: _stillWatchingEpisodeChoices,
+                  labelOf: (context, episodes) => '$episodes',
+                  onChanged: provider.setStillWatchingEpisodes,
+                ),
+              ],
+            ),
           if (currentPlayer == PlayerOptions.libMPV) SettingsLabelDivider(label: context.localized.audio(1)),
           if (currentPlayer == PlayerOptions.libMPV && SettingFields.audioDevice.appliesHere) const _AudioOutputSetting(),
           if (currentPlayer == PlayerOptions.libMPV && passthroughSupported) ...[

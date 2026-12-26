@@ -1765,6 +1765,27 @@ class VideoPlayerControlsCallback(private val binaryMessenger: BinaryMessenger, 
       } 
     }
   }
+  /**
+   * The next-up card counted down to nothing: nobody pressed for the next
+   * video, so the app decides whether to go on.
+   */
+  fun onNextUpCountdownDone(callback: (Result<Unit>) -> Unit)
+{
+    val separatedMessageChannelSuffix = if (messageChannelSuffix.isNotEmpty()) ".$messageChannelSuffix" else ""
+    val channelName = "dev.flutter.pigeon.uk_jentejan_chudder.video.VideoPlayerControlsCallback.onNextUpCountdownDone$separatedMessageChannelSuffix"
+    val channel = BasicMessageChannel<Any?>(binaryMessenger, channelName, codec)
+    channel.send(null) {
+      if (it is List<*>) {
+        if (it.size > 1) {
+          callback(Result.failure(FlutterError(it[0] as String, it[1] as String, it[2] as String?)))
+        } else {
+          callback(Result.success(Unit))
+        }
+      } else {
+        callback(Result.failure(VideoPlayerHelperPigeonUtils.createConnectionError(channelName)))
+      } 
+    }
+  }
   fun loadPreviousVideo(callback: (Result<Unit>) -> Unit)
 {
     val separatedMessageChannelSuffix = if (messageChannelSuffix.isNotEmpty()) ".$messageChannelSuffix" else ""

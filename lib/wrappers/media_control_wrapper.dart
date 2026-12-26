@@ -2680,6 +2680,16 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
   }
 
   @override
+  Future<void> onNextUpCountdownDone() async {
+    // To a group the card is an offer only, as in the app's own player: the
+    // group goes on at the end of the file.
+    if (ref.read(isSyncPlayActiveProvider)) return;
+    if (!await ref.read(autoAdvanceGateProvider).mayGoOn()) return;
+    final nextVideo = ref.read(playBackModel)?.nextVideo;
+    if (nextVideo != null) await ref.read(playbackModelHelper).loadNewVideo(nextVideo, finishedCurrent: true);
+  }
+
+  @override
   Future<void> loadPreviousVideo() async {
     final previousVideo = ref.read(playBackModel.select((value) => value?.previousVideo));
     final buffering = ref.read(mediaPlaybackProvider.select((value) => value.buffering));

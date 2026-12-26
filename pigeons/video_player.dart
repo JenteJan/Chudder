@@ -412,6 +412,10 @@ abstract class VideoPlayerListenerCallback {
 abstract class VideoPlayerControlsCallback {
   void loadNextVideo();
 
+  /// The next-up card counted down to nothing: nobody pressed for the next
+  /// video, so the app decides whether to go on.
+  void onNextUpCountdownDone();
+
   void loadPreviousVideo();
 
   void onStop();

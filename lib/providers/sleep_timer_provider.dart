@@ -251,7 +251,11 @@ class AutoAdvanceGate {
     final presence = ref.read(viewerPresenceProvider);
     final settings = ref.read(videoPlayerSettingsProvider);
     final audio = ref.read(playBackModel)?.isAudioPlayback ?? false;
-    if (!settings.stillWatchingPrompt || audio || !presence.askBeforeNext(settings.stillWatchingEpisodes)) {
+    // Android's own player has a screen on top of the app's: the question
+    // would wait under it, unseen, and stop the film. Its keys do not count
+    // as input here either. So the setting is not offered for it.
+    final unseen = ref.read(videoPlayerProvider).isNativePlayerActive;
+    if (!settings.stillWatchingPrompt || audio || unseen || !presence.askBeforeNext(settings.stillWatchingEpisodes)) {
       presence.autoplayed++;
       return true;
     }
