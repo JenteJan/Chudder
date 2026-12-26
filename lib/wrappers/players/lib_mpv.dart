@@ -1507,9 +1507,9 @@ class LibMPV extends BasePlayer {
   /// On a television, the screen at the film's own refresh rate: a 24 fps
   /// film on a 60 Hz screen broke its 2-3 pulldown on a Chromecast HD - one
   /// frame in ten held a refresh too long, one in ten too short. On a phone
-  /// with the picture in its layer, the film's rate goes to the layer as a
-  /// hint instead (VideoSurface.setFrameRate): a 90 or 120 Hz panel
-  /// then runs at a rate the film divides into, with no black moment.
+  /// with the picture in its layer, the film's rate goes to the layer
+  /// instead, which has the screen hold the highest rate the film divides
+  /// into, with no black moment (steadyRefreshRate in Kotlin).
   Future<void> _matchRefreshRate() async {
     if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
     final displayMode = leanBackMode && _settings.matchRefreshRate;

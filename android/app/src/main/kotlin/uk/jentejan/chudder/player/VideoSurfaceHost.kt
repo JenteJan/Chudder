@@ -308,28 +308,38 @@ class VideoSurfaceHost(
     }
 
     /**
-     * The film's rate on the surface, as a fixed source: the system then runs
-     * a 90 or 120 Hz screen at a rate the film divides into evenly (24 fps at
-     * 120 or 48 Hz, not 90) when it can do so seamlessly. A hint, not a mode
-     * switch - no black moment, which is why a phone gets this rather than the
+     * While a film is on the surface, the screen at a rate that suits it and
+     * stays there (see [steadyRefreshRate]). A hint, not a mode switch - no
+     * black moment, which is why a phone gets this rather than the
      * television's preferred display mode. Android 11 and up.
      */
     private fun applyFrameRate() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
+        val rate = if (frameRate > 0) steadyRefreshRate(frameRate, refreshRates()) else 0f
         val compatibility =
-            if (frameRate > 0) Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE else Surface.FRAME_RATE_COMPATIBILITY_DEFAULT
+            if (rate > 0) Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE else Surface.FRAME_RATE_COMPATIBILITY_DEFAULT
         try {
             val control = layer
             if (control != null) {
-                SurfaceControl.Transaction().setFrameRate(control, frameRate, compatibility).apply()
+                SurfaceControl.Transaction().setFrameRate(control, rate, compatibility).apply()
                 return
             }
             val surface = view?.holder?.surface ?: return
             if (!surface.isValid) return
-            surface.setFrameRate(frameRate, compatibility)
+            surface.setFrameRate(rate, compatibility)
         } catch (error: Exception) {
-            Log.w(TAG, "setFrameRate($frameRate)", error)
+            Log.w(TAG, "setFrameRate($rate)", error)
         }
+    }
+
+    /** The rates the screen has at the size it is at now. */
+    @RequiresApi(Build.VERSION_CODES.R)
+    private fun refreshRates(): List<Float> {
+        val display = activity.display ?: return emptyList()
+        val now = display.mode
+        return display.supportedModes
+            .filter { it.physicalWidth == now.physicalWidth && it.physicalHeight == now.physicalHeight }
+            .map { it.refreshRate }
     }
 
     private fun detach() {
