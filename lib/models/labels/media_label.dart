@@ -49,7 +49,8 @@ enum LabelSort {
 /// The icons a label is given, by the name they are kept under.
 const kLabelIcons = <String, (IconData line, IconData bold)>{
   'tag': (IconsaxPlusLinear.tag, IconsaxPlusBold.tag),
-  'clock': (IconsaxPlusLinear.clock, IconsaxPlusBold.clock),
+  // The other way about in the bold set, where the first is the watch.
+  'clock': (IconsaxPlusLinear.clock_1, IconsaxPlusBold.clock),
   'coffee': (IconsaxPlusLinear.coffee, IconsaxPlusBold.coffee),
   'people': (IconsaxPlusLinear.people, IconsaxPlusBold.people),
   'lovely': (IconsaxPlusLinear.lovely, IconsaxPlusBold.lovely),

@@ -17,6 +17,10 @@ abstract class LabelsStorage {
   Future<Map<String, Object?>?> read(String owner);
   Future<void> write(String owner, Map<String, String> stored);
   Future<void> delete(String owner);
+
+  /// What is here cannot be read: it is put away under another name, and not
+  /// written over.
+  Future<void> setAside(String owner);
 }
 
 /// The account's own copy, on the server.
@@ -70,7 +74,14 @@ class LabelsFileStorage implements LabelsStorage {
     final file = await _file(owner);
     if (file == null) return;
     await file.parent.create(recursive: true);
-    await file.writeWhole(jsonEncode(stored));
+    final large = stored.values.fold(0, (length, text) => length + text.length) > _large;
+    await file.writeWhole(large ? await compute(jsonEncode, stored) : jsonEncode(stored));
+  }
+
+  @override
+  Future<void> setAside(String owner) async {
+    final file = await _file(owner);
+    if (file != null && await file.exists()) await file.rename('${file.path}.damaged');
   }
 
   @override
@@ -100,11 +111,20 @@ class _PreferencesStorage implements LabelsStorage {
 
   @override
   Future<void> delete(String owner) => _ref.read(sharedPreferencesProvider).remove(_key(owner));
+
+  @override
+  Future<void> setAside(String owner) async {
+    final preferences = _ref.read(sharedPreferencesProvider);
+    if (preferences.getString(_key(owner)) case final text?) {
+      await preferences.setString('${_key(owner)}.damaged', text);
+      await preferences.remove(_key(owner));
+    }
+  }
 }
 
 Map<String, Object?>? _decode(String text) {
   final value = jsonDecode(text);
-  return value is Map<String, dynamic> ? value : null;
+  return value is Map<String, dynamic> ? value : throw const FormatException('no map of labels');
 }
 
 class _JellyfinRemote implements LabelsRemote {

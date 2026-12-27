@@ -13,6 +13,7 @@ import 'package:chudder/models/labels/media_label.dart';
 import 'package:chudder/providers/labels/labels_provider.dart';
 import 'package:chudder/routes/auto_router.gr.dart';
 import 'package:chudder/screens/labels/label_picker.dart';
+import 'package:chudder/screens/labels/label_row.dart';
 import 'package:chudder/screens/labels/label_screen.dart';
 import 'package:chudder/screens/labels/labels_screen.dart';
 import 'package:chudder/screens/shared/media/components/media_play_button.dart';
@@ -115,5 +116,28 @@ void main() {
     await r.push(const LabelsRoute());
     await r.settle();
     expect((await walkDpad(r.tester)).unreached(find.byType(LabelsScreen)), isEmpty);
+  });
+
+  renderScreen('labels by remote: the last card of a row on Home', sizes: _tv, (r) async {
+    await r.open('/dashboard');
+    final kids = _labels(r).create('Kids');
+    _labels(r).setItems(kids, ['movie-0', 'movie-1'], inside: true);
+    await r.settle();
+    expect(await r.scrollTo(find.byType(LabelRow)), isTrue);
+    final card = find.descendant(of: find.byType(LabelRow), matching: find.byType(PosterImage));
+    focusNodeIn(card.first).requestFocus();
+    await r.settle();
+    for (final left in const [1, 0]) {
+      await _hold(r);
+      for (var i = 0; i < 4 && _around<LookActionRow>()?.title != 'Remove from Kids'; i++) {
+        await press(r, LogicalKeyboardKey.arrowDown);
+      }
+      expect(_around<LookActionRow>()?.title, 'Remove from Kids');
+      await press(r, LogicalKeyboardKey.select);
+      await r.settle();
+      expect(r.container.read(labelsProvider).contents(kids), hasLength(left));
+      expect(_around<PosterImage>(), isNotNull, reason: 'the selection stays on the page, $left left');
+    }
+    expect(find.byType(LabelRow), findsNothing);
   });
 }

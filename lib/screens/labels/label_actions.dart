@@ -44,6 +44,7 @@ class LabelScope extends InheritedWidget {
 VoidCallback setLabelled(ProviderContainer container, String label, LabelTarget target, {required bool inside}) {
   final item = target.item ?? container.read(labelItemsProvider).items[target.id];
   if (inside && item != null) container.read(labelItemsProvider.notifier).seed([item], refresh: true);
+  if (inside && item == null) _putInWatched(container, label, target).ignore();
   return container
       .read(labelsProvider.notifier)
       .setItems(
@@ -59,6 +60,16 @@ VoidCallback setLabelled(ProviderContainer container, String label, LabelTarget 
           ),
         },
       );
+}
+
+/// A show given a label from one of its episodes, which does not say whether
+/// all of it has been watched. If so it is in there to be watched again.
+Future<void> _putInWatched(ProviderContainer container, String label, LabelTarget target) async {
+  final items = container.read(labelItemsProvider.notifier);
+  await items.refresh([target.id]);
+  if (container.read(labelItemsProvider).items[target.id]?.userData.played != true) return;
+  if (container.read(labelsProvider).mark(label, target.id)?.state != LabelMark.inside) return;
+  container.read(labelsProvider.notifier).setItems(label, [target.id], inside: true, seen: {target.id});
 }
 
 /// [setLabelled], and a word about it with the way back. A remote cannot

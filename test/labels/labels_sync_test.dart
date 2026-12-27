@@ -56,10 +56,12 @@ class _Storage implements LabelsStorage {
   final Map<String, Map<String, Object?>> files = {};
   Duration slow = const Duration(milliseconds: 10);
   int writes = 0;
+  bool failing = false;
 
   @override
   Future<Map<String, Object?>?> read(String owner) async {
     await Future<void>.delayed(slow);
+    if (failing) throw Exception('in use');
     return files[owner];
   }
 
@@ -72,6 +74,9 @@ class _Storage implements LabelsStorage {
 
   @override
   Future<void> delete(String owner) async => files.remove(owner);
+
+  @override
+  Future<void> setAside(String owner) async => files['$owner.damaged'] = files.remove(owner)!;
 }
 
 AccountModel _account(String id) => AccountModel(
@@ -293,5 +298,60 @@ void main() {
     await expectLater(storage.read('server.me'), throwsFormatException);
     await storage.delete('server.me');
     expect(folder.listSync(), isEmpty);
+  });
+
+  test('labels past putting back on the server do not keep it writing', () {
+    _run((time) {
+      final server = _Server();
+      final tablet = _Device(server);
+      final old = tablet.labels.create('Old');
+      tablet.put('a', label: old);
+      time.elapse(const Duration(seconds: 1));
+      tablet.labels.delete(old);
+      time.elapse(const Duration(seconds: 10));
+      time.elapse(const Duration(days: 40));
+
+      final phone = _Device(server)..put('film');
+      final writes = server.writes;
+      time.elapse(const Duration(hours: 1));
+      expect(server.writes - writes, 1);
+      expect(phone.labels.waiting, isFalse);
+      expect(LabelBook.decode(server.stored).marks.keys, [kWatchLaterId]);
+    });
+  });
+
+  test('another account taken off this device: gone when the server has it all, kept when not', () {
+    for (final down in [false, true]) {
+      _run((time) {
+        final server = _Server()..down = down;
+        final phone = _Device(server)..put('film');
+        time.elapse(const Duration(seconds: 10));
+        (phone.container.read(userProvider.notifier) as _User).sign('you');
+        time.elapse(const Duration(seconds: 1));
+        phone.labels.forget(_account('me'));
+        time.elapse(const Duration(seconds: 10));
+        expect(phone.storage.files.containsKey('server.me'), down);
+      });
+    }
+  });
+
+  test('a copy that cannot be read is not written over, a damaged one is put aside', () {
+    _run((time) {
+      final storage = _Storage()..failing = true;
+      storage.files['server.me'] = {'labels.v': '1', 'kept': 'yes'};
+      final phone = _Device(_Server(), storage: storage)..put('film');
+      time.elapse(const Duration(minutes: 1));
+      expect(storage.files['server.me']!['kept'], 'yes');
+      expect(phone.inside(kWatchLaterId), ['film']);
+      expect(phone.labels.waiting, isFalse, reason: 'the server has it');
+    });
+    _run((time) {
+      final storage = _Storage();
+      storage.files['server.me'] = {'labels.v': '1', 'labels.list': '{"a"'};
+      _Device(_Server(), storage: storage).put('film');
+      time.elapse(const Duration(minutes: 1));
+      expect(storage.files['server.me.damaged']!['labels.list'], '{"a"');
+      expect(LabelBook.decode(storage.files['server.me']!).contains(kWatchLaterId, 'film'), isTrue);
+    });
   });
 }

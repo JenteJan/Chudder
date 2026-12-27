@@ -654,8 +654,6 @@ class _Layout {
         'resumeAudio': _take(home.resumeAudio),
         'resumeBooks': _take(home.resumeBooks),
         'nextUp': _take(home.nextUp),
-        // The label rows as one: which title is in which is the label's to say.
-        'labels': _take(labelled, labelled.length),
       },
       'views': allLibraries
           ? {
@@ -672,6 +670,8 @@ class _Layout {
     final homePart = described['home'] as Map<String, Object?>;
     homePart['suggestions'] = _rows(home.suggestions);
     homePart['genres'] = _rows(home.genres);
+    // The label rows as one: which title is in which is the label's to say.
+    homePart['labels'] = _take(labelled, labelled.length);
     return described;
   }
 }

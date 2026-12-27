@@ -81,7 +81,14 @@ class _LabelScreenState extends ConsumerState<LabelScreen> {
     final contents = ref.watch(labelContentsProvider(_view));
     // Deleted, here or on another device.
     ref.listen(labelsProvider.select((book) => book.label(widget.labelId) == null), (was, gone) {
-      if (gone && was == false && mounted) context.router.maybePop();
+      if (!gone || was != false || !mounted) return;
+      final router = context.router, page = context.routeData;
+      // Another page may be over this one: that one stays.
+      if (identical(router.current, page) || router.current.matchId == page.matchId) {
+        router.maybePop();
+      } else {
+        router.removeRoute(page);
+      }
     });
     if (contents == null) {
       return DetailScaffold(

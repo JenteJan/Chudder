@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart';
+
 import 'package:clock/clock.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:logging/logging.dart';
@@ -85,16 +87,52 @@ class LabelsNotifier extends Notifier<LabelBook> {
     _writing = null;
     _known = null;
     _confirmed = null;
+    _unread = false;
+    _writtenUnsent = false;
     ref.onDispose(() => _push?.cancel());
     _loaded = owner == null ? Future.value() : _load(owner);
     return LabelBook.empty;
   }
 
+  /// The device's copy could not be reached. It is left as it is: what is in
+  /// it that the server has not heard is there at the next start.
+  bool _unread = false;
+
+  /// Kept with the labels while the server has not heard all of them.
+  static const _unsentKey = 'unsent';
+  bool _writtenUnsent = false;
+
+  /// Past this many characters they are read away from the screen's thread.
+  static const _large = 64 * 1024;
+
+  static Future<LabelBook> _decode(Map<String, Object?> stored) {
+    final size = stored.values.fold(0, (length, text) => length + (text is String ? text.length : 0));
+    return size > _large ? compute(LabelBook.decode, stored) : Future.sync(() => LabelBook.decode(stored));
+  }
+
+  /// A file can be out of reach for a moment - a virus scanner, a backup.
+  Future<Map<String, Object?>?> _read(String owner) async {
+    for (var attempt = 1; ; attempt++) {
+      try {
+        return await ref.read(labelsStorageProvider).read(owner);
+      } on FormatException {
+        rethrow;
+      } catch (_) {
+        if (attempt == 3) rethrow;
+        await Future<void>.delayed(const Duration(milliseconds: 200));
+        if (!_current(owner)) return null;
+      }
+    }
+  }
+
   Future<void> _load(String owner) async {
     try {
-      final stored = await ref.read(labelsStorageProvider).read(owner);
+      final stored = await _read(owner);
       if (!_current(owner)) return;
-      final book = stored == null ? LabelBook.empty : LabelBook.decode(stored).pruned(clock.now());
+      final kept = stored == null ? LabelBook.empty : await _decode(stored);
+      if (!_current(owner)) return;
+      final book = kept.pruned(clock.now());
+      _writtenUnsent = stored?[_unsentKey] != null;
       // Together with what was already tapped while it was being read.
       final both = book.merge(state);
       _written = identical(both, book) ? book : null;
@@ -103,7 +141,15 @@ class LabelsNotifier extends Notifier<LabelBook> {
     } on LaterLabelsException catch (error) {
       _newer = true;
       _log.warning('the labels kept here are left alone: $error');
+    } on FormatException catch (error) {
+      _log.warning('the labels kept here are damaged and put aside: $error');
+      try {
+        await ref.read(labelsStorageProvider).setAside(owner);
+      } catch (_) {
+        _unread = true;
+      }
     } catch (error) {
+      _unread = true;
       _log.warning('the labels kept here could not be read: $error');
     } finally {
       if (_current(owner)) ref.read(labelsReadyProvider.notifier)._set();
@@ -202,20 +248,30 @@ class LabelsNotifier extends Notifier<LabelBook> {
 
   // ---- On this device ----
 
+  static const _drawn = Duration(milliseconds: 40);
+
   LabelBook? _written;
   Future<void>? _writing;
 
   /// Writes the book down here, one write at a time and always the latest.
   void _keep() {
     final owner = _owner;
-    if (owner == null || _newer || _writing != null) return;
+    if (owner == null || _newer || _unread || _writing != null) return;
     // Not before the copy that is here has been read: it would be lost.
     _writing = _loaded
         .then((_) async {
-          while (_current(owner) && !_newer && !identical(_written, state)) {
-            final book = state;
-            await ref.read(labelsStorageProvider).write(owner, book.encode());
-            if (_current(owner)) _written = book;
+          bool behind() => !identical(_written, state) || _writtenUnsent != waiting;
+          while (_current(owner) && !_newer && !_unread && behind()) {
+            // What was tapped is drawn first.
+            await Future<void>.delayed(_drawn);
+            if (!_current(owner)) return;
+            final book = state, unsent = waiting;
+            final text = await book.encodeSlowly();
+            if (!_current(owner)) return;
+            await ref.read(labelsStorageProvider).write(owner, {...text, if (unsent) _unsentKey: '1'});
+            if (!_current(owner)) return;
+            _written = book;
+            _writtenUnsent = unsent;
           }
         })
         .catchError((Object error) {
@@ -287,21 +343,23 @@ class LabelsNotifier extends Notifier<LabelBook> {
         if (known != null && _same(known.stored, stored)) {
           theirs = known.book;
         } else {
-          theirs = LabelBook.decode(stored);
+          theirs = (await _decode(stored)).pruned(clock.now());
+          if (!_current(owner)) return;
           _known = (stored: stored, book: theirs);
         }
-        final both = state.merge(theirs).withoutDoubles(clock.now());
-        if (!identical(both, state)) {
-          state = both;
-          _keep();
-        }
-        if (!state.aheadOf(theirs)) {
-          _confirmed = state;
+        final now = clock.now();
+        final both = state.merge(theirs).withoutDoubles(now).pruned(now);
+        final ahead = both.aheadOf(theirs);
+        if (!ahead) _confirmed = both;
+        if (!identical(both, state)) state = both;
+        _keep();
+        if (!ahead) {
           _retry = _firstRetry;
           return;
         }
 
-        final sent = state.pruned(clock.now()).encode();
+        final sent = await both.encodeSlowly();
+        if (!_current(owner)) return;
         final written = await remote.write({
           for (final entry in stored.entries)
             if (!isLabelBookKey(entry.key) && entry.value != null) entry.key: '${entry.value}',
@@ -338,9 +396,14 @@ class LabelsNotifier extends Notifier<LabelBook> {
     final owner = homeSnapshotOwner(account);
     if (owner == null) return;
     try {
-      if (owner == _owner && waiting) {
-        await sync().timeout(const Duration(seconds: 4), onTimeout: () {});
+      if (owner == _owner) {
+        if (waiting) await sync().timeout(const Duration(seconds: 4), onTimeout: () {});
         if (waiting) return;
+        // A write under way would put it back.
+        await settled();
+      } else if (owner != _owner && (await ref.read(labelsStorageProvider).read(owner))?[_unsentKey] != null) {
+        // Made without a connection, before another account was signed in.
+        return;
       }
       await ref.read(labelsStorageProvider).delete(owner);
     } catch (error) {

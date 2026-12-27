@@ -97,6 +97,7 @@ const _keptWithTheLogin = {
 const _writers = {
   'lib/providers/cast_provider.dart': 'the cast session this computer can rejoin',
   'lib/providers/discovery_consent_provider.dart': 'what this device\'s system was asked',
+  'lib/providers/labels/labels_storage.dart': 'the labels in a browser; they have a sync of their own, LabelsRemote',
   'lib/providers/local_media_provider.dart': 'files on this device',
   'lib/providers/remembered_queue_provider.dart': 'SettingsSection.collectionQueues',
   'lib/providers/settings/language_preferences_provider.dart': 'SettingsSection.languages',

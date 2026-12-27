@@ -2,7 +2,6 @@
 // silent, never taken out of a label because it did not know them, and shown
 // in the label's own order.
 
-
 import 'package:chopper/chopper.dart' as chopper;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -122,6 +121,8 @@ class _NoStorage implements LabelsStorage {
   Future<void> write(String owner, Map<String, String> stored) async {}
   @override
   Future<void> delete(String owner) async {}
+  @override
+  Future<void> setAside(String owner) async {}
 }
 
 late _Library library; // ignore: library_private_types_in_public_api
@@ -358,6 +359,60 @@ void main() {
     await settle();
     expect(container.read(labelItemsProvider).items.length, lessThan(100));
     expect(contents(row(kWatchLaterId)).items, hasLength(kLabelRowItems));
+  });
+
+  test('what the server says anew of a title is seen, and the same again is no news', () async {
+    library.add(0, 3);
+    final mine = labels.create('Samen');
+    labels.setItems(mine, ['f1', 'f2'], inside: true);
+    var told = 0;
+    container.listen(labelContentsProvider(row(mine)), (_, _) => told++);
+    await settle();
+    told = 0;
+    await pool.refresh(['f1', 'f2']);
+    await settle();
+    expect(told, 0);
+    library.films['f1'] = film('f1', played: true);
+    await pool.refresh(['f1', 'f2']);
+    await settle();
+    expect(told, 1);
+    expect(contents(row(mine)).items.firstWhere((item) => item.id == 'f1').userData.played, isTrue);
+  });
+
+  test('a server that fails is not asked for the whole of a large label', () async {
+    library.add(0, 1000);
+    library.down = true;
+    labels.setItems(kWatchLaterId, [for (var i = 0; i < 1000; i++) 'f$i'], inside: true);
+    container.listen(homeLabelsProvider, (_, _) {});
+    await settle(200);
+    expect(library.asked, hasLength(1));
+    expect(container.read(homeLabelsProvider).settled, isTrue);
+  });
+
+  test('a row in an order of its own is fetched once, a daily one only as far as it shows', () async {
+    library.add(0, 600);
+    final byName = labels.create('Op naam', sort: LabelSort.name);
+    labels.setItems(byName, [for (var i = 0; i < 600; i++) 'f$i'], inside: true);
+    container.listen(homeLabelsProvider, (_, _) {});
+    await settle(300);
+    expect(library.asked, hasLength(5));
+    pool.trim();
+    await settle(100);
+    expect(library.asked, hasLength(5), reason: 'nothing it needs was let go of');
+    await pool.refreshHome();
+    expect(library.asked, hasLength(6), reason: 'only what is on screen again');
+
+    library.asked.clear();
+    labels.setSort(byName, LabelSort.daily);
+    final fresh = labels.create('Vandaag', sort: LabelSort.daily);
+    library.add(600, 1200);
+    labels.setItems(fresh, [for (var i = 600; i < 1200; i++) 'f$i'], inside: true);
+    await settle(300);
+    expect(library.asked, hasLength(1));
+    expect(ids(row(fresh)), hasLength(kLabelRowItems));
+    container.listen(labelContentsProvider(whole(fresh)), (_, _) {});
+    await settle(300);
+    expect(ids(whole(fresh)).take(kLabelRowItems), ids(row(fresh)), reason: 'the row is the top of the page');
   });
 }
 

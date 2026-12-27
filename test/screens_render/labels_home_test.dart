@@ -39,6 +39,9 @@ class _Storage implements LabelsStorage {
 
   @override
   Future<void> delete(String owner) async => _files.remove(owner);
+
+  @override
+  Future<void> setAside(String owner) async => _files['$owner.damaged'] = _files.remove(owner)!;
 }
 
 /// Three labels of a few films each.

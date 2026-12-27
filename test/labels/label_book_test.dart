@@ -207,4 +207,31 @@ void main() {
     print('writing them out: ${watch.elapsedMicroseconds} us');
     expect(watch.elapsedMilliseconds, lessThan(1000));
   });
+
+  test('two labels made one: what was in either is in it, but for what was taken out since', () {
+    var book = _named(_named(LabelBook.empty, 'a', 'Kids', 0), 'b', 'Children', 1);
+    book = _in(_in(book, 'a', 'film', 2), 'b', 'film', 3);
+    book = book.withMarks('b', {'film': LabelMark.removed}, _at(4)).merging('a', 'b', _at(10));
+    expect(_items(book, 'b'), ['film']);
+    book = book.withMarks('b', {'film': LabelMark.removed}, _at(12)).withoutDoubles(_at(13));
+    expect(_items(book, 'b'), isEmpty);
+  });
+
+  test('each put into the other on two devices: the older one stays, with everything', () {
+    var book = _named(_named(LabelBook.empty, 'a', 'Kids', 0), 'b', 'Children', 1);
+    book = _in(_in(book, 'a', 'one', 2), 'b', 'two', 3);
+    final phone = book.merging('a', 'b', _at(10)), tv = book.merging('b', 'a', _at(11));
+    for (final both in [phone.merge(tv).withoutDoubles(_at(20)), tv.merge(phone).withoutDoubles(_at(30))]) {
+      expect(both.labels.where((label) => !label.isWatchLater), hasLength(1));
+      expect(_items(both, both.labels.last.id).toSet(), {'one', 'two'});
+    }
+  });
+
+  test('written out a little at a time it says the same', () async {
+    final all = {for (var i = 0; i < 3000; i++) 'i$i "': i % 3};
+    LabelBook book() => LabelBook.empty.withMarks('a', all, _at(1)).withTitles({
+      for (final item in all.keys) item: LabelTitle({'n': 'Film $item'}),
+    });
+    expect(await book().encodeSlowly(), book().encode());
+  });
 }

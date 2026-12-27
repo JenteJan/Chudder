@@ -343,9 +343,9 @@ class LabelBook {
   /// other - as one: the older of them, with what was in both. Every device
   /// comes to the same one by itself.
   LabelBook withoutDoubles(DateTime now) {
-    var book = this;
+    var book = _uncycled(now);
     final first = <String, String>{};
-    for (final label in labels) {
+    for (final label in book.labels) {
       if (label.name == null) continue;
       final keep = first.putIfAbsent(foldLabelName(label.name!), () => label.id);
       if (keep == label.id) continue;
@@ -365,15 +365,59 @@ class LabelBook {
 
   /// What was put in a label that has become part of another goes to that
   /// one, also from a device that had not heard of it yet.
+  ///
+  /// What was in either is in both together: a removal from one of them counts
+  /// only when it was made since. Removals go first and the labels by their
+  /// ids, so every device comes to the same.
   LabelBook _forwarded() {
-    var marks = this.marks;
-    for (final id in records.keys) {
-      final target = _target(id);
-      final entries = marks[id];
-      if (target == id || entries == null) continue;
-      marks = _mergeMaps(marks, {target: entries}, (a, b) => b.beats(a));
+    final parts = [
+      for (final id in records.keys.sorted((a, b) => a.compareTo(b)))
+        if (marks[id] case final entries? when _target(id) != id)
+          (into: _target(id), entries: entries, since: records[id]![LabelFields.mergedInto]!.at),
+    ];
+    if (parts.isEmpty) return this;
+    final changed = <String, Map<String, LabelMark>>{};
+    void put(String label, String item, LabelMark mark) {
+      final there = changed[label]?[item] ?? marks[label]?[item];
+      if (mark.beats(there)) (changed[label] ??= {...?marks[label]})[item] = mark;
     }
-    return identical(marks, this.marks) ? this : _with(marks: marks);
+
+    for (final part in parts) {
+      part.entries.forEach((item, mark) {
+        if (!mark.isIn && mark.at > part.since) put(part.into, item, mark);
+      });
+    }
+    for (final part in parts) {
+      part.entries.forEach((item, mark) {
+        if (!mark.isIn) return;
+        final there = changed[part.into]?[item] ?? marks[part.into]?[item];
+        final back = there != null && !there.isIn && there.at <= part.since;
+        put(part.into, item, back ? LabelMark(math.max(part.since, there.at + 1), mark.state, mark.rest) : mark);
+      });
+    }
+    return changed.isEmpty ? this : _with(marks: {...marks, ...changed});
+  }
+
+  /// Two labels each put into the other, on two devices that did not know:
+  /// the older one is there again, and has it all.
+  LabelBook _uncycled(DateTime now) {
+    var book = this;
+    for (final id in records.keys) {
+      final ring = <String>{};
+      String? at = id;
+      while (at != null && ring.add(at)) {
+        final fields = book.records[at];
+        final next = fields?[LabelFields.mergedInto]?.value;
+        at = fields?[LabelFields.deleted]?.value != null && next is String ? next : null;
+      }
+      if (at != id) continue;
+      final keep = ring.map((id) => MediaLabel.of(id, records[id]!)).sorted((a, b) {
+        final made = a.created.compareTo(b.created);
+        return made != 0 ? made : a.id.compareTo(b.id);
+      }).first;
+      book = book.withFields(keep.id, {LabelFields.deleted: null, LabelFields.mergedInto: null}, now);
+    }
+    return book;
   }
 
   String _target(String id) {
@@ -440,6 +484,30 @@ class LabelBook {
       }),
     _titlesKey: _texts[titles] ??= jsonEncode({for (final title in titles.entries) title.key: title.value.json}),
   };
+
+  /// [encode], a little at a time: thousands of titles take longer to write
+  /// out than a frame lasts, and nobody waits for it.
+  Future<Map<String, String>> encodeSlowly() async {
+    for (final entries in marks.values) {
+      if (_texts[entries] == null) _texts[entries] = await _inParts(entries, (mark) => mark.toJson());
+    }
+    _texts[titles] ??= await _inParts(titles, (title) => title.json);
+    return encode();
+  }
+
+  static Future<String> _inParts<V>(Map<String, V> map, Object? Function(V value) json) async {
+    final text = StringBuffer('{');
+    var written = 0;
+    for (final MapEntry(:key, :value) in map.entries) {
+      if (written > 0) text.write(',');
+      text
+        ..write(jsonEncode(key))
+        ..write(':')
+        ..write(jsonEncode(json(value)));
+      if (++written % 400 == 0) await Future<void>.delayed(Duration.zero);
+    }
+    return (text..write('}')).toString();
+  }
 
   /// The book [stored] holds; [empty] when it holds none.
   ///

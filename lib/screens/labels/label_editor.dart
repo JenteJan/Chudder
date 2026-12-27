@@ -168,7 +168,7 @@ class _LabelEditorState extends ConsumerState<_LabelEditor> {
               if (!fresh && taken != null && id != kWatchLaterId)
                 LookActionRow(
                   title: l10n.labelMergeInto(taken.title(context)),
-                  leading: const Icon(IconsaxPlusLinear.arrow_right_3),
+                  leading: const Icon(IconsaxPlusLinear.tag),
                   onTap: () => _merge(taken),
                 ),
               LookSectionLabel(l10n.labelIcon),

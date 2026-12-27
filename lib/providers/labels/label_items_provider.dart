@@ -10,6 +10,7 @@ import 'package:chudder/jellyfin/jellyfin_open_api.swagger.dart';
 import 'package:chudder/models/item_base_model.dart';
 import 'package:chudder/models/labels/label_book.dart';
 import 'package:chudder/models/labels/label_contents.dart';
+import 'package:chudder/models/labels/media_label.dart';
 import 'package:chudder/providers/api_provider.dart';
 import 'package:chudder/providers/connectivity_provider.dart';
 import 'package:chudder/providers/home_snapshot_provider.dart';
@@ -48,24 +49,38 @@ final labelContentsProvider = Provider.autoDispose.family<LabelContents?, LabelV
 });
 
 /// The labels with a row on Home.
-final homeLabelsProvider = Provider<HomeLabels>((ref) {
-  final ready = ref.watch(labelsReadyProvider);
-  ref.watch(labelsProvider.select((book) => book.records));
-  final labels = ref.read(labelsProvider).labels.where((label) => label.onHome);
-  final filled = <String>[];
-  var settled = ready;
-  for (final label in labels) {
-    final (some, loading) = ref.watch(
-      labelContentsProvider((
-        id: label.id,
-        row: true,
-      )).select((contents) => (contents?.items.isNotEmpty ?? false, contents?.loading ?? false)),
-    );
-    if (some) filled.add(label.id);
-    if (loading && !some) settled = false;
+final homeLabelsProvider = NotifierProvider<HomeLabelsNotifier, HomeLabels>(HomeLabelsNotifier.new);
+
+class HomeLabelsNotifier extends Notifier<HomeLabels> {
+  String? _owner;
+  bool _settled = false;
+
+  @override
+  HomeLabels build() {
+    final owner = ref.watch(labelsOwnerProvider);
+    if (owner != _owner) _settled = false;
+    _owner = owner;
+    final ready = ref.watch(labelsReadyProvider);
+    ref.watch(labelsProvider.select((book) => book.records));
+    final labels = ref.read(labelsProvider).labels.where((label) => label.onHome);
+    final filled = <String>[];
+    var settled = ready;
+    for (final label in labels) {
+      final (some, loading) = ref.watch(
+        labelContentsProvider((
+          id: label.id,
+          row: true,
+        )).select((contents) => (contents?.items.isNotEmpty ?? false, contents?.loading ?? false)),
+      );
+      if (some) filled.add(label.id);
+      if (loading && !some) settled = false;
+    }
+    // Once the rows under them are there they stay: a label that comes from
+    // another device does not take them away again.
+    _settled = _settled || settled;
+    return HomeLabels(filled, settled: _settled);
   }
-  return HomeLabels(filled, settled: settled);
-});
+}
 
 @immutable
 class HomeLabels {
@@ -106,6 +121,9 @@ class LabelItems extends Notifier<LabelItemsState> {
   final Set<String> _queue = {};
   final Set<String> _asked = {};
   final Set<String> _searched = {};
+
+  /// What the server said of each title here, in short.
+  final Map<String, int> _said = {};
   HeardUserData _heard = HeardUserData();
   bool _planned = false;
 
@@ -122,6 +140,7 @@ class LabelItems extends Notifier<LabelItemsState> {
     _queue.clear();
     _asked.clear();
     _searched.clear();
+    _said.clear();
     _heard = HeardUserData();
     listenToUserData(ref, _hear);
     // The connection was gone for a moment only.
@@ -167,12 +186,13 @@ class LabelItems extends Notifier<LabelItemsState> {
   /// Every title now in a row on Home, asked for again - and those the server
   /// did not have, which may be back.
   Future<void> refreshHome() {
-    final ids = {..._onHome(), ...state.missing};
+    final ids = {..._onHome(shown: true), ...state.missing};
     return ids.isEmpty ? Future.value() : refresh(ids);
   }
 
-  /// Every title a row on Home is worked out from.
-  Set<String> _onHome() {
+  /// Every title a row on Home is worked out from - or, of the rows in an
+  /// order of their own, only what is [shown].
+  Set<String> _onHome({bool shown = false}) {
     final book = ref.read(labelsProvider);
     final now = clock.now();
     final ids = <String>{};
@@ -180,8 +200,10 @@ class LabelItems extends Notifier<LabelItemsState> {
       final row = LabelContents.of(book, label, state, now, limit: kLabelRowItems);
       ids
         ..addAll(row.items.map((item) => item.id))
-        ..addAll(row.watched.map((item) => item.id))
+        ..addAll((shown ? row.watched.take(kLabelRowRequest) : row.watched).map((item) => item.id))
         ..addAll(row.wanted);
+      if (shown || label.sort == LabelSort.added || label.sort == LabelSort.daily) continue;
+      ids.addAll(book.contents(label.id).take(kLabelRowSorted).map((entry) => entry.key));
     }
     return ids;
   }
@@ -220,6 +242,7 @@ class LabelItems extends Notifier<LabelItemsState> {
       missing: state.missing,
       failed: state.failed,
     );
+    _said.removeWhere((id, _) => !shown.contains(id));
   }
 
   void _plan() {
@@ -287,10 +310,25 @@ class LabelItems extends Notifier<LabelItemsState> {
       return;
     }
     final asked = ids.toSet();
+    final said = {for (final source in sources) source.id ?? '': source.hashCode};
+    // The same again stays the one that is here, and is no news to anybody.
+    ItemBaseModel newest(ItemBaseModel item) {
+      final here = state.items[item.id];
+      final same =
+          here != null &&
+          said[item.id] != null &&
+          said[item.id] == _said[item.id] &&
+          here.userData.played == item.userData.played &&
+          here.userData.isFavourite == item.userData.isFavourite &&
+          here.userData.progress == item.userData.progress;
+      return same ? here : item;
+    }
+
     final found = {
       for (final item in _heard.since(moment).over(items))
-        if (asked.contains(item.id)) item.id: item,
+        if (asked.contains(item.id)) item.id: newest(item),
     };
+    _said.addAll(said);
     final gone = asked.difference(found.keys.toSet());
     state = LabelItemsState(
       items: {
@@ -313,6 +351,11 @@ class LabelItems extends Notifier<LabelItemsState> {
       for (final source in sources)
         if (source.id case final id? when found.containsKey(id)) id: _title(source),
     });
+    // In its own time: nobody waits for these.
+    _searchForAll(gone, current).ignore();
+  }
+
+  Future<void> _searchForAll(Set<String> gone, bool Function() current) async {
     for (final id in gone) {
       if (!current()) return;
       await _searchFor(id, current);

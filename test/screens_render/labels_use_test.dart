@@ -130,4 +130,15 @@ void main() {
     await _tap(r, find.text('Restore'));
     expect(r.container.read(labelsProvider).contents(kids).single.key, 'movie-1');
   });
+
+  renderScreen('labels: deleted from the page over its own', sizes: _sizes, (r) async {
+    await r.open('/dashboard');
+    final kids = _labels(r).create('Kids');
+    await r.push(LabelRoute(labelId: kids));
+    await r.push(const LabelsRoute());
+    _labels(r).delete(kids);
+    await r.settle();
+    expect(find.byType(LabelsScreen), findsOneWidget, reason: 'the page on top stays');
+    expect(find.byType(LabelScreen, skipOffstage: false), findsNothing, reason: 'the one under it does not');
+  });
 }

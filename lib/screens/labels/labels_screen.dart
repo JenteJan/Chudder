@@ -58,7 +58,8 @@ class LabelsScreen extends ConsumerWidget {
     return DetailScaffold(
       label: l10n.labelsMine,
       onRefresh: () async {
-        await ref.read(labelsProvider.notifier).sync();
+        // Heard of as it comes: the page is here without it.
+        ref.read(labelsProvider.notifier).sync().ignore();
         await ref.read(labelItemsProvider.notifier).refreshHome();
       },
       content: (context, padding) => Padding(

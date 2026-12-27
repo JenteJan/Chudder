@@ -6,6 +6,7 @@ import 'package:chudder/models/items/item_shared_models.dart';
 import 'package:chudder/models/items/season_model.dart';
 import 'package:chudder/models/labels/label_book.dart';
 import 'package:chudder/models/labels/media_label.dart';
+import 'package:chudder/models/local_media/local_media_entry.dart';
 
 /// How many titles a label's row on Home shows; the rest is on its page.
 const kLabelRowItems = 12;
@@ -16,6 +17,15 @@ const kLabelRowRequest = 24;
 
 /// And how many at a time once most of those turned out to be watched.
 const kLabelRowRequestMore = 100;
+
+/// And once most turned out not to be there at all: offline, with a few of a
+/// large label's titles on the device.
+const kLabelRowRequestMost = 1000;
+
+/// How many titles a row on Home in an order of their own - by name, by year -
+/// is worked out from, the last ones put in: each has to be here before the
+/// first one is known. The page goes by all of them.
+const kLabelRowSorted = 500;
 
 /// What is known of the titles in labels, by id.
 @immutable
@@ -71,15 +81,26 @@ class LabelContents {
   /// The contents of [label] in [book], as far as [known] has them. With a
   /// [limit] only as much is looked at, and asked for, as a row needs.
   factory LabelContents.of(LabelBook book, MediaLabel label, LabelItemsState known, DateTime now, {int? limit}) {
-    final entries = book.contents(label.id);
-    // Only by when it was put in is known beforehand what comes first.
-    final cut = label.sort == LabelSort.added ? limit : null;
+    final all = book.contents(label.id);
+    var entries = all;
+    // By when it was put in, and by the day, is known beforehand what comes
+    // first.
+    final cut = label.sort == LabelSort.added || label.sort == LabelSort.daily ? limit : null;
+    if (cut != null && label.sort == LabelSort.daily) {
+      final place = {for (final entry in all) entry.key: _dailyPlace(entry.key, now)};
+      entries = [...all]..sort((a, b) => place[a.key]!.compareTo(place[b.key]!));
+    } else if (limit != null && cut == null && all.length > kLabelRowSorted) {
+      entries = all.sublist(0, kLabelRowSorted);
+    }
     final shown = <ItemBaseModel>[], watched = <ItemBaseModel>[], wanted = <String>[];
-    var failed = false, more = false;
+    var failed = false, more = entries.length < all.length, missing = 0;
     for (final MapEntry(key: id, value: mark) in entries) {
-      if (cut != null &&
-          (shown.length >= cut ||
-              wanted.length >= (watched.length < kLabelRowItems ? kLabelRowRequest : kLabelRowRequestMore))) {
+      final enough = missing >= kLabelRowRequest
+          ? kLabelRowRequestMost
+          : watched.length < kLabelRowItems
+          ? kLabelRowRequest
+          : kLabelRowRequestMore;
+      if (cut != null && (shown.length >= cut || wanted.length >= enough)) {
         more = true;
         break;
       }
@@ -88,7 +109,10 @@ class LabelContents {
         (hides(label, mark, item.userData) ? watched : shown).add(item);
       } else if (known.failed.contains(id)) {
         failed = true;
-      } else if (!known.missing.contains(id)) {
+      } else if (known.missing.contains(id)) {
+        missing++;
+      } else if (cut == null || !failed) {
+        // With no answer to the first ones a row does not go on to the next.
         wanted.add(id);
       }
     }
@@ -102,7 +126,7 @@ class LabelContents {
       wanted: wanted,
       failed: failed,
       more: more || long,
-      marked: entries.length,
+      marked: all.length,
     );
   }
 
@@ -165,7 +189,10 @@ class LabelContents {
     final local = now.toLocal();
     var hash = 0x811c9dc5;
     for (final unit in '$id${local.year}-${local.month}-${local.day}'.codeUnits) {
-      hash = ((hash ^ unit) * 0x01000193) & 0xffffffff;
+      // Times 0x01000193 in two parts: whole it is more than a number in a
+      // browser holds.
+      hash ^= unit;
+      hash = (hash * 0x193 + (hash & 0xff) * 0x1000000) & 0xffffffff;
     }
     return hash;
   }
@@ -177,9 +204,18 @@ class LabelContents {
       other.failed == failed &&
       other.more == more &&
       other.marked == marked &&
-      listEquals(other.items, items) &&
-      listEquals(other.watched, watched) &&
+      _identical(other.items, items) &&
+      _identical(other.watched, watched) &&
       listEquals(other.wanted, wanted);
+
+  /// Two of one title are equal, also when one of them has been watched since.
+  static bool _identical(List<ItemBaseModel> a, List<ItemBaseModel> b) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (!identical(a[i], b[i])) return false;
+    }
+    return true;
+  }
 
   @override
   int get hashCode => Object.hash(label, failed, more, marked, items.length, watched.length, wanted.length);
@@ -201,8 +237,10 @@ class LabelTarget {
   /// Whether it is the show of what was asked about.
   final bool ofShow;
 
-  /// Null for what takes no labels: music, books, people, channels.
+  /// Null for what takes no labels: music, books, people, channels, and files
+  /// of this device that the server does not know.
   static LabelTarget? of(ItemBaseModel item) => switch (item) {
+    _ when isLocalMediaId(item.id) => null,
     EpisodeModel(:final parentId?, :final seriesName) => LabelTarget(
       id: parentId,
       name: seriesName ?? item.name,
