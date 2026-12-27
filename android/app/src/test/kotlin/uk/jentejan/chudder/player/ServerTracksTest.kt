@@ -45,6 +45,15 @@ class ServerTracksTest {
     }
 
     @Test
+    fun `sound is found by its place in the film, whichever decoder it is with`() {
+        val film = film(PlaybackType.DIRECT, emptyList())
+        val ac3 = InternalTrack(1, 0, 0, "", "3", place = 2)
+        val trueHd = InternalTrack(2, 0, 0, "", "2", place = 1)
+        assertEquals(trueHd, film.findAudio(listOf(ac3, trueHd), 1))
+        assertEquals(ac3, film.findAudio(listOf(ac3, trueHd), 2))
+    }
+
+    @Test
     fun `subtitles inside a converted film are loaded as files, and found by name`() {
         val film = film(PlaybackType.TRANSCODED, listOf(sub(3, url = "3.srt"), sub(4), sub(5, external = true, url = "5.srt")))
         assertEquals(listOf(3L, 5L), film.subtitleFiles().map { it.index })

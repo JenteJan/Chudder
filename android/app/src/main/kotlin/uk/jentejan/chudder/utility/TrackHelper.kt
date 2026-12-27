@@ -17,6 +17,12 @@ data class InternalTrack(
     val trackIndex: Int,
     val label: String,
     val id: String? = null,
+    /**
+     * Where it is among the film's own tracks. Media3 lists them a decoder at
+     * a time: an AC-3 track comes before the TrueHD one in front of it, which
+     * FFmpeg decodes.
+     */
+    val place: Int = 0,
 )
 
 @OptIn(UnstableApi::class)
@@ -40,6 +46,7 @@ fun ExoPlayer.getAudioTracks(): List<InternalTrack> {
                         trackIndex = trackIndex,
                         label = format.label ?: format.language ?: "Audiotrack: $trackIndex",
                         id = format.id,
+                        place = currentTrackGroups.indexOf(group),
                     )
                 )
             }
@@ -110,6 +117,7 @@ fun ExoPlayer.getSubtitleTracks(): List<InternalTrack> {
                         trackIndex = trackIndex,
                         label = format.label ?: format.language ?: "Subtitletrack: $trackIndex",
                         id = format.id,
+                        place = currentTrackGroups.indexOf(group),
                     )
                 )
             }
@@ -206,12 +214,12 @@ internal fun PlayableData.findSubtitle(tracks: List<InternalTrack>, index: Long)
     tracks.firstOrNull { it.givenId == subtitleFileId(index) }?.let { return it }
     if (isTranscoded) return null
     val place = subtitleTracks.filter { it.index >= 0 && !it.external }.indexOfFirst { it.index == index }
-    return tracks.filter { it.givenId?.startsWith(SUBTITLE_FILE) != true }.getOrNull(place)
+    return tracks.filter { it.givenId?.startsWith(SUBTITLE_FILE) != true }.sortedBy { it.place }.getOrNull(place)
 }
 
 /** The player's track among [tracks] for the server's audio [index]: by its place in the film. */
 internal fun PlayableData.findAudio(tracks: List<InternalTrack>, index: Long): InternalTrack? =
-    tracks.getOrNull(audioTracks.filter { it.index >= 0 }.indexOfFirst { it.index == index })
+    tracks.sortedBy { it.place }.getOrNull(audioTracks.filter { it.index >= 0 }.indexOfFirst { it.index == index })
 
 /** Plays the server's audio [index] (-1: none); false when the player has no such track. */
 fun ExoPlayer.playServerAudio(data: PlayableData, index: Long): Boolean {
