@@ -263,6 +263,16 @@ class PlaybackModel {
             );
 }
 
+/// [playing] in a newer list of the same film's subtitles: by its file, else
+/// its name, and by what it was called where the server lists no path.
+SubStreamModel? sameSubtitleFile(SubStreamModel? playing, List<SubStreamModel> fresh) {
+  if (playing == null || playing.index < 0) return null;
+  final path = playing.path ?? '';
+  return (path.isEmpty ? null : fresh.firstWhereOrNull((sub) => sub.path == path && sub.isExternal)) ??
+      (playing.fileName.isEmpty ? null : fresh.firstWhereOrNull((sub) => sub.fileName == playing.fileName)) ??
+      fresh.firstWhereOrNull((sub) => sub.isExternal == playing.isExternal && sub.displayTitle == playing.displayTitle);
+}
+
 final playbackModelHelper = Provider<PlaybackModelHelper>((ref) {
   return PlaybackModelHelper(ref: ref);
 });
@@ -1338,7 +1348,6 @@ class PlaybackModelHelper {
     Duration retryDelay = const Duration(seconds: 2),
   }) async {
     if (playbackModel is OfflinePlaybackModel || playbackModel is TvPlaybackModel) return null;
-    if (ref.read(videoPlayerProvider).isCasting) return null;
     final userId = ref.read(userProvider)?.id;
     if (userId == null || userId.isEmpty) return null;
     final current = playbackModel.mediaStreams;
@@ -1387,12 +1396,23 @@ class PlaybackModelHelper {
       if (added.isNotEmpty || isLast) {
         final latest = ref.read(playBackModel);
         if (latest != null && latest.item.id == playbackModel.item.id) {
-          ref.read(playBackModel.notifier).update((_) => latest.replaceSubtitles(fresh));
+          _relistSubtitles(latest, fresh);
         }
         return added;
       }
     }
     return const [];
+  }
+
+  /// Shows [fresh] as the subtitles of [playback], with the track that is on
+  /// under the number it has now: a file more or less moves those after it.
+  /// A device cast to is told too, for the next stream it asks for.
+  void _relistSubtitles(PlaybackModel playback, List<SubStreamModel> fresh) {
+    final on = playback.mediaStreams?.defaultSubStreamIndex;
+    final playing = playback.subStreams?.firstWhereOrNull((sub) => sub.index == on);
+    final again = sameSubtitleFile(playing, fresh);
+    ref.read(playBackModel.notifier).update((_) => playback.replaceSubtitles(fresh, selectedIndex: again?.index));
+    ref.read(videoPlayerProvider).subtitlesRelisted(from: again == null ? null : playing?.index, to: again?.index);
   }
 
   /// Re-lists an item's subtitles after one of its files was deleted, and
@@ -1414,7 +1434,6 @@ class PlaybackModelHelper {
     Duration retryDelay = const Duration(milliseconds: 1200),
   }) async {
     if (playbackModel is OfflinePlaybackModel || playbackModel is TvPlaybackModel) return false;
-    if (ref.read(videoPlayerProvider).isCasting) return false;
     final userId = ref.read(userProvider)?.id;
     if (userId == null || userId.isEmpty) return false;
 
@@ -1449,19 +1468,7 @@ class PlaybackModelHelper {
           : fresh.any((sub) => sub.index == deletedIndex);
       if (stillListed) continue;
 
-      // The playing track may have moved: find it again by its own file, and
-      // fall back to what it was called when the server lists no path.
-      final playing = current.currentSubStream;
-      int? movedTo;
-      if (playing != null && playing.index != SubStreamModel.no().index) {
-        final again =
-            fresh.firstWhereOrNull((sub) => playing.fileName.isNotEmpty && sub.fileName == playing.fileName) ??
-                fresh.firstWhereOrNull(
-                    (sub) => sub.isExternal == playing.isExternal && sub.displayTitle == playing.displayTitle);
-        movedTo = again?.index;
-      }
-
-      ref.read(playBackModel.notifier).update((state) => state?.replaceSubtitles(fresh, selectedIndex: movedTo));
+      _relistSubtitles(ref.read(playBackModel) ?? latest, fresh);
       return true;
     }
     return false;

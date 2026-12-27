@@ -1016,6 +1016,7 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
     // Before the handoff: a receiver that carries on to its next queued item
     // straight away must find the app listening.
     if (player is ServerItemPlayer) (player as ServerItemPlayer).onReceiverChangedItem = _followReceiver;
+    if (player is ServerItemPlayer) (player as ServerItemPlayer).reportedTracks.onReported = showReportedTracks;
     if (player is BringsPictureBack) {
       (player as BringsPictureBack).onBringingBack = () {
         if (mounted && !_unseen) tellBringingBack(name);
@@ -1139,6 +1140,33 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
     duration: const Duration(seconds: 10),
     tag: 'castFeed',
   );
+
+  /// Another track picked on the device is the one shown here. Not when the
+  /// app has just been asked for one itself, nor where the numbers would mean
+  /// something else: another version of the film.
+  @visibleForTesting
+  bool showReportedTracks(DeviceTracks tracks) {
+    final model = ref.read(playBackModel);
+    final streams = model?.mediaStreams;
+    if (model == null || streams == null || model.item.id != tracks.itemId) return false;
+    if (tracks.mediaSourceId case final source? when source != model.mediaSourceId) return false;
+    if (ref.read(trackSwitchProvider).itemId != null) return false;
+    final audio = streams.audioStreams.any((stream) => stream.index == tracks.audio && stream.index >= 0)
+        ? tracks.audio
+        : streams.defaultAudioStreamIndex;
+    // Not said is not off: only -1 is.
+    final subtitle = tracks.subtitle == -1 || streams.subStreams.any((stream) => stream.index == tracks.subtitle)
+        ? tracks.subtitle
+        : streams.defaultSubStreamIndex;
+    // A file of this device shows as off there, and is back on here after it.
+    final sameSubtitle = (subtitle ?? -1) == serverSubtitleIndex(streams.defaultSubStreamIndex);
+    if (audio == streams.defaultAudioStreamIndex && sameSubtitle) return true;
+    _log.info('The device plays audio ${tracks.audio} / subtitle ${tracks.subtitle}: shown here too');
+    ref.read(playBackModel.notifier).update(
+      (now) => now == null ? now : withTracks(now, audio, sameSubtitle ? streams.defaultSubStreamIndex : subtitle) ?? now,
+    );
+    return true;
+  }
 
   /// The receiver started another item by itself — the next one of its queue
   /// when one ended (also with this app closed, in which case this runs when

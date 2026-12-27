@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 
+import 'package:clock/clock.dart';
 import 'package:flutter/widgets.dart' show ImageProvider;
 
 import 'package:flutter_chrome_cast/entities/cast_device.dart';
@@ -206,6 +207,9 @@ abstract class RemotePlayer implements SaysVolumeControl {
 /// under remote control. The app hands it an item with its queue and tracks,
 /// follows it when it moves on by itself, and picks up what it already plays.
 abstract class ServerItemPlayer implements RemotePlayer {
+  /// The tracks the device says it plays, for the app to show those.
+  ReportedTracks get reportedTracks;
+
   /// Called when the device moves to another item by itself - the next in its
   /// queue after one ended, or a skip there - so the app can show what really
   /// plays. The app answers by pointing the player at it ([updateItem]).
@@ -232,4 +236,32 @@ abstract class ServerItemPlayer implements RemotePlayer {
   /// The item the device reports it plays, or null when it plays nothing
   /// within [timeout] (used to pick up a running playback).
   Future<String?> waitForNowPlayingItem(Duration timeout);
+}
+
+/// What a device says it plays; a track null where it says nothing of it.
+typedef DeviceTracks = ({String itemId, String? mediaSourceId, int? audio, int? subtitle});
+
+/// Hands on the tracks a device reports when they are news: someone there
+/// picked another. What it said before a pick made here is not, however long
+/// it goes on saying it, and nor is anything just after one: a tick put back
+/// for a moment looks like a pick that failed.
+class ReportedTracks {
+  /// Shows them. False when they are not of what the app shows, or not now:
+  /// they are news still.
+  bool Function(DeviceTracks tracks)? onReported;
+
+  @visibleForTesting
+  static const hold = Duration(seconds: 5);
+
+  DeviceTracks? _known;
+  DateTime? _heldUntil;
+
+  /// This app sent the device a track, or an item with its tracks.
+  void sent() => _heldUntil = clock.now().add(hold);
+
+  void reported(DeviceTracks tracks) {
+    if (tracks == _known) return;
+    if (_heldUntil case final until? when clock.now().isBefore(until)) return;
+    if (onReported?.call(tracks) ?? false) _known = tracks;
+  }
 }

@@ -70,6 +70,11 @@ abstract class BasePlayer {
   /// device that is sent a stream plays the sound in it.
   bool get canTurnAudioOff => true;
 
+  /// The server's list of the film's subtitles was read again: the track that
+  /// is on, [from], is number [to] now. Null when none is on or it is not
+  /// known. For a player that asks for its next stream by these numbers.
+  void subtitlesRelisted({int? from, int? to}) {}
+
   /// Whether [setSubtitleTiming] retimes the subtitles. Only mpv can; for
   /// the other backends the app draws them itself while they are retimed.
   bool get supportsSubtitleDelay => false;

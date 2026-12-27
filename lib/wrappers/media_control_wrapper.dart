@@ -2488,6 +2488,8 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
     return index;
   }
 
+  void subtitlesRelisted({int? from, int? to}) => _player?.subtitlesRelisted(from: from, to: to);
+
   /// The subtitle on the screen when [chosen] is the one picked: none for a
   /// file kept on this device while another one plays.
   SubStreamModel? shownSubtitle(SubStreamModel? chosen) => isCasting && (chosen?.isLocalFile ?? false) ? null : chosen;

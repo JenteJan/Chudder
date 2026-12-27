@@ -273,6 +273,13 @@ class CastMediaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPl
   bool get canTurnAudioOff => false;
 
   @override
+  void subtitlesRelisted({int? from, int? to}) {
+    // Any other number may be of another file now.
+    _textTrack = from != null && _textTrack == from ? to : null;
+    if (from != null && to != null && _subtitleStreamIndex == from) _subtitleStreamIndex = to;
+  }
+
+  @override
   Future<void> init(VideoPlayerSettingsModel settings) async {
     _subs.add(_link.status.listen(_onStatus));
     _subs.add(

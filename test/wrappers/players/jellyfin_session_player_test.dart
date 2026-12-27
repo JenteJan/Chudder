@@ -4,6 +4,7 @@
 
 import 'dart:async';
 
+import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:chudder/jellyfin/jellyfin_open_api.swagger.dart';
@@ -109,6 +110,8 @@ const _browser = JellyfinSessionTarget(
 Map<String, dynamic> _stub(String id) => {'Id': id, 'Name': id, 'Type': 'Episode', 'MediaType': 'Video'};
 
 Future<void> _settle() => Future<void>.delayed(const Duration(milliseconds: 10));
+
+class _NoPlaybackModel extends Fake implements PlaybackModel {}
 
 void main() {
   late _FakeLink link;
@@ -397,6 +400,41 @@ void main() {
     link.session(_session(item: 'ep-2', position: 3));
     await _settle();
     expect(followed, ['ep-2']);
+  });
+
+  test('the tracks it is on are told, but not the old one just after another was picked here', () {
+    fakeAsync((async) {
+      final player = playerFor(_pc);
+      final told = <(int?, int?)>[];
+      player.reportedTracks.onReported = (tracks) {
+        told.add((tracks.audio, tracks.subtitle));
+        return true;
+      };
+      void says(int position, {int? audio, int? subtitle}) {
+        link.session(_session(item: 'ep-1', position: position, audio: audio, subtitle: subtitle));
+        async.elapse(const Duration(seconds: 6));
+      }
+
+      player.init(VideoPlayerSettingsModel());
+      player.updateItem(itemStub: _stub('ep-1'), audioStreamIndex: 2, subtitleStreamIndex: 5);
+      player.loadVideo('', true);
+      async.flushMicrotasks();
+      says(1, audio: 2, subtitle: 5);
+      says(7, audio: 2, subtitle: 5);
+      // Changed there.
+      says(13, audio: 2, subtitle: -1);
+      expect(told, [(2, 5), (2, -1)]);
+
+      player.setSubtitleTrack(SubStreamModel.no().copyWith(index: 6), _NoPlaybackModel());
+      link.session(_session(item: 'ep-1', position: 14, audio: 2, subtitle: -1));
+      async.elapse(const Duration(seconds: 1));
+      says(19, audio: 2, subtitle: -1);
+      says(25, audio: 2, subtitle: -1);
+      says(31, audio: 2, subtitle: 6);
+      expect(told, [(2, 5), (2, -1), (2, 6)]);
+      player.leave();
+      async.flushMicrotasks();
+    });
   });
 
   test('picked up while it plays something: that is the item, for the controls to adopt', () async {

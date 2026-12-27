@@ -1092,6 +1092,31 @@ void main() {
       expect(transport.sent.single['maxBitrate'], 4000000);
     });
 
+    run('the tracks it is on are told, but not before the ones just picked here play', (async) {
+      playing(async, shown: 3);
+      final told = <(int?, int?)>[];
+      player.reportedTracks.onReported = (tracks) {
+        told.add((tracks.audio, tracks.subtitle));
+        return true;
+      };
+      void reports(int position, int subtitle, {int audio = 1}) {
+        says(position, type: 'playbackprogress', subtitle: subtitle, session: 'a', audio: audio);
+        async.elapse(const Duration(milliseconds: 100));
+      }
+
+      reports(1531, 3);
+      // Another sender picks the other sound.
+      reports(1532, 3, audio: 2);
+      expect(told, [(1, 3), (2, 3)]);
+
+      unawaited(player.setSubtitleTrack(off, model));
+      reports(1533, 3, audio: 2);
+      async.elapse(const Duration(seconds: 20));
+      reports(1553, 3, audio: 2);
+      reports(1554, -1, audio: 2);
+      expect(told.skip(2), [(2, -1)]);
+    });
+
     run('the quality there is already asks for nothing', (async) {
       playing(async, shown: -1);
       unawaited(player.setMaxBitrate(null));

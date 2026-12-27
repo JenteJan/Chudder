@@ -59,6 +59,9 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements ServerItemPl
   @override
   Future<void> Function(String itemId)? onReceiverChangedItem;
 
+  @override
+  final reportedTracks = ReportedTracks();
+
   /// Told after each PlayNow goes out: the cast provider asks the server, once,
   /// how the receiver is being served.
   VoidCallback? onItemSent;
@@ -1242,6 +1245,7 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements ServerItemPl
   Future<int> setAudioTrack(AudioStreamModel? model, PlaybackModel playbackModel) async {
     if (model == null) return _audioStreamIndex ?? -1;
     _audioStreamIndex = model.index;
+    reportedTracks.sent();
     await _changeStream('audio track ${model.index}');
     return model.index;
   }
@@ -1252,12 +1256,20 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements ServerItemPl
     final inPlace = _switchesInPlace(model);
     _subtitleStreamIndex = model.index;
     _chosenSubtitle = model.index;
+    reportedTracks.sent();
     if (inPlace) {
       await _switchTextSubtitle(model.index);
     } else {
       await _changeStream('subtitle track ${model.index}');
     }
     return model.index;
+  }
+
+  @override
+  void subtitlesRelisted({int? from, int? to}) {
+    if (from == null || to == null) return;
+    if (_subtitleStreamIndex == from) _subtitleStreamIndex = to;
+    if (_chosenSubtitle == from) _chosenSubtitle = to;
   }
 
   /// Carries the app's subtitle look to the receiver. It takes effect the next
@@ -1748,8 +1760,20 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements ServerItemPl
       // turned off again: a change of sound or quality kept it on.
       final sent = _itemSentAt;
       final justStarted = sent != null && time.clock.now().difference(sent) < const Duration(seconds: 15);
-      if (!justStarted && !(_clearSubtitlesTimer?.isActive ?? false)) {
+      // By the numbers the item went out with, which the app may have others
+      // for by now.
+      final numbered = _sentTracks == null || _sameTracks;
+      if (!justStarted && !(_clearSubtitlesTimer?.isActive ?? false) && numbered) {
         _subtitleStreamIndex = report.subtitleStreamIndex ?? _subtitleStreamIndex;
+        final audio = report.audioStreamIndex;
+        if (reportedItem != null && audio != null && !identifyReply && _trackCheckItem == null) {
+          reportedTracks.reported((
+            itemId: reportedItem,
+            mediaSourceId: null,
+            audio: audio,
+            subtitle: report.subtitleStreamIndex,
+          ));
+        }
       }
     }
     if (!stopped && !identifyReply && reportedItem != null && report.audioStreamIndex != null) {

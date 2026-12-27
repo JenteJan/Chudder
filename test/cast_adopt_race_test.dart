@@ -32,6 +32,9 @@ class _Tv extends SimPlayer implements ServerItemPlayer {
   Future<void> Function(String itemId)? onReceiverChangedItem;
 
   @override
+  final reportedTracks = ReportedTracks();
+
+  @override
   void updateItem({
     required Map<String, dynamic> itemStub,
     String? mediaSourceId,

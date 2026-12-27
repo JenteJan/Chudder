@@ -247,6 +247,8 @@ class TrackSwitcher extends Notifier<PendingTrackPicks> {
       if (ref.mounted) state = PendingTrackPicks.none;
       _running = null;
       done.complete();
+      // For the app this one is controlled from, which shows the tracks.
+      if (ref.mounted) ref.read(videoPlayerProvider.notifier).reportNow();
     }
   }
 

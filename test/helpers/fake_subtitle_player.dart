@@ -84,12 +84,13 @@ Future<List<Override>> playerOverrides(
   String path, {
   bool admin = true,
   bool bazarrConnected = true,
+  VideoPlayerNotifier Function(Ref ref) player = FakePlayer.new,
 }) async {
   SharedPreferences.setMockInitialValues({});
   return [
     ...servers.overrides(admin: admin, bazarrConnected: bazarrConnected),
     sharedPreferencesProvider.overrideWithValue(await SharedPreferences.getInstance()),
-    videoPlayerProvider.overrideWith(FakePlayer.new),
+    videoPlayerProvider.overrideWith(player),
     playbackModelHelper.overrideWith((ref) => _NoReload(ref: ref)),
     playBackModel.overrideWith((ref) => playingFrom(ref, servers, video, path)),
   ];

@@ -372,6 +372,11 @@ class AirPlayVideoPlayer extends BasePlayer implements RemotePlayer {
   bool get canTurnAudioOff => false;
 
   @override
+  void subtitlesRelisted({int? from, int? to}) {
+    if (from != null && to != null && _subtitleStreamIndex == from) _subtitleStreamIndex = to;
+  }
+
+  @override
   Future<void> setSpeed(double speed) => _output.setSpeed(speed);
 
   @override

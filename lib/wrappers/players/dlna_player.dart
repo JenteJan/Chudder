@@ -1049,6 +1049,11 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPlayer,
   bool get canTurnAudioOff => false;
 
   @override
+  void subtitlesRelisted({int? from, int? to}) {
+    if (from != null && to != null && _subtitleStreamIndex == from) _subtitleStreamIndex = to;
+  }
+
+  @override
   Future<void> setSpeed(double speed) async {}
 
   @override

@@ -73,6 +73,9 @@ class JellyfinSessionPlayer extends BasePlayer implements ServerItemPlayer, Step
   Future<void> Function(String itemId)? onReceiverChangedItem;
 
   @override
+  final reportedTracks = ReportedTracks();
+
+  @override
   String get deviceName => target.deviceName;
 
   @override
@@ -255,6 +258,7 @@ class JellyfinSessionPlayer extends BasePlayer implements ServerItemPlayer, Step
   }
 
   Future<void> _sendPlayNow(String id, Duration startPosition) async {
+    reportedTracks.sent();
     _sentPlaylist = [id, ..._upcoming.where((upcoming) => upcoming != id)];
     _log.info('PlayNow → "$deviceName" (item $id at ${startPosition.inSeconds}s, ${_sentPlaylist.length - 1} queued)');
     await _guard(
@@ -342,6 +346,7 @@ class JellyfinSessionPlayer extends BasePlayer implements ServerItemPlayer, Step
   /// starts the item again where it is with the new choice.
   Future<void> _switchTrack(GeneralCommandType command, int index) async {
     if (_takes.supports(command)) {
+      reportedTracks.sent();
       await _guard(command.value!, () => link.command(command, {'Index': '$index'}));
       return;
     }
@@ -443,6 +448,7 @@ class JellyfinSessionPlayer extends BasePlayer implements ServerItemPlayer, Step
   /// it takes the commands, it is given the ones this app shows instead.
   void _matchTracks(PlayerStateInfo playState) {
     _trackCheckItem = null;
+    reportedTracks.sent();
     final audio = _wantedAudio;
     if (audio != null &&
         audio != playState.audioStreamIndex &&
@@ -515,6 +521,7 @@ class JellyfinSessionPlayer extends BasePlayer implements ServerItemPlayer, Step
       }
       _awaitingStart = false;
       _startWatchdog?.cancel();
+      reportedTracks.sent();
     }
     if (itemId != current) {
       _follow(itemId);
@@ -524,6 +531,15 @@ class JellyfinSessionPlayer extends BasePlayer implements ServerItemPlayer, Step
     if (_trackCheckItem == itemId && playState?.audioStreamIndex != null) _matchTracks(playState!);
     if (playState?.audioStreamIndex != null) _audioStreamIndex = playState!.audioStreamIndex;
     if (playState?.subtitleStreamIndex != null) _subtitleStreamIndex = playState!.subtitleStreamIndex;
+
+    if (_trackCheckItem == null && playState != null) {
+      reportedTracks.reported((
+        itemId: itemId,
+        mediaSourceId: playState.mediaSourceId,
+        audio: playState.audioStreamIndex,
+        subtitle: playState.subtitleStreamIndex,
+      ));
+    }
 
     final hold = _holdPositionUntil;
     final holding = hold != null && DateTime.now().isBefore(hold);
