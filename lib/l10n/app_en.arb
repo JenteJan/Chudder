@@ -1973,6 +1973,7 @@
   "screenshotTaken": "Screenshot saved!",
   "screenshotCleanTaken": "Screenshot without subtitles saved!",
   "errorTakingScreenshot": "There was an error taking the screenshot",
+  "screenshotNoFolder": "Choose a download folder first",
   "openImeKeyboard": "Use the device keyboard",
   "screensaverDvd": "DVD",
   "screensaverLogo": "Logo",

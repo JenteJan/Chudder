@@ -96,6 +96,14 @@ final videoPictureInFlightProvider = StateProvider<bool>((ref) => false);
 /// instead of toggling playback.
 final nextUpPlayNowProvider = StateProvider<VoidCallback?>((ref) => null);
 
+enum ScreenshotResult {
+  saved,
+
+  /// No download folder to keep it in has been chosen.
+  noFolder,
+  failed,
+}
+
 /// Lands in the diagnostics file beside the SyncPlay traces.
 final _playbackLog = logging.Logger('Playback');
 
@@ -1575,24 +1583,27 @@ class VideoPlayerNotifier extends StateNotifier<MediaControlsWrapper> {
     await state.openPlayer(context);
   }
 
-  Future<bool> takeScreenshot() async {
+  /// Saves the picture in the download folder, without the subtitles mpv
+  /// draws in it unless [subtitles].
+  Future<ScreenshotResult> takeScreenshot({bool subtitles = true}) async {
     final syncPath = ref.read(clientSettingsProvider).syncPath;
     // Early return here if we don't have a set/valid path. Skips actually taking the screenshot
     // which would be discarded.
-    if (syncPath == null) {
-      return false;
+    if (syncPath == null) return ScreenshotResult.noFolder;
+    try {
+      return await _saveScreenshot(syncPath, subtitles) ? ScreenshotResult.saved : ScreenshotResult.failed;
+    } catch (error, stack) {
+      _playbackLog.warning('the screenshot could not be saved', error, stack);
+      return ScreenshotResult.failed;
     }
+  }
 
+  Future<bool> _saveScreenshot(String syncPath, bool subtitles) async {
     final screenshotsPath = p.join(syncPath, "Screenshots");
-    final screenshotBuf = await state.takeScreenshot();
+    final screenshotBuf = await state.takeScreenshot(subtitles: subtitles);
 
     if (screenshotBuf != null) {
-      final savePathDirectory = Directory(screenshotsPath);
-
-      // Should we try to create the directory instead?
-      if (!await savePathDirectory.exists()) {
-        return false;
-      }
+      final savePathDirectory = await Directory(screenshotsPath).create(recursive: true);
 
       final fileExtension = "png";
       final paddingAmount = 3;

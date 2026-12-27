@@ -3504,6 +3504,9 @@ class LibMPV extends BasePlayer implements SaysVolumeControl {
   }
 
   @override
+  Future<Uint8List?> takeScreenshotWithoutSubtitles() async => _player?.screenshot(format: "image/png");
+
+  @override
   Widget? videoWidget(
     Key key,
     BoxFit fit, {

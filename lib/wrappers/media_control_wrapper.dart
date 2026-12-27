@@ -2863,14 +2863,18 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
     _playerNotifier.userSeek(Duration(milliseconds: positionMs));
   }
 
-  Future<Uint8List?> takeScreenshot() {
+  /// Whether there is a picture here to save: a cast device has it, and a
+  /// browser has no folder to put it in.
+  bool get canTakeScreenshot => !kIsWeb && !isCasting;
+
+  Future<Uint8List?> takeScreenshot({bool subtitles = true}) {
     final player = _player;
 
     if (player == null) {
       return Future.value(null);
     }
 
-    return player.takeScreenshot();
+    return subtitles ? player.takeScreenshot() : player.takeScreenshotWithoutSubtitles();
   }
 }
 

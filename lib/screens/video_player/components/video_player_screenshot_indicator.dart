@@ -3,8 +3,6 @@ import 'package:flutter/material.dart';
 import 'package:async/async.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'package:chudder/models/items/media_streams_model.dart';
-import 'package:chudder/models/playback/playback_model.dart';
 import 'package:chudder/models/settings/video_player_settings.dart';
 import 'package:chudder/providers/settings/video_player_settings_provider.dart';
 import 'package:chudder/providers/video_player_provider.dart';
@@ -23,7 +21,7 @@ class VideoPlayerScreenshotIndicatorState extends ConsumerState<VideoPlayerScree
   RestartableTimer? timer;
 
   bool visible = false;
-  bool screenshotTaken = false;
+  ScreenshotResult result = ScreenshotResult.failed;
   bool isCleanScreenshot = false;
 
   void onTimerEnd() {
@@ -35,38 +33,9 @@ class VideoPlayerScreenshotIndicatorState extends ConsumerState<VideoPlayerScree
     timer = null;
   }
 
-  void onTakeScreenshot(bool cleanScreenshot) async {
-    bool result;
-
-    if (cleanScreenshot) {
-      final playbackModel = ref.watch(playBackModel);
-      final player = ref.watch(videoPlayerProvider);
-      final selectedSubs = playbackModel?.mediaStreams?.currentSubStream;
-      final noSubsModel = await playbackModel?.setSubtitle(SubStreamModel.no(), player);
-
-      ref.read(playBackModel.notifier).update((state) => noSubsModel);
-
-      if (noSubsModel != null) {
-        await ref.read(playbackModelHelper).shouldReload(
-              noSubsModel,
-              isLocalTrackSwitch: true,
-            );
-      }
-
-      result = await ref.read(videoPlayerProvider.notifier).takeScreenshot();
-
-      final restoredModel = await playbackModel?.setSubtitle(selectedSubs, player);
-      ref.read(playBackModel.notifier).update((state) => restoredModel);
-
-      if (restoredModel != null) {
-        await ref.read(playbackModelHelper).shouldReload(
-              restoredModel,
-              isLocalTrackSwitch: true,
-            );
-      }
-    } else {
-      result = await ref.read(videoPlayerProvider.notifier).takeScreenshot();
-    }
+  Future<void> onTakeScreenshot(bool cleanScreenshot) async {
+    final taken = await ref.read(videoPlayerProvider.notifier).takeScreenshot(subtitles: !cleanScreenshot);
+    if (!mounted) return;
 
     if (timer == null) {
       timer = RestartableTimer(const Duration(milliseconds: 500), () => onTimerEnd());
@@ -76,7 +45,7 @@ class VideoPlayerScreenshotIndicatorState extends ConsumerState<VideoPlayerScree
 
     setState(() {
       visible = true;
-      screenshotTaken = result;
+      result = taken;
       isCleanScreenshot = cleanScreenshot;
     });
   }
@@ -92,11 +61,12 @@ class VideoPlayerScreenshotIndicatorState extends ConsumerState<VideoPlayerScree
         visible: visible,
         fade: const Duration(milliseconds: 500),
         icon: const Icon(Icons.image),
-        text: screenshotTaken
-            ? isCleanScreenshot
-                ? context.localized.screenshotCleanTaken
-                : context.localized.screenshotTaken
-            : context.localized.errorTakingScreenshot,
+        text: switch (result) {
+          ScreenshotResult.saved when isCleanScreenshot => context.localized.screenshotCleanTaken,
+          ScreenshotResult.saved => context.localized.screenshotTaken,
+          ScreenshotResult.noFolder => context.localized.screenshotNoFolder,
+          ScreenshotResult.failed => context.localized.errorTakingScreenshot,
+        },
       ),
     );
   }
@@ -110,6 +80,7 @@ class VideoPlayerScreenshotIndicatorState extends ConsumerState<VideoPlayerScree
   }
 
   bool _onKey(VideoHotKeys value) {
+    if (!ref.read(videoPlayerProvider).canTakeScreenshot) return false;
     switch (value) {
       case VideoHotKeys.takeScreenshot:
         takeScreenshot();

@@ -1156,6 +1156,7 @@
     "screenshotTaken": "Schermafdruk opgeslagen!",
     "screenshotCleanTaken": "Schermafdruk zonder ondertitels opgeslagen!",
     "errorTakingScreenshot": "Er is een fout opgetreden bij het maken van de schermafdruk",
+    "screenshotNoFolder": "Kies eerst een map voor downloads",
     "openImeKeyboard": "IME-toetsenbord openen",
     "screensaverDvd": "DVD",
     "screensaverLogo": "Logo",

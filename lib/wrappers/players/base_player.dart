@@ -173,6 +173,9 @@ abstract class BasePlayer {
   Future<void> playerPrevious() async {}
   Stream<int> get playlistIndexStream => const Stream<int>.empty();
   Future<Uint8List?> takeScreenshot();
+
+  /// [takeScreenshot] without what the player itself draws over the film.
+  Future<Uint8List?> takeScreenshotWithoutSubtitles() => takeScreenshot();
   Future<int> setSubtitleTrack(SubStreamModel? model, PlaybackModel playbackModel);
   Future<int> setAudioTrack(AudioStreamModel? model, PlaybackModel playbackModel);
   void applySubtitleSettings(SubtitleSettingsModel settings) {}

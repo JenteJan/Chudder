@@ -76,9 +76,11 @@ enum VideoHotKeys {
   }
 
   /// Whether the shortcut does anything here, to be listed in the settings:
-  /// upscaling quality is on Windows only.
+  /// upscaling quality is on Windows only, and a browser has no folder for a
+  /// screenshot.
   bool get appliesHere => switch (this) {
     VideoHotKeys.cycleUpscaling => SettingFields.upscaling.appliesHere,
+    VideoHotKeys.takeScreenshot || VideoHotKeys.takeScreenshotClean => !kIsWeb,
     _ => true,
   };
 }
