@@ -106,6 +106,16 @@ void main() {
     });
   });
 
+  test("a Linux desktop's volume is the player's", () {
+    playing((async, phone, session, logged) {
+      dynamic answer;
+      session.customAction('dbusVolume', {'value': 0.3}).then((value) => answer = value);
+      async.elapse(const Duration(seconds: 1));
+      expect(answer, 0.3);
+      expect(phone.container.read(videoPlayerSettingsProvider).internalVolume, 30);
+    });
+  });
+
   for (final platform in TargetPlatform.values) {
     final printed = platform == TargetPlatform.iOS || platform == TargetPlatform.macOS;
     test('the skip lengths on the system\'s buttons: ${platform.name}', () {

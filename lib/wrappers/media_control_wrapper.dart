@@ -2993,6 +2993,19 @@ class OutsideControls extends CompositeAudioHandler {
   // ignore: must_call_super
   Future<void> rewind() => _command(MediaCommand.rewind);
 
+  /// The volume of a Linux desktop's media controls, 0 to 1: set when there is
+  /// a value, and answered with what it is then. Theirs has nothing over 1.
+  @override
+  // ignore: must_call_super
+  Future<dynamic> customAction(String name, [Map<String, dynamic>? extras]) async {
+    if (name != 'dbusVolume') return _wrapper.customAction(name, extras);
+    final value = extras?['value'];
+    if (value is double) {
+      _wrapper.ref.read(videoPlayerSettingsProvider.notifier).setVolume(value.clamp(0.0, 1.0).toDouble() * 100);
+    }
+    return (_wrapper.ref.read(videoPlayerSettingsProvider).internalVolume / 100).clamp(0.0, 1.0).toDouble();
+  }
+
   /// As picked in the app, within the same bounds. Not in the wrapper's own,
   /// which SyncPlay's small corrections go through as well.
   @override

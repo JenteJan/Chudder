@@ -160,6 +160,11 @@ dependency_overrides:
   # upstream leaked two icons each time the play/pause button changed.
   windows_taskbar:
     path: packages/windows_taskbar
+  # audio_service_mpris 0.2.1 with Stop, seeking by a step, the volume and
+  # whether there is a next or previous passed on: upstream took those from the
+  # desktop's media controls and did nothing with them.
+  audio_service_mpris:
+    path: packages/audio_service_mpris
   # iconsax_plus 1.0.0 with its three classes marked as icon providers, as
   # Flutter's own Icons is: the web build only leaves out the icons nobody uses
   # of a class that is, and sent all 2,700 of them, 1.3 MB, before the first
