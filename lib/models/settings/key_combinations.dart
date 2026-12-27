@@ -66,6 +66,9 @@ abstract class KeyCombination with _$KeyCombination {
           );
   }
 
+  /// Whether [plain] on its own, no modifier held, is one of the two.
+  bool isJust(LogicalKeyboardKey plain) => (key == plain && modifier == null) || (altKey == plain && altModifier == null);
+
   static final Set<LogicalKeyboardKey> shiftKeys = {
     LogicalKeyboardKey.shift,
     LogicalKeyboardKey.shiftLeft,

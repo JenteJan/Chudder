@@ -11,6 +11,7 @@ import 'package:chudder/models/items/media_segments_model.dart';
 import 'package:chudder/models/media_playback_model.dart';
 import 'package:chudder/models/playback/local_playback_model.dart';
 import 'package:chudder/models/playback/playback_model.dart';
+import 'package:chudder/models/settings/key_combinations.dart';
 import 'package:chudder/models/settings/video_player_settings.dart';
 import 'package:chudder/providers/track_selection.dart';
 import 'package:chudder/providers/pip_provider.dart';
@@ -415,8 +416,15 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> with TickerPr
               _undoJump()) {
             return KeyEventResult.handled;
           }
-          if (isDesktop && speedBoostEnabled && event.logicalKey == LogicalKeyboardKey.space) {
-            return _handleSpacebarEvent(event);
+          if (event.logicalKey == LogicalKeyboardKey.space) {
+            if (event is KeyDownEvent) {
+              _spaceHolds = isDesktop &&
+                  speedBoostEnabled &&
+                  ref.read(videoPlayerSettingsProvider).currentShortcuts[VideoHotKeys.playPause]?.isJust(event.logicalKey) ==
+                      true &&
+                  !HardwareKeyboard.instance.logicalKeysPressed.any(KeyCombination.modifierKeys.contains);
+            }
+            if (_spaceHolds) return _handleSpacebarEvent(event);
           }
           return KeyEventResult.ignored;
         },
@@ -2566,6 +2574,10 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> with TickerPr
   }
 
   // --- Keyboard Speed Boost Handler (Desktop) ---
+
+  /// Whether the Space being pressed is play/pause, which held speeds the
+  /// film up. Settled as it goes down, so that its release always ends it.
+  bool _spaceHolds = false;
 
   KeyEventResult _handleSpacebarEvent(KeyEvent event) {
     if (event is KeyDownEvent) {
