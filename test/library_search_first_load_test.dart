@@ -717,6 +717,9 @@ void main() {
 
       t.notifier.state = t.container.read(page).copyWith(libraryItemCounts: {'movies/box': 90});
       expect(t.container.read(page).hasMoreToLoad, isTrue);
+      // All of it loaded, one of them in two folders and so shown once.
+      t.notifier.state = t.container.read(page).copyWith(lastIndices: {'movies/box': 90});
+      expect(t.container.read(page).hasMoreToLoad, isFalse);
       t.notifier.toggleEmptyShows();
       t.notifier.selectAll(true);
       expect(selected(), ['a', 'empty']);

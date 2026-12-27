@@ -64,8 +64,10 @@ extension LibrarySearchModelX on LibrarySearchModel {
     return totalCount;
   }
 
-  /// Whether the server has more titles than the page has loaded.
-  bool get hasMoreToLoad => totalItemCount > posters.length;
+  /// Whether the server has more titles than the page has loaded. Not by the
+  /// count alone: a title in two folders is shown once, and one taken out
+  /// stays counted.
+  bool get hasMoreToLoad => !allDoneFetching && totalItemCount > posters.length;
 
   bool get allDoneFetching {
     if (libraryItemCounts.isEmpty) return false;

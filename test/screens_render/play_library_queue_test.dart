@@ -13,6 +13,7 @@ import 'package:chudder/jellyfin/jellyfin_open_api.swagger.dart';
 import 'package:chudder/models/settings/arguments_model.dart';
 import 'package:chudder/models/settings/video_player_settings.dart';
 import 'package:chudder/providers/settings/video_player_settings_provider.dart';
+import 'package:chudder/models/collection_types.dart';
 import 'package:chudder/models/item_base_model.dart';
 import 'package:chudder/models/items/media_streams_model.dart';
 import 'package:chudder/models/items/playlist_model.dart';
@@ -379,7 +380,10 @@ void main() {
       views: {},
       posters: [],
       folderOverwrite: {for (final folder in folders.keys) ItemBaseModel.fromBaseDto(folder, null): true},
-      filters: LibraryFilterModel(favourites: favourites ? true : null),
+      // As the page of a folder or a playlist opens: every kind ticked.
+      filters: const LibraryFilterModel()
+          .loadModel(CollectionType.folders.defaultFilters)
+          .copyWith(favourites: favourites ? true : null),
     );
     return page;
   }

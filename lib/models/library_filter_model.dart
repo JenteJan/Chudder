@@ -77,10 +77,14 @@ abstract class LibraryFilterModel with _$LibraryFilterModel {
   /// each time it rebuilds, which is in the middle of a scroll whenever a page
   /// of results arrives or the bar under it comes back into view.
   bool get hasActiveFilters =>
-      narrows || hasLanguageFilters || _withoutOptions(this) != _withoutOptions(const LibraryFilterModel());
+      narrows ||
+      types.containsValue(true) ||
+      hasLanguageFilters ||
+      _withoutOptions(this) != _withoutOptions(const LibraryFilterModel());
 
   /// Whether the server is to leave titles out, rather than only put them in
-  /// another order. Not for a language, which the app sees to.
+  /// another order. Not for a language, which the app sees to, nor for every
+  /// kind ticked, as the page of a folder or a playlist opens.
   bool get narrows {
     bool anyOn(Map<Object?, bool> map) => map.values.contains(true);
     return searchQuery.isNotEmpty ||
@@ -92,7 +96,7 @@ abstract class LibraryFilterModel with _$LibraryFilterModel {
         anyOn(years) ||
         anyOn(studios) ||
         anyOn(itemFilters) ||
-        anyOn(types);
+        (anyOn(types) && !const LibraryFilterModel().types.keys.every((type) => types[type] == true));
   }
 
   /// [filter] with nothing in its maps, leaving only what is not an option to
