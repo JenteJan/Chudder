@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:chudder/providers/settings/client_settings_provider.dart';
 import 'package:chudder/providers/shared_provider.dart';
 import 'package:chudder/routes/auto_router.gr.dart';
+import 'package:chudder/screens/settings/client_sections/client_settings_arrange.dart';
 import 'package:chudder/screens/settings/client_sections/client_settings_advanced.dart';
 import 'package:chudder/screens/settings/client_sections/client_settings_sync.dart';
 import 'package:chudder/screens/settings/client_sections/client_settings_continue.dart';
@@ -62,6 +63,8 @@ List<Widget> buildClientSettingsItems(
       const SizedBox(height: 12),
       ...buildClientSettingsShortCuts(context, ref),
     ],
+    const SizedBox(height: 12),
+    ...buildClientSettingsArrange(context),
     const SizedBox(height: 12),
     ...buildClientSettingsDashboard(context, ref),
     const SizedBox(height: 12),

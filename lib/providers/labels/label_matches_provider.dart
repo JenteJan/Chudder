@@ -11,6 +11,7 @@ import 'package:chudder/models/labels/label_contents.dart';
 import 'package:chudder/models/labels/label_rule.dart';
 import 'package:chudder/models/labels/media_label.dart';
 import 'package:chudder/models/view_model.dart';
+import 'package:chudder/providers/arrangement_provider.dart';
 import 'package:chudder/providers/api_provider.dart';
 import 'package:chudder/providers/connectivity_provider.dart';
 import 'package:chudder/providers/home_snapshot_provider.dart';
@@ -236,7 +237,12 @@ class LabelMatcher extends Notifier<LabelMatches> {
       ref
           .read(labelsProvider)
           .labels
-          .any((label) => label.onHome && label.rule == query.rule && label.homeSort == query.sort);
+          .any(
+            (label) =>
+                label.rule == query.rule &&
+                label.homeSort == query.sort &&
+                ref.read(homeLabelIdsProvider).contains(label.id),
+          );
 
   /// The day the server drew this row at random.
   String? _drawn;

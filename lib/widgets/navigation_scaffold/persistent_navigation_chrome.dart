@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import 'package:auto_route/auto_route.dart' hide AutoRouter;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:chudder/routes/library_pages.dart';
+import 'package:chudder/screens/arrange/arranged.dart';
 import 'package:chudder/widgets/shared/adjusted_media_query.dart';
 import 'package:chudder/providers/settings/client_settings_provider.dart';
 import 'package:chudder/providers/video_player_provider.dart';
@@ -238,13 +240,14 @@ class _ChromeBarState extends ConsumerState<_ChromeBar> {
       navigateTab: _navigateTab,
       // Onto the tab on screen, like everything else opened from it.
       navigateRoute: _navigateRoute,
+      kind: barKindOf(context),
     );
     // On Home the lit entry is the active tab, asked of the tabs router; on
     // any other page it is whichever entry claims that page, if one does.
     final activeTab = widget.router.innerRouterOf<TabsRouter>(HomeRoute.name)?.activeIndex;
     // A library the bar lists, shown on the Library tab, lights its own entry
     // beside the tab's (see [sideBarLibraryLit]).
-    final libraryClaimed = sideBarLibraryLit(ref, widget.router);
+    final libraryClaimed = sideBarLibraryLit(context, ref, widget.router);
     final currentIndex = routeName == HomeRoute.name && activeTab != null
         ? destinations.indexWhere((destination) => destination.tab.index == activeTab)
         : destinations.indexWhere((destination) => destination.activeRouteName == routeName);
@@ -293,6 +296,7 @@ class _ChromeBarState extends ConsumerState<_ChromeBar> {
                       currentIndex,
                       settingsSelected,
                       libraryPageParents(widget.router)?.join('\n'),
+                      shownBarPage(widget.router),
                     ),
                     () => _Rail(
                       currentIndex: currentIndex,
@@ -349,6 +353,7 @@ class _Rail extends ConsumerWidget {
           ref,
           navigateTab: navigateTab,
           navigateRoute: navigateRoute,
+          kind: barKindOf(context),
         ),
         currentLocation: currentLocation,
         useNavFocusNode: false,

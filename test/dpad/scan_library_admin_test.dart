@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:chudder/providers/arrangement_provider.dart';
 import 'package:chudder/jellyfin/jellyfin_open_api.swagger.dart';
 import 'package:chudder/models/account_model.dart';
 import 'package:chudder/models/credentials_model.dart';
@@ -50,6 +51,9 @@ Future<void> _openMenu(WidgetTester tester) async {
   await tester.pumpAndSettle();
 }
 
+/// Nothing in the bar: what it holds is not what this is about.
+final _bar = barArrangementProvider.overrideWith((ref, kind) => const []);
+
 Widget _row() => Column(
   mainAxisSize: MainAxisSize.min,
   children: [
@@ -59,13 +63,13 @@ Widget _row() => Column(
 
 void main() {
   testWidgets('an administrator can scan a library from its menu', (tester) async {
-    await pumpDpad(tester, overrides: [userProvider.overrideWith(AdminUser.new)], child: _row());
+    await pumpDpad(tester, overrides: [userProvider.overrideWith(AdminUser.new), _bar], child: _row());
     await _openMenu(tester);
     expect(find.text('Scan library'), findsOneWidget);
   });
 
   testWidgets('anyone else is not offered it', (tester) async {
-    await pumpDpad(tester, overrides: [userProvider.overrideWith(_Viewer.new)], child: _row());
+    await pumpDpad(tester, overrides: [userProvider.overrideWith(_Viewer.new), _bar], child: _row());
     await _openMenu(tester);
     expect(find.text('Scan library'), findsNothing);
     expect(find.text('Search'), findsOneWidget, reason: 'the rest of the menu is still there');

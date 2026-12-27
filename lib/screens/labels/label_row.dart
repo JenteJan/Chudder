@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:auto_route/auto_route.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:chudder/models/settings/arrangement.dart';
 import 'package:chudder/providers/labels/label_items_provider.dart';
 import 'package:chudder/routes/auto_router.gr.dart';
 import 'package:chudder/screens/labels/label_actions.dart';
@@ -27,6 +28,8 @@ class LabelRow extends ConsumerWidget {
       child: PosterRow(
         contentPadding: contentPadding,
         label: contents.label.title(context),
+        homeRow: '${HomeRowKeys.label}$id',
+        seeAll: contents.more || contents.marked > contents.items.length + contents.watched.length,
         posters: contents.items,
         onLabelClick: () => context.router.push(LabelRoute(labelId: id)),
       ),

@@ -4,6 +4,8 @@ import 'package:flutter/material.dart' hide ConnectionState;
 
 import 'package:auto_route/auto_route.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:iconsax_plus/iconsax_plus.dart';
+import 'package:chudder/providers/arguments_provider.dart';
 import 'package:chudder/util/app_in_use.dart';
 import 'package:chudder/util/app_return.dart';
 import 'package:chudder/util/fladder_image.dart';
@@ -14,9 +16,11 @@ import 'package:chudder/models/item_base_model.dart';
 import 'package:chudder/models/library_filter_model.dart';
 import 'package:chudder/models/library_search/library_search_options.dart';
 import 'package:chudder/models/recommended_model.dart';
+import 'package:chudder/models/settings/arrangement.dart';
 import 'package:chudder/models/settings/home_settings_model.dart';
 import 'package:chudder/models/view_model.dart';
 import 'package:chudder/providers/labels/label_items_provider.dart';
+import 'package:chudder/providers/arrangement_provider.dart';
 import 'package:chudder/providers/cast_lately_provider.dart';
 import 'package:chudder/providers/dashboard_mode_provider.dart';
 import 'package:chudder/providers/settled_offline_provider.dart';
@@ -27,6 +31,7 @@ import 'package:chudder/providers/settings/home_settings_provider.dart';
 import 'package:chudder/providers/views_provider.dart';
 import 'package:chudder/providers/websocket/socket_hearing.dart';
 import 'package:chudder/routes/auto_router.gr.dart';
+import 'package:chudder/screens/arrange/home_row_menu.dart';
 import 'package:chudder/screens/dashboard/dashboard_rows.dart';
 import 'package:chudder/screens/dashboard/home_banner_widget.dart';
 import 'package:chudder/screens/dashboard/home_refresh.dart';
@@ -36,12 +41,16 @@ import 'package:chudder/screens/labels/label_row.dart';
 import 'package:chudder/screens/shared/media/poster_row.dart';
 import 'package:chudder/screens/shared/nested_scaffold.dart';
 import 'package:chudder/screens/shared/nested_sliver_appbar.dart';
+import 'package:chudder/theme/button_look.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:chudder/util/continue_row.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/util/sliver_list_padding.dart';
 import 'package:chudder/widgets/navigation_scaffold/components/background_image.dart';
+import 'package:chudder/widgets/shared/ensure_visible.dart';
 import 'package:chudder/widgets/shared/horizontal_list.dart';
+import 'package:chudder/widgets/shared/look_button.dart';
+import 'package:chudder/widgets/shared/look_icon_button.dart';
 import 'package:chudder/widgets/shared/offline_empty_state.dart';
 import 'package:chudder/widgets/shared/pinch_poster_zoom.dart';
 import 'package:chudder/widgets/shared/poster_size_slider.dart';
@@ -330,18 +339,223 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
           HomeCarouselSettings.recentlyAdded => viewsLoaded,
           _ => dashboardData.continueLoaded,
         };
-    final showContinue = _holdOver || bannerSettled;
-    // A row of its own under those for each label with something in it. The
-    // rows below wait until it is known which those are.
-    final showLabels = _holdOver || (bannerSettled && dashboardData.continueLoaded);
     final labels = ref.watch(homeLabelsProvider);
-    final showLatest = _holdOver || (showLabels && labels.settled);
-    final showBrowse = _holdOver || (showLatest && (viewsLoaded || offline));
+    final places = ref.watch(homeRowsProvider);
 
     // Only the rows of things to carry on with. Music and books keep their
     // covers in rows of their own.
     final continueWide = homeSettings.continueArt == HomeContinueArt.screenshots;
     final nextUpRow = apart?.nextUp ?? dashboardData.nextUp;
+
+    /// What a place on Home shows: nothing while it is empty, and offline
+    /// nothing that only opens with a server.
+    List<Widget> rowsOf(Placed place) => switch (place.key) {
+      HomeRowKeys.carryOn => [
+        if (showResumeRows && resumeVideo.isNotEmpty && !bannerIsResumeRow)
+          PosterRow(
+            homeRow: HomeRowKeys.carryOn,
+            contentPadding: padding,
+            key: const ValueKey('row-resume-video'),
+            wideArt: continueWide,
+            label: context.localized.dashboardContinueWatching,
+            posters: resumeVideo,
+          ),
+        if (showResumeRows && resumeAudio.isNotEmpty)
+          PosterRow(
+            homeRow: HomeRowKeys.carryOn,
+            contentPadding: padding,
+            key: const ValueKey('row-resume-audio'),
+            label: context.localized.dashboardContinueListening,
+            posters: resumeAudio,
+          ),
+        if (showResumeRows && resumeBooks.isNotEmpty)
+          PosterRow(
+            homeRow: HomeRowKeys.carryOn,
+            contentPadding: padding,
+            key: const ValueKey('row-resume-books'),
+            label: context.localized.dashboardContinueReading,
+            posters: resumeBooks,
+          ),
+        if (nextUpRow.isNotEmpty &&
+            !bannerIsNextUpRow &&
+            (homeSettings.nextUp == HomeNextUp.nextUp || homeSettings.nextUp == HomeNextUp.separate))
+          PosterRow(
+            homeRow: HomeRowKeys.carryOn,
+            contentPadding: padding,
+            key: const ValueKey('row-next-up'),
+            wideArt: continueWide,
+            label: context.localized.nextUp,
+            posters: nextUpRow,
+          ),
+        if (combined.isNotEmpty && combinedMode && !bannerIsCombinedRow)
+          PosterRow(
+            homeRow: HomeRowKeys.carryOn,
+            contentPadding: padding,
+            key: const ValueKey('row-continue'),
+            wideArt: continueWide,
+            // What you left at the end of an episode is something to
+            // continue with too; "Next up" needs no row name of its own.
+            label: context.localized.dashboardContinueWatching,
+            posters: combined,
+          ),
+      ],
+      // Under the rows to carry on with rather than over them: the
+      // channels and what is on them now are the slowest thing on
+      // the page, and arriving last at the top they pushed
+      // everything else down.
+      HomeRowKeys.liveTv => [
+        if (tvChannels.isNotEmpty)
+          PosterRow(
+            homeRow: HomeRowKeys.liveTv,
+            key: const ValueKey('row-live-tv'),
+            contentPadding: padding,
+            label: context.localized.activeTvChannels,
+            collectionAspectRatio: 0.55,
+            onLabelClick: () {
+              return LiveTvRoute().navigate(context);
+            },
+            posters: tvChannels,
+          ),
+      ],
+      HomeRowKeys.suggestions when !offline => [
+        ...dashboardData.suggestions.map(
+          (row) => PosterRow(
+            homeRow: HomeRowKeys.suggestions,
+            key: ValueKey('row-suggestion-${row.name.label(context.localized)}-${row.type}'),
+            contentPadding: padding,
+            // The category says what the row is for; the film it was
+            // drawn from says which one it is.
+            label: row.type != null
+                ? "${row.type!.label(context.localized)} - ${row.name.label(context.localized)}"
+                : row.name.label(context.localized),
+            posters: row.posters,
+          ),
+        ),
+      ],
+      HomeRowKeys.genres when !offline => [
+        ...dashboardData.genres.indexed.map(
+          (entry) => PosterRow(
+            homeRow: HomeRowKeys.genres,
+            key: ValueKey(_genreRowKey(dashboardData.genres, entry.$1, context)),
+            contentPadding: padding,
+            label: entry.$2.name.label(context.localized),
+            onLabelClick: entry.$2.name is Other
+                ? () => context.router.push(
+                      LibrarySearchRoute().withFilter(
+                        LibraryFilterModel(
+                          recursive: true,
+                          genres: {(entry.$2.name as Other).customLabel: true},
+                          types: entry.$2.kinds,
+                        ),
+                      ),
+                    )
+                : null,
+            posters: entry.$2.posters,
+          ),
+        ),
+      ],
+      final key when key.startsWith(HomeRowKeys.label) => [
+        if (labels.ids.contains(key.substring(2)))
+          LabelRow(key: ValueKey('row-label-${key.substring(2)}'), id: key.substring(2), contentPadding: padding),
+      ],
+      // Server data, cached from when there was a server. Offline these are
+      // posters that cannot be opened, so the row is dropped rather than
+      // shown alongside the downloads.
+      final key when key.startsWith(HomeRowKeys.library) && !offline => [
+        for (final view in dashboardViews)
+          if (view.id == key.substring(2) &&
+              view.recentlyAdded.isNotEmpty &&
+              view.collectionType != CollectionType.livetv)
+            PosterRow(
+              homeRow: key,
+              key: ValueKey('row-recent-${view.id}'),
+              contentPadding: padding,
+              label: context.localized.dashboardRecentlyAdded(view.name),
+              collectionAspectRatio: view.collectionType.aspectRatio,
+              onLabelClick: () {
+                if (view.collectionType == CollectionType.livetv) {
+                  return LiveTvRoute().navigate(context);
+                }
+                return context.router.push(
+                  LibrarySearchRoute(
+                    parentId: [view.id],
+                    // Shows, not episodes: the row collapses new
+                    // episodes to their series, so "see more" lands
+                    // on the same thing — series, newest content
+                    // first. Flip the type filter to episodes
+                    // yourself if that's what you're after.
+                    types: switch (view.collectionType) {
+                      CollectionType.tvshows => {
+                          FladderItemType.series: true,
+                        },
+                      _ => {},
+                    },
+                    sortingOptions: switch (view.collectionType) {
+                      CollectionType.tvshows ||
+                      CollectionType.books ||
+                      CollectionType.boxsets ||
+                      CollectionType.folders ||
+                      CollectionType.music =>
+                        SortingOptions.dateLastContentAdded,
+                      _ => SortingOptions.dateAdded,
+                    },
+                    sortOrder: SortingOrder.descending,
+                    recursive: true,
+                  ),
+                );
+              },
+              posters: view.recentlyAdded,
+            ),
+      ],
+      _ => const [],
+    };
+
+    // Whether what stands there has had its answer: a row is drawn once
+    // those over it have.
+    bool settled(Placed place) => switch (place.key) {
+      HomeRowKeys.carryOn => dashboardData.continueLoaded,
+      HomeRowKeys.liveTv => true,
+      HomeRowKeys.suggestions || HomeRowKeys.genres =>
+        offline ||
+        dashboardData.browseLoaded ||
+        dashboardData.suggestions.isNotEmpty ||
+        dashboardData.genres.isNotEmpty,
+      final key when key.startsWith(HomeRowKeys.label) => labels.settled,
+      _ => viewsLoaded || offline,
+    };
+
+    // Labels and libraries that are not known yet have no place to wait at:
+    // what is to stand under them waits by where they were put, or usually go.
+    final librariesKnown = viewsLoaded || offline;
+    final storedRows = ref.watch(televisionProvider) && homeSettings.televisionApart
+        ? homeSettings.televisionRows
+        : homeSettings.homeRows;
+    final there = {for (final place in places) place.key};
+    bool awaited(Placed place) {
+      final browse = place.key == HomeRowKeys.suggestions || place.key == HomeRowKeys.genres;
+      if (!librariesKnown &&
+          (awaitsBefore(place.key, storedRows, there, HomeRowKeys.library) || (storedRows.isEmpty && browse))) {
+        return true;
+      }
+      return !labels.settled &&
+          (awaitsBefore(place.key, storedRows, there, HomeRowKeys.label) ||
+              (storedRows.isEmpty &&
+                  place.key != HomeRowKeys.carryOn &&
+                  !place.key.startsWith(HomeRowKeys.label)));
+    }
+
+    final rows = <Widget>[];
+    final drawn = <String>[];
+    var everything = _holdOver || bannerSettled;
+    for (final place in places) {
+      if (!everything) break;
+      if (!place.shown) continue;
+      if (!_holdOver && awaited(place)) break;
+      final its = rowsOf(place);
+      if (its.isNotEmpty) drawn.add(place.key);
+      rows.addAll(its);
+      everything = _holdOver || settled(place);
+    }
 
     return NestedScaffold(
       topScrim: true,
@@ -417,165 +631,20 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                     mainAxisAlignment: MainAxisAlignment.end,
                     children: [
                       PosterSizeWidget(),
+                      _ArrangeHomeIcon(),
                     ],
                   ),
                 ),
-              DashboardRows(
-                autoFocusFirst: homeCarouselItems.isEmpty,
-                // The one section rhythm, as on every page with rows.
-                spacing: sectionSpacing,
-                rows: [
-                  if (showContinue && showResumeRows && resumeVideo.isNotEmpty && !bannerIsResumeRow)
-                    PosterRow(
-                      contentPadding: padding,
-                      key: const ValueKey('row-resume-video'),
-                      wideArt: continueWide,
-                      label: context.localized.dashboardContinueWatching,
-                      posters: resumeVideo,
-                    ),
-                  if (showContinue && showResumeRows && resumeAudio.isNotEmpty)
-                    PosterRow(
-                      contentPadding: padding,
-                      key: const ValueKey('row-resume-audio'),
-                      label: context.localized.dashboardContinueListening,
-                      posters: resumeAudio,
-                    ),
-                  if (showContinue && showResumeRows && resumeBooks.isNotEmpty)
-                    PosterRow(
-                      contentPadding: padding,
-                      key: const ValueKey('row-resume-books'),
-                      label: context.localized.dashboardContinueReading,
-                      posters: resumeBooks,
-                    ),
-                  if (showContinue &&
-                      nextUpRow.isNotEmpty &&
-                      !bannerIsNextUpRow &&
-                      (homeSettings.nextUp == HomeNextUp.nextUp || homeSettings.nextUp == HomeNextUp.separate))
-                    PosterRow(
-                      contentPadding: padding,
-                      key: const ValueKey('row-next-up'),
-                      wideArt: continueWide,
-                      label: context.localized.nextUp,
-                      posters: nextUpRow,
-                    ),
-                  if (showContinue && combined.isNotEmpty && combinedMode && !bannerIsCombinedRow)
-                    PosterRow(
-                      contentPadding: padding,
-                      key: const ValueKey('row-continue'),
-                      wideArt: continueWide,
-                      // What you left at the end of an episode is something to
-                      // continue with too; "Next up" needs no row name of its own.
-                      label: context.localized.dashboardContinueWatching,
-                      posters: combined,
-                    ),
-                  if (showLabels)
-                    for (final id in labels.ids)
-                      LabelRow(key: ValueKey('row-label-$id'), id: id, contentPadding: padding),
-                  // Under the rows to carry on with rather than over them: the
-                  // channels and what is on them now are the slowest thing on
-                  // the page, and arriving last at the top they pushed
-                  // everything else down.
-                  if (showLatest && tvChannels.isNotEmpty)
-                    PosterRow(
-                      key: const ValueKey('row-live-tv'),
-                      contentPadding: padding,
-                      label: context.localized.activeTvChannels,
-                      collectionAspectRatio: 0.55,
-                      onLabelClick: () {
-                        return LiveTvRoute().navigate(context);
-                      },
-                      posters: tvChannels,
-                    ),
-                  // Server data, cached from when there was a server. Offline
-                  // these are posters that cannot be opened, so the row is
-                  // dropped rather than shown alongside the downloads.
-                  if (showLatest && !offline)
-                    ...dashboardViews
-                        .where(
-                          (element) =>
-                              element.recentlyAdded.isNotEmpty && element.collectionType != CollectionType.livetv,
-                        )
-                        .map(
-                          (view) => PosterRow(
-                            key: ValueKey('row-recent-${view.id}'),
-                            contentPadding: padding,
-                            label: context.localized.dashboardRecentlyAdded(view.name),
-                            collectionAspectRatio: view.collectionType.aspectRatio,
-                            onLabelClick: () {
-                              if (view.collectionType == CollectionType.livetv) {
-                                return LiveTvRoute().navigate(context);
-                              }
-                              return context.router.push(
-                                LibrarySearchRoute(
-                                  parentId: [view.id],
-                                  // Shows, not episodes: the row collapses new
-                                  // episodes to their series, so "see more" lands
-                                  // on the same thing — series, newest content
-                                  // first. Flip the type filter to episodes
-                                  // yourself if that's what you're after.
-                                  types: switch (view.collectionType) {
-                                    CollectionType.tvshows => {
-                                        FladderItemType.series: true,
-                                      },
-                                    _ => {},
-                                  },
-                                  sortingOptions: switch (view.collectionType) {
-                                    CollectionType.tvshows ||
-                                    CollectionType.books ||
-                                    CollectionType.boxsets ||
-                                    CollectionType.folders ||
-                                    CollectionType.music =>
-                                      SortingOptions.dateLastContentAdded,
-                                    _ => SortingOptions.dateAdded,
-                                  },
-                                  sortOrder: SortingOrder.descending,
-                                  recursive: true,
-                                ),
-                              );
-                            },
-                            posters: view.recentlyAdded,
-                          ),
-                        ),
-                  // Something to browse once there is nothing left to carry on
-                  // with: the dashboard was three rows long on a well-watched
-                  // account. Filled in once rather than on every refresh - see
-                  // [DashboardNotifier.fetchBrowseRows] - and empty offline, so
-                  // the rows simply are not there.
-                  if (showBrowse && !offline) ...[
-                    ...dashboardData.suggestions.map(
-                      (row) => PosterRow(
-                        key: ValueKey('row-suggestion-${row.name.label(context.localized)}-${row.type}'),
-                        contentPadding: padding,
-                        // The category says what the row is for; the film it was
-                        // drawn from says which one it is.
-                        label: row.type != null
-                            ? "${row.type!.label(context.localized)} - ${row.name.label(context.localized)}"
-                            : row.name.label(context.localized),
-                        posters: row.posters,
-                      ),
-                    ),
-                    ...dashboardData.genres.indexed.map(
-                      (entry) => PosterRow(
-                        key: ValueKey(_genreRowKey(dashboardData.genres, entry.$1, context)),
-                        contentPadding: padding,
-                        label: entry.$2.name.label(context.localized),
-                        onLabelClick: entry.$2.name is Other
-                            ? () => context.router.push(
-                                  LibrarySearchRoute().withFilter(
-                                    LibraryFilterModel(
-                                      recursive: true,
-                                      genres: {(entry.$2.name as Other).customLabel: true},
-                                      types: entry.$2.kinds,
-                                    ),
-                                  ),
-                                )
-                            : null,
-                        posters: entry.$2.posters,
-                      ),
-                    ),
-                  ],
-                ],
+              HomeRowsDrawn(
+                keys: drawn,
+                child: DashboardRows(
+                  autoFocusFirst: homeCarouselItems.isEmpty,
+                  // The one section rhythm, as on every page with rows.
+                  spacing: sectionSpacing,
+                  rows: rows,
+                ),
               ),
+              if (_holdOver || everything) const SliverToBoxAdapter(child: _ArrangeHome()),
               // Offline the page is built from the downloads, and when none of
               // them is waiting to be watched it had no rows at all: a blank
               // page that looked broken rather than offline.
@@ -599,6 +668,39 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
       ),
     );
   }
+}
+
+class _ArrangeHomeIcon extends StatelessWidget {
+  const _ArrangeHomeIcon();
+
+  @override
+  Widget build(BuildContext context) => LookIconButton(
+    icon: const Icon(IconsaxPlusLinear.row_vertical),
+    tooltip: context.localized.arrangeHome,
+    onTap: () => context.router.push(ArrangeRoute()),
+  );
+}
+
+/// Under the last row: where all of this is arranged.
+class _ArrangeHome extends StatelessWidget {
+  const _ArrangeHome();
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: AdaptiveLayout.adaptivePadding(context, horizontalPadding: 16).copyWith(top: sectionSpacing + 8, bottom: 8),
+    child: Align(
+      alignment: AlignmentDirectional.centerStart,
+      child: LookButton(
+        role: LookRole.secondary,
+        icon: const Icon(IconsaxPlusLinear.row_vertical),
+        onTap: () => context.router.push(ArrangeRoute()),
+        onFocusChanged: (focused) {
+          if (focused) context.ensureVisible();
+        },
+        child: Text(context.localized.arrangeHome),
+      ),
+    ),
+  );
 }
 
 /// How long the rows of the dashboard wait for the ones above them before

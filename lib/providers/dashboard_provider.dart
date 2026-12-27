@@ -18,7 +18,9 @@ import 'package:chudder/models/book_model.dart';
 import 'package:chudder/models/items/channel_model.dart';
 import 'package:chudder/models/items/audio_model.dart';
 import 'package:chudder/models/recommended_model.dart';
+import 'package:chudder/models/settings/arrangement.dart';
 import 'package:chudder/models/settings/home_settings_model.dart';
+import 'package:chudder/providers/arrangement_provider.dart';
 import 'package:chudder/providers/settings/home_settings_provider.dart';
 import 'package:chudder/providers/api_provider.dart';
 import 'package:chudder/providers/connectivity_provider.dart';
@@ -141,6 +143,18 @@ class DashboardNotifier extends StateNotifier<HomeModel> {
 
     // How far back shows are asked for: only the server has the others.
     ref.listen(clientSettingsProvider.select((settings) => settings.nextUpWindow), (previous, next) => _refetchSoon());
+
+    // Rows put back on Home were not asked for while they were off it.
+    ref.listen(
+      homeRowsProvider.select((rows) => (rows.shows(HomeRowKeys.genres), rows.shows(HomeRowKeys.suggestions))),
+      (was, now) {
+        if ((now.$1 && !_genresLoaded) || (now.$2 && !_suggestionsLoaded)) {
+          if (!_browseLoaded) return;
+          _browseLoaded = false;
+          fetchBrowseRows().ignore();
+        }
+      },
+    );
 
     // Which half-watched episodes the row keeps is decided from what is here
     // already; a change of the setting needs no trip to the server.
@@ -890,6 +904,7 @@ class DashboardNotifier extends StateNotifier<HomeModel> {
       if (mounted && session == _browseSession && !complete && ++_browseFailures < _browseTries) {
         _browseLoaded = false;
       }
+      if (mounted && session == _browseSession && !state.browseLoaded) state = state.copyWith(browseLoaded: true);
     }
   }
 
@@ -923,7 +938,8 @@ class DashboardNotifier extends StateNotifier<HomeModel> {
     if (ref.read(connectivityStatusProvider) == ConnectionState.offline) return false;
     _genresLoaded = _genresLoaded || (genreAnswer?.complete ?? false);
     _suggestionsLoaded = _suggestionsLoaded || (suggestionAnswer?.complete ?? false);
-    final answered = _genresLoaded && _suggestionsLoaded;
+    final answered =
+        (_genresLoaded || !_wanted(HomeRowKeys.genres)) && (_suggestionsLoaded || !_wanted(HomeRowKeys.suggestions));
     // Rows that are up - last session's, until now - are better than the part
     // of them that did come: a library that did not answer took them away.
     final genres = _rowsToShow(genreAnswer, state.genres);
@@ -963,13 +979,17 @@ class DashboardNotifier extends StateNotifier<HomeModel> {
   /// The genre and the suggestion rows; null for the ones there already.
   Future<(_BrowseAnswer?, _BrowseAnswer?)> _fetchBrowse(List<LibraryKey> libraries) async {
     final results = await Future.wait([
-      _genresLoaded ? Future<_BrowseAnswer?>.value() : _fetchGenreRows(libraries),
-      _suggestionsLoaded
+      _genresLoaded || !_wanted(HomeRowKeys.genres) ? Future<_BrowseAnswer?>.value() : _fetchGenreRows(libraries),
+      _suggestionsLoaded || !_wanted(HomeRowKeys.suggestions)
           ? Future<_BrowseAnswer?>.value()
           : _fetchSuggestionRows(libraries.where((library) => library.type == CollectionType.movies).toList()),
     ]);
     return (results[0], results[1]);
   }
+
+  /// Whether Home has a place for these rows: they are not asked for only to
+  /// be left out.
+  bool _wanted(String key) => ref.read(homeRowsProvider).shows(key);
 
   /// Whether the browse rows have been filled in once already, are being
   /// asked for, or have failed often enough to be left alone.

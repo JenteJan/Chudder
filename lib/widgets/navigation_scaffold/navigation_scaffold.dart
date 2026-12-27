@@ -43,6 +43,10 @@ class NavigationScaffold extends ConsumerStatefulWidget {
   final int currentIndex;
   final Widget? nestedChild;
   final List<DestinationModel> destinations;
+
+  /// The entries of a phone's bar, and which of them is lit.
+  final List<DestinationModel> phoneBar;
+  final int phoneBarIndex;
   final GlobalKey<NavigatorState>? nestedNavigatorKey;
 
   /// Whether the active tab is on its own page, rather than on one opened
@@ -60,6 +64,8 @@ class NavigationScaffold extends ConsumerStatefulWidget {
     this.activeTab,
     this.nestedChild,
     required this.destinations,
+    this.phoneBar = const [],
+    this.phoneBarIndex = -1,
     this.nestedNavigatorKey,
     this.atTabRoot = true,
     this.pageKey,
@@ -281,13 +287,13 @@ class _NavigationScaffoldState extends ConsumerState<NavigationScaffold> {
           child: Row(
             mainAxisAlignment: MainAxisAlignment.spaceAround,
             crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: widget.destinations
+            children: widget.phoneBar.indexed
                 .map(
-                  (destination) => Flexible(
+                  (entry) => Flexible(
                     child: AspectRatio(
                       aspectRatio: 1,
-                      child: destination.toNavigationButton(
-                        widget.destinations.indexOf(destination) == currentIndex,
+                      child: entry.$2.toNavigationButton(
+                        entry.$1 == widget.phoneBarIndex,
                         false,
                         false,
                       ),

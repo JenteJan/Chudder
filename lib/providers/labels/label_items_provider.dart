@@ -12,6 +12,7 @@ import 'package:chudder/models/labels/label_book.dart';
 import 'package:chudder/models/labels/label_contents.dart';
 import 'package:chudder/models/labels/label_rule.dart';
 import 'package:chudder/models/labels/media_label.dart';
+import 'package:chudder/providers/arrangement_provider.dart';
 import 'package:chudder/providers/api_provider.dart';
 import 'package:chudder/providers/connectivity_provider.dart';
 import 'package:chudder/providers/home_snapshot_provider.dart';
@@ -80,7 +81,8 @@ class HomeLabelsNotifier extends Notifier<HomeLabels> {
     _owner = owner;
     final ready = ref.watch(labelsReadyProvider);
     ref.watch(labelsProvider.select((book) => book.records));
-    final labels = ref.read(labelsProvider).labels.where((label) => label.onHome);
+    final book = ref.read(labelsProvider);
+    final labels = [for (final id in ref.watch(homeLabelIdsProvider)) ?book.label(id)];
     final filled = <String>[];
     var settled = ready;
     for (final label in labels) {
@@ -208,9 +210,9 @@ class LabelItems extends Notifier<LabelItemsState> {
     final ids = {..._onHome(shown: true), ...state.missing};
     return Future.wait([
       if (ids.isNotEmpty) refresh(ids),
-      for (final label in ref.read(labelsProvider).labels)
-        if (label.rule case final rule? when label.onHome)
-          if (labelMatchesProvider(labelQueryOf(label, rule, row: true)) case final query when ref.exists(query))
+      for (final id in ref.read(homeLabelIdsProvider))
+        if (ref.read(labelsProvider).label(id) case final label? when label.rule != null)
+          if (labelMatchesProvider(labelQueryOf(label, label.rule!, row: true)) case final query when ref.exists(query))
             ref.read(query.notifier).refreshRow(),
     ]);
   }
@@ -221,7 +223,7 @@ class LabelItems extends Notifier<LabelItemsState> {
     final book = ref.read(labelsProvider);
     final now = clock.now();
     final ids = <String>{};
-    for (final label in book.labels.where((label) => label.onHome)) {
+    for (final label in [for (final id in ref.read(homeLabelIdsProvider)) ?book.label(id)]) {
       final row = LabelContents.of(book, label, state, now, limit: kLabelRowItems);
       ids
         ..addAll(row.items.map((item) => item.id))

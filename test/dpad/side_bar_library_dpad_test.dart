@@ -11,7 +11,8 @@ import 'package:flutter/services.dart';
 import 'package:auto_route/auto_route.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:chudder/providers/settings/client_settings_provider.dart';
+import 'package:chudder/providers/arrangement_provider.dart';
+import 'package:chudder/models/settings/arrangement.dart';
 import 'package:chudder/routes/auto_router.gr.dart';
 import 'package:chudder/screens/home_screen.dart';
 import 'package:chudder/screens/library/library_screen.dart';
@@ -135,7 +136,7 @@ void main() {
     await _holdOk(r);
     await _pickRow(r, 'Add to sidebar');
     expect(_entry('Shows'), findsOneWidget, reason: 'back on the bar');
-    expect(r.container.read(clientSettingsProvider).sideBarHiddenLibraries, isEmpty);
+    expect(r.container.read(barArrangementProvider(BarKind.television)).shows('${BarKeys.library}lib-shows'), isTrue);
 
     // And everything on the Library tab's page is within reach.
     focusNodeIn(card).requestFocus();

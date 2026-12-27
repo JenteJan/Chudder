@@ -17,6 +17,8 @@ import 'package:flutter/material.dart';
 import 'package:auto_route/auto_route.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:chudder/providers/arrangement_provider.dart';
+import 'package:chudder/models/settings/arrangement.dart';
 import 'package:chudder/models/items/item_shared_models.dart';
 import 'package:chudder/models/library_filter_model.dart';
 import 'package:chudder/models/library_filters_model.dart';
@@ -24,7 +26,6 @@ import 'package:chudder/models/library_search/library_search_options.dart';
 import 'package:chudder/providers/library_screen_provider.dart' show libraryScreenProvider;
 import 'package:chudder/providers/library_search_provider.dart';
 import 'package:chudder/providers/saved_library_filters_provider.dart';
-import 'package:chudder/providers/settings/client_settings_provider.dart';
 import 'package:chudder/routes/auto_router.gr.dart';
 import 'package:chudder/routes/library_pages.dart';
 import 'package:chudder/routes/zoom_opening.dart';
@@ -104,7 +105,7 @@ void main() {
     await _showTab(r, HomeTabs.dashboard);
     expect(find.byType(DashboardScreen), findsOneWidget);
     expect(_shownGrid, findsNothing, reason: 'no library over the dashboard');
-    expect(_lit(), ['Dashboard']);
+    expect(_lit(), ['Home']);
 
     // From Search, the same library: the Library tab as it was, nothing on
     // top of it.
@@ -332,7 +333,8 @@ void main() {
     await r.tester.tap(find.text('Remove from sidebar'), warnIfMissed: false);
     await r.settle();
     expect(_entry('Shows'), findsNothing, reason: 'taken off the bar');
-    expect(r.container.read(clientSettingsProvider).sideBarHiddenLibraries, {'lib-shows'});
+    expect(r.container.read(barArrangementProvider(BarKind.desktop)).shows('${BarKeys.library}lib-shows'), isFalse);
+    expect(r.container.read(barArrangementProvider(BarKind.television)).shows('${BarKeys.library}lib-shows'), isTrue, reason: 'a television has a bar of its own');
     // The library stays open, on the Library tab, which stays lit.
     expect(_libraryShown(r), ['lib-shows']);
     expect(_lit(), ['Libraries']);
@@ -346,7 +348,7 @@ void main() {
     await r.tester.tap(find.text('Add to sidebar'), warnIfMissed: false);
     await r.settle();
     expect(_entry('Shows'), findsOneWidget, reason: 'back on the bar');
-    expect(r.container.read(clientSettingsProvider).sideBarHiddenLibraries, isEmpty);
+    expect(r.container.read(barArrangementProvider(BarKind.desktop)).shows('${BarKeys.library}lib-shows'), isTrue);
 
     // A long press opens the same menu.
     await r.tester.longPress(_entry('Movies').first);

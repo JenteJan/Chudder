@@ -9,6 +9,8 @@ import 'package:flutter/material.dart';
 
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:chudder/models/settings/arrangement.dart';
+import 'package:chudder/screens/shared/media/poster_row.dart';
 import 'package:chudder/screens/shared/media/detailed_banner.dart';
 import 'package:chudder/theme/button_look.dart';
 
@@ -79,4 +81,33 @@ void main() {
       expect(r.problems, isEmpty);
     },
   );
+
+  testWidgets('the rows to browse wait for the Latest rows that go over them', (tester) async {
+    final r = ScreenRender(tester, look: ButtonLook.values.first, size: ScreenSize.desktop);
+    try {
+      r.cat.responseDelay = (endpoint, _) =>
+          endpoint == 'usersUserIdItemsLatestGet' ? const Duration(milliseconds: 2500) : null;
+      final rows = find.byType(PosterRow, skipOffstage: false);
+      Set<String?> drawn() => {for (final row in tester.widgetList<PosterRow>(rows)) row.homeRow};
+      bool browse(String? key) => key == HomeRowKeys.suggestions || key == HomeRowKeys.genres;
+      bool library(String? key) => key?.startsWith(HomeRowKeys.library) ?? false;
+
+      final early = <String>[];
+      var came = false;
+      await r.open('/dashboard');
+      for (var i = 0; i < 40; i++) {
+        final keys = drawn();
+        if (keys.any(browse) && !keys.any(library)) early.add('at $i: $keys');
+        came = came || keys.any(library);
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      await r.settle();
+      expect(early, isEmpty);
+      expect(came, isTrue, reason: 'the Latest rows came');
+      expect(await r.scrollTo(find.byWidgetPredicate((row) => row is PosterRow && browse(row.homeRow))), isTrue);
+    } finally {
+      await r.close();
+    }
+    expect(r.problems, isEmpty);
+  });
 }

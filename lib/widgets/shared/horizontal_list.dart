@@ -204,6 +204,10 @@ class HorizontalList<T> extends ConsumerStatefulWidget {
   /// selected thing hands the selection to the thing beside it, in this row.
   final Object Function(int index)? itemId;
 
+  /// Whether the card to all of it closes the row for a mouse and a finger
+  /// too, as it does for a remote: there is more than the row has room for.
+  final bool seeAll;
+
   const HorizontalList({
     this.autoFocus = false,
     required this.items,
@@ -211,6 +215,7 @@ class HorizontalList<T> extends ConsumerStatefulWidget {
     this.onFocused,
     this.startIndex,
     this.showScrollControls = true,
+    this.seeAll = false,
     this.height,
     this.label,
     this.titleActions = const [],
@@ -547,7 +552,7 @@ class _HorizontalListState extends ConsumerState<HorizontalList> {
   /// How many items the list builds: the row's own, and the "see all" card
   /// at its end on a remote.
   int get _itemCount =>
-      widget.onLabelClick != null && AdaptiveLayout.inputDeviceOf(context) == InputDevice.dPad
+      widget.onLabelClick != null && (widget.seeAll || AdaptiveLayout.inputDeviceOf(context) == InputDevice.dPad)
           ? widget.items.length + 1
           : widget.items.length;
 

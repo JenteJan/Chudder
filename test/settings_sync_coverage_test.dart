@@ -48,7 +48,19 @@ const _everywhere = <SettingsSection, Set<String>>{
     'hiddenBackdropTags',
     'sideBarHiddenLibraries',
   },
-  SettingsSection.home: {'homeBanner', 'carouselSettings', 'nextUp', 'continueEpisodes', 'continueArt'},
+  SettingsSection.home: {
+    'homeBanner',
+    'carouselSettings',
+    'nextUp',
+    'continueEpisodes',
+    'continueArt',
+    'homeRows',
+    'televisionApart',
+    'televisionRows',
+    'phoneBar',
+    'desktopBar',
+    'televisionBar',
+  },
   SettingsSection.player: {
     'nextVideoType',
     'recommendNextItem',
@@ -176,5 +188,16 @@ void main() {
         if (file.path.endsWith('.dart') && writes.hasMatch(file.readAsStringSync())) file.path.replaceAll(r'\', '/'),
     }..remove('lib/util/settings_sync/sync_engine.dart');
     expect(found, _writers.keys.toSet());
+  });
+
+  test('an arrangement travels beside the value, where 0.16.0 leaves it alone', () {
+    final json = SyncedSection(
+      value: HomeSettingsModel(homeRows: const ['genres'], desktopBar: const ['dashboard']).toJson(),
+      at: DateTime.utc(2026, 12, 27),
+      by: 'PC',
+    ).toJson(SettingsSection.home);
+    expect(json['x'], containsPair('homeRows', ['genres']));
+    expect(json['x'], containsPair('desktopBar', ['dashboard']));
+    expect(json['v'], isNot(contains('homeRows')));
   });
 }

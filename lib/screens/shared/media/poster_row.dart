@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:chudder/screens/arrange/home_row_menu.dart';
 import 'package:chudder/jellyfin/jellyfin_open_api.enums.swagger.dart' as jelly;
 import 'package:chudder/models/item_base_model.dart';
 import 'package:chudder/providers/settings/client_settings_provider.dart';
@@ -69,6 +70,12 @@ class PosterRow extends ConsumerWidget {
   /// [WideCardImage].
   final bool wideArt;
 
+  /// See [HorizontalList.seeAll].
+  final bool seeAll;
+
+  /// Which row on Home this is, for its menu to move it or take it off.
+  final String? homeRow;
+
   const PosterRow({
     required this.posters,
     this.contentPadding = const EdgeInsets.symmetric(horizontal: 16),
@@ -79,6 +86,8 @@ class PosterRow extends ConsumerWidget {
     this.imagePriority,
     this.showSyncStatus = false,
     this.wideArt = false,
+    this.homeRow,
+    this.seeAll = false,
     super.key,
   });
 
@@ -104,12 +113,14 @@ class PosterRow extends ConsumerWidget {
       artRatio: artRatio,
       portraitRatio: wideArt ? kWideCardArtRatio : dominantRatio,
     );
-    return HorizontalList(
+    final row = HorizontalList(
       height: metrics.height,
       contentPadding: contentPadding,
       label: label,
       autoFocus: AdaptiveLayout.televisionOf(context) ? FocusProvider.autoFocusOf(context) : false,
       onLabelClick: onLabelClick,
+      trailingTitleActions: [if (homeRow case final row?) HomeRowMenu(row)],
+      seeAll: seeAll,
       dominantRatio: metrics.ratio,
       items: posters,
       // A card and its selection go with the thing it shows when a refresh
@@ -130,5 +141,6 @@ class PosterRow extends ConsumerWidget {
         );
       },
     );
+    return homeRow == null ? row : HomeRowScope(rowKey: homeRow!, child: row);
   }
 }

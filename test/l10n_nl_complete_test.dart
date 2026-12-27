@@ -11,6 +11,8 @@ import 'package:flutter_test/flutter_test.dart';
 /// names, units, loanwords Dutch uses as they are, and lines that are only
 /// placeholders.
 const _sameInDutch = {
+  'arrangeChipHome',
+  'arrangeGenres',
   'labelSortHomeIs',
   'labelsTitle',
   'labelsFound',

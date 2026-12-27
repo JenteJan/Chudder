@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'package:freezed_annotation/freezed_annotation.dart';
 
+import 'package:chudder/models/settings/arrangement.dart';
 import 'package:chudder/util/localization_helper.dart';
 
 part 'home_settings_model.freezed.dart';
@@ -18,7 +19,31 @@ abstract class HomeSettingsModel with _$HomeSettingsModel {
     @Default(ContinueEpisodes.last) ContinueEpisodes continueEpisodes,
     @Default(HomeContinueArt.screenshots) HomeContinueArt continueArt,
     @Default(true) bool cardPreviews,
+
+    /// Home's rows and the bar's entries where they were given another place
+    /// than usual - see `arrange`. Empty for the usual one.
+    @Default([]) List<String> homeRows,
+
+    /// Whether televisions have a Home of their own, and its rows. Kept when
+    /// they go back to the others', for the next time.
+    @Default(false) bool televisionApart,
+    @Default([]) List<String> televisionRows,
+    @Default([]) List<String> phoneBar,
+    @Default([]) List<String> desktopBar,
+    @Default([]) List<String> televisionBar,
   }) = _HomeSettingsModel;
+
+  List<String> barOf(BarKind kind) => switch (kind) {
+    BarKind.phone => phoneBar,
+    BarKind.desktop => desktopBar,
+    BarKind.television => televisionBar,
+  };
+
+  HomeSettingsModel withBar(BarKind kind, List<String> entries) => switch (kind) {
+    BarKind.phone => copyWith(phoneBar: entries),
+    BarKind.desktop => copyWith(desktopBar: entries),
+    BarKind.television => copyWith(televisionBar: entries),
+  };
 
   static HomeSettingsModel defaultModel() => HomeSettingsModel();
 

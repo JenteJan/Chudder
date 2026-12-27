@@ -37,6 +37,10 @@ class HomeModel {
   /// this, so the page fills in from the top rather than from the bottom up.
   final bool continueLoaded;
 
+  /// Whether the suggestions and genres have been asked for once, whatever came
+  /// back: a server without suggestions holds up nothing under them.
+  final bool browseLoaded;
+
   /// Whether the rows are the ones kept from the last session (see
   /// [HomeSnapshotStore]) and the server has not answered for them yet. They
   /// are shown at once on a launch, and replaced when it does.
@@ -55,6 +59,7 @@ class HomeModel {
     this.bannerItems = const [],
     this.bannerSource,
     this.continueLoaded = false,
+    this.browseLoaded = false,
     this.fromSnapshot = false,
   });
 
@@ -76,6 +81,7 @@ class HomeModel {
     List<ItemBaseModel>? bannerItems,
     HomeCarouselSettings? bannerSource,
     bool? continueLoaded,
+    bool? browseLoaded,
     bool? fromSnapshot,
   }) {
     return HomeModel(
@@ -91,6 +97,7 @@ class HomeModel {
       bannerItems: bannerItems ?? this.bannerItems,
       bannerSource: bannerSource ?? this.bannerSource,
       continueLoaded: continueLoaded ?? this.continueLoaded,
+      browseLoaded: browseLoaded ?? this.browseLoaded,
       fromSnapshot: fromSnapshot ?? this.fromSnapshot,
     );
   }

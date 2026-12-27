@@ -4,13 +4,14 @@ import 'package:flutter/foundation.dart';
 
 import 'package:auto_route/auto_route.dart';
 
+import 'package:chudder/models/settings/arrangement.dart';
 import 'package:chudder/routes/auto_router.gr.dart';
 import 'package:chudder/routes/page_transition.dart' show appPageDuration;
 import 'package:chudder/screens/home_screen.dart';
 
-/// The pages that show one library, or a saved filter on libraries: what the
-/// side bar's library entries open.
-const Set<String> libraryPageNames = {LibrarySearchRoute.name, LiveTvRoute.name};
+/// The pages that show one library, a saved filter on libraries or a label:
+/// what the bar's entries under its tabs open.
+const Set<String> libraryPageNames = {LibrarySearchRoute.name, LiveTvRoute.name, LabelRoute.name};
 
 /// Which library a library page shows, to tell one from another: its
 /// libraries (with a saved filter's key among them), or Live TV's view.
@@ -22,6 +23,10 @@ String? libraryPageIdentity(String name, Object? args, [Parameters? query]) => s
     _ => 'library:${(query?.optList('parentId') ?? const []).join(',')}',
   },
   LiveTvRoute.name => 'live-tv:${args is LiveTvRouteArgs ? args.viewId : query?.optString('viewId') ?? ''}',
+  LabelRoute.name => switch (args) {
+    LabelRouteArgs(:final labelId) => 'label:$labelId',
+    _ => null,
+  },
   _ => null,
 };
 
@@ -85,6 +90,7 @@ final ValueNotifier<Set<Key>> libraryPagesArrivingStill = ValueNotifier(const {}
 Key? _pageKeyOf(Object? args) => switch (args) {
   LibrarySearchRouteArgs(:final key) => key,
   LiveTvRouteArgs(:final key) => key,
+  LabelRouteArgs(:final key) => key,
   _ => null,
 };
 
@@ -151,6 +157,11 @@ PageRouteInfo _keyedByLibrary(PageRouteInfo route) {
       key: key,
       children: route.initialChildren,
     ),
+    final LabelRouteArgs args when args.key == null => LabelRoute(
+      labelId: args.labelId,
+      key: key,
+      children: route.initialChildren,
+    ),
     _ => route,
   };
 }
@@ -199,4 +210,15 @@ StackRouter? shownLibraryTabStack(StackRouter router) {
   final tabs = root.innerRouterOf<TabsRouter>(HomeRoute.name);
   if (tabs == null || tabs.activeIndex != HomeTabs.library.index) return null;
   return tabs.stackRouterOfIndex(HomeTabs.library.index);
+}
+
+/// The entry of the bar (see `BarKeys`) whose library or label is open on the
+/// Library tab, that tab being on screen; null when none is.
+String? shownBarPage(StackRouter router) {
+  final pages = shownLibraryTabStack(router)?.stackData ?? const <RouteData>[];
+  final identity = pages.length > 1 ? _identityOf(pages[1]) : null;
+  if (identity == null || _opensOnPart(pages[1])) return null;
+  final colon = identity.indexOf(':');
+  final id = identity.substring(colon + 1);
+  return identity.startsWith('label:') ? '${BarKeys.label}$id' : '${BarKeys.library}$id';
 }

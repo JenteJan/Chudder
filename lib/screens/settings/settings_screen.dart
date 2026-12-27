@@ -204,6 +204,17 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 icon: deviceIcon,
                 onTap: () => navigateTo(const ClientSettingsRoute()),
               ),
+              SettingsListTile(
+                label: Text(context.localized.arrangeSettingsTitle),
+                subLabel: Text(context.localized.arrangeSettingsDesc),
+                icon: IconsaxPlusLinear.row_vertical,
+                onTap: () => context.router.push(ArrangeRoute()),
+              ),
+              SettingsListTile(
+                label: Text(context.localized.labelsMine),
+                icon: IconsaxPlusLinear.tag,
+                onTap: () => context.router.push(const LabelsRoute()),
+              ),
               if (isAdmin)
                 SettingsListTile(
                   label: Text(context.localized.controlPanel),

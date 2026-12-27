@@ -1,9 +1,13 @@
 import 'package:flutter/material.dart';
 
+import 'package:auto_route/auto_route.dart';
 import 'package:collection/collection.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:iconsax_plus/iconsax_plus.dart';
 
+import 'package:chudder/routes/auto_router.gr.dart';
+import 'package:chudder/screens/arrange/arranged.dart';
+import 'package:chudder/models/settings/arrangement.dart';
 import 'package:chudder/models/collection_types.dart';
 import 'package:chudder/models/items/playlist_model.dart';
 import 'package:chudder/models/library_filters_model.dart';
@@ -67,7 +71,9 @@ class SideNavigationButtons extends ConsumerWidget {
     // Every library the server has, for the music entries made from them; the
     // bar lists only those not taken off it.
     final allViews = ref.watch(viewsProvider.select((value) => value.views));
-    final views = sideBarViews(ref);
+    final views = {for (final view in allViews) '${BarKeys.library}${view.id}': view};
+    final keys = sideBarKeys(context, ref);
+    final labelled = keys.any((key) => key.startsWith(BarKeys.label));
     final musicDashboard = ref.watch(musicDashboardModeProvider);
 
     // Only where they are actually listed, which is the music dashboard alone.
@@ -104,7 +110,15 @@ class SideNavigationButtons extends ConsumerWidget {
           );
         },
       ),
-      if (views.isNotEmpty) LabelDivider(label: context.localized.library(2), shouldExpand: shouldExpand),
+      if (musicDashboard ? allViews.isNotEmpty : keys.isNotEmpty)
+        LabelDivider(
+          label: musicDashboard || !labelled
+              ? context.localized.library(2)
+              : keys.every((key) => key.startsWith(BarKeys.label))
+              ? context.localized.labelsTitle
+              : context.localized.arrangeLibrariesLabels,
+          shouldExpand: shouldExpand,
+        ),
       if (musicDashboard) ...[
         ...buildMusicDashboardNavItems(
           context,
@@ -115,18 +129,39 @@ class SideNavigationButtons extends ConsumerWidget {
           litFocusNode: litEntryNode,
         )
       ] else ...[
-        ...views.map(
-          (view) => ViewNavigationItem(
-            // Each entry its own, so one taken off does not hand its state -
-            // and the selection on it - to the next library down.
-            key: ValueKey(('side-bar-library', view.id)),
-            view: view,
-            expandedSideBar: expandedSideBar,
-            shouldExpand: shouldExpand,
-            toolTipPosition: tooltipPosition,
-            litFocusNode: litEntryNode,
+        // Each entry its own, so one taken off does not hand its state - and
+        // the selection on it - to the next one down.
+        for (final key in keys)
+          if (views[key] case final view?)
+            ViewNavigationItem(
+              key: ValueKey(('side-bar-library', view.id)),
+              view: view,
+              expandedSideBar: expandedSideBar,
+              shouldExpand: shouldExpand,
+              toolTipPosition: tooltipPosition,
+              litFocusNode: litEntryNode,
+            )
+          else if (key.startsWith(BarKeys.label))
+            LabelNavigationItem(
+              key: ValueKey(('side-bar-label', key)),
+              barKey: key,
+              expandedSideBar: expandedSideBar,
+              shouldExpand: shouldExpand,
+              toolTipPosition: tooltipPosition,
+              litFocusNode: litEntryNode,
+            ),
+        // A phone's drawer is where all of them are, and so the way to them.
+        if (!useOverflow && barKindOf(context) == BarKind.phone) ...[
+          NavigationButton(
+            key: const ValueKey('side-bar-labels'),
+            label: context.localized.labelsMine,
+            icon: const Icon(IconsaxPlusLinear.tag),
+            selectedIcon: const Icon(IconsaxPlusBold.tag),
+            horizontal: true,
+            expanded: shouldExpand,
+            onPressed: () => context.router.push(const LabelsRoute()),
           ),
-        )
+        ],
       ]
     ];
 
@@ -134,7 +169,7 @@ class SideNavigationButtons extends ConsumerWidget {
       ...filters,
       ...(musicDashboard
           ? [...MusicLibraryItem.fromViews(context, allViews, expandedSideBar, ref), ...playLists.keys]
-          : views),
+          : keys.map((key) => views[key] ?? key)),
     ];
 
     return Column(
@@ -173,6 +208,7 @@ class SideNavigationButtons extends ConsumerWidget {
                 isCountable: (child) {
                   return child is FilterNavigationItem ||
                       child is ViewNavigationItem ||
+                      child is LabelNavigationItem ||
                       child is CombinedViewNavigationItem;
                 },
                 children: navItems,
@@ -249,6 +285,21 @@ class SideNavigationButtons extends ConsumerWidget {
                                   ],
                                 ),
                               );
+                            }
+                            if (e is String) {
+                              final look = placedLook(context, ref.read, e, home: false);
+                              if (look != null) {
+                                return LookPopupMenuItem(
+                                  onTap: () => openBarPage(context, ref, e),
+                                  child: Row(
+                                    spacing: 8,
+                                    children: [
+                                      Icon(look.icon),
+                                      Text(look.name),
+                                    ],
+                                  ),
+                                );
+                              }
                             }
                             return const PopupMenuItem(
                               enabled: false,

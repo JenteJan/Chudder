@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import 'package:auto_route/auto_route.dart';
 import 'package:iconsax_plus/iconsax_plus.dart';
 
+import 'package:chudder/widgets/shared/item_actions.dart';
+import 'package:chudder/widgets/navigation_scaffold/components/navigation_items.dart';
 import 'package:chudder/screens/home_screen.dart';
 import 'package:chudder/util/localization_helper.dart';
 
@@ -13,6 +15,10 @@ class DestinationModel {
   /// Which tab this button selects. The bar shows a subset of the tabs
   /// router's fixed route list, so a button's position is not its index.
   final HomeTabs tab;
+
+  /// The library or label this entry shows on [tab], by its place in the bar
+  /// (see `BarKeys`); null for the tab itself.
+  final String? page;
   final String label;
   final Widget? icon;
   final Widget? selectedIcon;
@@ -22,8 +28,6 @@ class DestinationModel {
   /// is not one of Home's tabs - the search page, for the Search entry.
   final String? activeRouteName;
   final Function()? action;
-  final Function()? onLongPress;
-  final Function(TapDownDetails details)? onSecondaryTapDown;
   final String? tooltip;
   final Widget? badge;
   final AdaptiveFab? floatingActionButton;
@@ -31,16 +35,19 @@ class DestinationModel {
   /// Custom FAB widget - takes precedence over floatingActionButton if provided
   final Widget? customFab;
 
+  /// What the entry offers when it is held or clicked with the other button.
+  final List<ItemAction> Function(BuildContext context)? menu;
+
   DestinationModel({
     required this.tab,
+    this.page,
+    this.menu,
     required this.label,
     this.icon,
     this.selectedIcon,
     this.route,
     this.activeRouteName,
     this.action,
-    this.onLongPress,
-    this.onSecondaryTapDown,
     this.tooltip,
     this.badge,
     this.floatingActionButton,
@@ -89,22 +96,28 @@ class DestinationModel {
     );
   }
 
-  NavigationButton toNavigationButton(bool selected, bool horizontal, bool expanded,
+  Widget toNavigationButton(bool selected, bool horizontal, bool expanded,
       {bool navFocusNode = false, FocusNode? focusNode, Widget? customIcon}) {
-    return NavigationButton(
-      label: label,
-      selected: selected,
-      navFocusNode: navFocusNode,
-      focusNode: focusNode,
-      badge: badge,
-      onPressed: action,
-      onLongPress: onLongPress,
-      onSecondaryTapDown: onSecondaryTapDown,
-      horizontal: horizontal,
-      expanded: expanded,
-      customIcon: customIcon,
-      selectedIcon: selectedIcon!,
-      icon: icon!,
+    // A context of the entry's own, for its menu to hang off.
+    return Builder(
+      builder: (context) => NavigationButton(
+        label: label,
+        selected: selected,
+        navFocusNode: navFocusNode,
+        focusNode: focusNode,
+        badge: badge,
+        onPressed: action,
+        onLongPress: menu == null ? null : () => showSideBarEntryMenu(context, menu!(context), title: label),
+        onSecondaryTapDown: menu == null
+            ? null
+            : (details) => showSideBarEntryMenu(context, menu!(context), at: details.globalPosition),
+        trailing: horizontal ? menu?.call(context) ?? const [] : const [],
+        horizontal: horizontal,
+        expanded: expanded,
+        customIcon: customIcon,
+        selectedIcon: selectedIcon!,
+        icon: icon!,
+      ),
     );
   }
 }

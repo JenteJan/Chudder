@@ -7,6 +7,7 @@ import 'package:auto_route/auto_route.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:iconsax_plus/iconsax_plus.dart';
 
+import 'package:chudder/models/settings/arrangement.dart';
 import 'package:chudder/jellyfin/jellyfin_open_api.enums.swagger.dart' show CollectionType;
 import 'package:chudder/models/collection_types.dart';
 import 'package:chudder/models/library_filter_model.dart';
@@ -21,7 +22,6 @@ import 'package:chudder/providers/settings/home_settings_provider.dart';
 import 'package:chudder/providers/user_provider.dart';
 import 'package:chudder/routes/auto_router.gr.dart';
 import 'package:chudder/screens/dashboard/dashboard_rows.dart';
-import 'package:chudder/providers/settings/client_settings_provider.dart';
 import 'package:chudder/screens/home_screen.dart';
 import 'package:chudder/screens/metadata/refresh_metadata.dart';
 import 'package:chudder/screens/shared/look_style.dart';
@@ -469,7 +469,7 @@ class LibraryRow extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final canScan = ref.watch(userProvider.select((user) => user?.isAdmin ?? false));
-    final offSideBar = ref.watch(clientSettingsProvider.select((value) => value.sideBarHiddenLibraries));
+    final inSideBar = sideBarKeys(context, ref);
     return HorizontalList(
       label: context.localized.library(views.length),
       items: views,
@@ -499,16 +499,16 @@ class LibraryRow extends ConsumerWidget {
           // The way back for a library taken off the side bar, and the way
           // to take one off from here too.
           if (sideBarToggle)
-            offSideBar.contains(view.id)
+            !inSideBar.contains('${BarKeys.library}${view.id}')
                 ? ItemActionButton(
                     label: Text(context.localized.addToSideBar),
                     icon: const Icon(IconsaxPlusLinear.add_circle),
-                    action: () => setLibraryInSideBar(ref, view, true),
+                    action: () => setLibraryInSideBar(context, ref, view, true),
                   )
                 : ItemActionButton(
                     label: Text(context.localized.removeFromSideBar),
                     icon: const Icon(IconsaxPlusLinear.minus_cirlce),
-                    action: () => setLibraryInSideBar(ref, view, false),
+                    action: () => setLibraryInSideBar(context, ref, view, false),
                   ),
           ...?viewActions?.call(view),
         ];

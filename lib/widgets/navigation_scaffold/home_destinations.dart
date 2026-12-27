@@ -5,6 +5,12 @@ import 'package:auto_route/auto_route.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:iconsax_plus/iconsax_plus.dart';
 
+import 'package:chudder/widgets/shared/item_actions.dart';
+import 'package:chudder/widgets/navigation_scaffold/components/navigation_items.dart';
+import 'package:chudder/screens/arrange/arranged.dart';
+import 'package:chudder/providers/window_title_provider.dart';
+import 'package:chudder/providers/arrangement_provider.dart';
+import 'package:chudder/models/settings/arrangement.dart';
 import 'package:chudder/providers/dashboard_mode_provider.dart';
 import 'package:chudder/providers/sync_provider.dart';
 import 'package:chudder/providers/user_provider.dart';
@@ -22,13 +28,14 @@ import 'package:chudder/widgets/navigation_scaffold/components/destination_model
 /// page builds the same list - so a film's page and the dashboard show one
 /// bar, not two that drifted apart. [navigateTab] is how a tab is reached from
 /// wherever the bar is - see `showHomeTab`; [navigateRoute] opens a page on
-/// the tab on screen.
+/// the tab on screen. As the bar of [kind] is arranged, or without one every
+/// tab there is, in the usual order.
 List<DestinationModel> buildHomeDestinations(
   BuildContext context,
   WidgetRef ref, {
   required void Function(HomeTabs tab) navigateTab,
   required void Function(PageRouteInfo route) navigateRoute,
-  VoidCallback? onDashboardLongPress,
+  BarKind? kind,
 }) {
   final canDownload = ref.watch(showSyncButtonProviderProvider);
   final isMusicDashboardMode = ref.watch(musicDashboardModeProvider);
@@ -36,19 +43,40 @@ List<DestinationModel> buildHomeDestinations(
     userProvider.select((user) => user?.seerrCredentials?.isConfigured ?? false),
   );
 
-  // Search right after the dashboard: it is the second thing anyone reaches
-  // for, and the enum keeps it last only so the tabs router's indices stay
-  // what they were.
-  const order = [
-    HomeTabs.dashboard,
-    HomeTabs.search,
-    HomeTabs.library,
-    HomeTabs.favorites,
-    HomeTabs.seerr,
-    HomeTabs.sync
-  ];
-  return order
-      .map((e) {
+  final keys = kind == null
+      ? [
+          HomeTabs.dashboard,
+          HomeTabs.search,
+          HomeTabs.library,
+          HomeTabs.favorites,
+          HomeTabs.seerr,
+          HomeTabs.sync,
+        ].map((tab) => tab.name)
+      // The libraries and labels are among a phone's entries; a side bar has
+      // them under its tabs, see `SideNavigationButtons`.
+      : ref
+            .watch(barArrangementProvider(kind))
+            .where((place) => place.shown && (kind == BarKind.phone || !BarKeys.underTabs(place.key)))
+            .map((place) => place.key);
+  DestinationModel? page(String key) {
+    final look = placedLook(context, ref.watch, key, home: false);
+    if (look == null || isMusicDashboardMode) return null;
+    return DestinationModel(
+      tab: HomeTabs.library,
+      page: key,
+      label: look.name,
+      icon: Icon(look.icon),
+      selectedIcon: Icon(look.boldIcon),
+      action: () => openBarPage(context, ref, key),
+      menu: (context) => barEntryActions(context, ref, key),
+    );
+  }
+
+  return keys
+      .map((key) {
+        if (BarKeys.underTabs(key)) return page(key);
+        final e = HomeTabs.values.byName(key);
+        List<ItemAction> menu(BuildContext context) => barEntryActions(context, ref, key);
         switch (e) {
           case HomeTabs.dashboard:
             return DestinationModel(
@@ -62,14 +90,14 @@ List<DestinationModel> buildHomeDestinations(
               ),
               route: const DashboardRoute(),
               action: () => navigateTab(e),
-              onLongPress: onDashboardLongPress,
-              onSecondaryTapDown: onDashboardLongPress == null ? null : (_) => onDashboardLongPress(),
+              menu: (context) => _homeActions(context, ref),
             );
           case HomeTabs.search:
             // A tab like the others, with a stack of its own: what you open
             // from the results is still there when you come back to them.
             return DestinationModel(
               tab: e,
+              menu: menu,
               label: context.localized.navigationSearch,
               icon: Icon(e.icon),
               selectedIcon: Icon(e.selectedIcon),
@@ -78,6 +106,7 @@ List<DestinationModel> buildHomeDestinations(
           case HomeTabs.favorites:
             return DestinationModel(
               tab: e,
+              menu: menu,
               label: context.localized.navigationFavorites,
               icon: Icon(e.icon),
               selectedIcon: Icon(e.selectedIcon),
@@ -95,6 +124,7 @@ List<DestinationModel> buildHomeDestinations(
             if (seerrAuthenticated) {
               return DestinationModel(
                 tab: e,
+                menu: menu,
                 label: context.localized.discover,
                 icon: Icon(e.icon),
                 selectedIcon: Icon(e.selectedIcon),
@@ -116,6 +146,7 @@ List<DestinationModel> buildHomeDestinations(
             if (canDownload && !kIsWeb) {
               return DestinationModel(
                 tab: e,
+                menu: menu,
                 label: context.localized.navigationSync,
                 icon: Icon(e.icon),
                 badge: Consumer(
@@ -153,6 +184,7 @@ List<DestinationModel> buildHomeDestinations(
             if (!isMusicDashboardMode) {
               return DestinationModel(
                 tab: e,
+                menu: menu,
                 label: context.localized.library(0),
                 icon: Icon(e.icon),
                 selectedIcon: Icon(e.selectedIcon),
@@ -169,4 +201,40 @@ List<DestinationModel> buildHomeDestinations(
       })
       .nonNulls
       .toList();
+}
+
+/// Home's own menu in the bar: which of the two it is, and where it and the
+/// bar are arranged.
+List<ItemAction> _homeActions(BuildContext context, WidgetRef ref) {
+  final root = context.router.root;
+  final music = ref.read(musicDashboardModeProvider);
+  final mode = ref.read(musicDashboardModeProvider.notifier);
+  final title = ref.read(windowTitleProvider.notifier);
+  void show({required bool music}) {
+    mode.state = music;
+    title.refreshTitle();
+    // To the page itself, whichever of the two it now is.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      showHomeTab(root, HomeTabs.dashboard);
+      root.innerRouterOf<TabsRouter>(HomeRoute.name)?.stackRouterOfIndex(HomeTabs.dashboard.index)?.popUntilRoot();
+    });
+  }
+
+  return [
+    ItemActionButton(
+      selected: !music,
+      icon: const Icon(IconsaxPlusLinear.home_1),
+      label: Text(context.localized.navigationDashboard),
+      action: () => show(music: false),
+    ),
+    ItemActionButton(
+      selected: music,
+      icon: const Icon(IconsaxPlusLinear.music),
+      label: Text(context.localized.musicDashboard),
+      action: () => show(music: true),
+    ),
+    ItemActionDivider(),
+    arrangeAction(context),
+    arrangeAction(context, bar: true),
+  ];
 }

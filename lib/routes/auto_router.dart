@@ -117,6 +117,7 @@ List<AutoRoute> _browseRoutes() => [
       AutoRoute(page: LiveTvRoute.page, path: 'live-tv'),
       AutoRoute(page: LabelsRoute.page, path: 'labels'),
       AutoRoute(page: LabelRoute.page, path: 'labels/:labelId'),
+      AutoRoute(page: ArrangeRoute.page, path: 'arrange'),
       AutoRoute(page: SeerrSearchRoute.page, path: 'seerr-search'),
       AutoRoute(page: SeerrDetailsRoute.page, path: 'seerr/:mediaType/:tmdbId'),
       AutoRoute(page: LocalMediaRoute.page, path: 'local-files'),
@@ -130,6 +131,7 @@ final List<AutoRoute> detailsRoutes = [
   AutoRoute(page: DetailsRoute.page, path: '/details'),
   AutoRoute(page: LabelsRoute.page, path: '/labels'),
   AutoRoute(page: LabelRoute.page, path: '/labels/:labelId'),
+  AutoRoute(page: ArrangeRoute.page, path: '/arrange'),
   AutoRoute(page: PhotoViewerRoute.page, path: "/album"),
   AutoRoute(
     page: LibrarySearchRoute.page,

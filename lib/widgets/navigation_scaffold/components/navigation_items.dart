@@ -4,6 +4,10 @@ import 'package:auto_route/auto_route.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:iconsax_plus/iconsax_plus.dart';
 
+import 'package:chudder/screens/arrange/arranged.dart';
+import 'package:chudder/providers/labels/labels_provider.dart';
+import 'package:chudder/providers/arrangement_provider.dart';
+import 'package:chudder/models/settings/arrangement.dart';
 import 'package:chudder/jellyfin/jellyfin_open_api.enums.swagger.dart';
 import 'package:chudder/models/item_base_model.dart';
 import 'package:chudder/models/items/playlist_model.dart';
@@ -11,7 +15,6 @@ import 'package:chudder/models/library_filter_model.dart';
 import 'package:chudder/models/library_filters_model.dart';
 import 'package:chudder/models/settings/library_view_type.dart';
 import 'package:chudder/models/view_model.dart';
-import 'package:chudder/models/settings/client_settings_model.dart';
 import 'package:chudder/providers/saved_library_filters_provider.dart';
 import 'package:chudder/providers/settings/client_settings_provider.dart';
 import 'package:chudder/providers/user_provider.dart';
@@ -236,24 +239,65 @@ bool sideBarEntryClaims(List<String>? parents, Iterable<ViewModel> views, Iterab
 /// off a page's left edge lands on it, the nearer of the two.
 /// The one rule for every bar that lists them - the side bar over the pages
 /// and the drawer.
-bool sideBarLibraryLit(WidgetRef ref, StackRouter router) => sideBarEntryClaims(
+bool sideBarLibraryLit(BuildContext context, WidgetRef ref, StackRouter router) =>
+    (shownBarPage(router)?.startsWith(BarKeys.label) ?? false) &&
+        sideBarKeys(context, ref).contains(shownBarPage(router)) ||
+    sideBarEntryClaims(
       libraryPageParents(router),
-      sideBarViews(ref),
+      sideBarViews(context, ref),
       ref.watch(userLibraryFilters).where((filter) => filter.showInSideBar),
     );
 
-/// The libraries the bar lists: the server's, less those taken off it (see
-/// [ClientSettingsModel.sideBarHiddenLibraries]).
-List<ViewModel> sideBarViews(WidgetRef ref) {
-  final views = ref.watch(viewsProvider.select((value) => value.views));
+/// The libraries and labels under the tabs of this device's side bar, in
+/// order. A phone's drawer has the libraries not taken off it, and every
+/// label: it is where what is not in the bottom bar is found.
+List<String> sideBarKeys(BuildContext context, WidgetRef ref) {
+  final kind = barKindOf(context);
+  if (kind != BarKind.phone) {
+    return [
+      for (final place in ref.watch(barArrangementProvider(kind)))
+        if (place.shown && BarKeys.underTabs(place.key)) place.key,
+    ];
+  }
   final hidden = ref.watch(clientSettingsProvider.select((value) => value.sideBarHiddenLibraries));
-  return hidden.isEmpty ? views : views.where((view) => !hidden.contains(view.id)).toList();
+  ref.watch(labelsProvider.select((book) => book.records));
+  return [
+    for (final view in ref.watch(viewsProvider.select((value) => value.views)))
+      if (!hidden.contains(view.id)) '${BarKeys.library}${view.id}',
+    for (final label in ref.read(labelsProvider).labels) '${BarKeys.label}${label.id}',
+  ];
+}
+
+/// The libraries among [sideBarKeys].
+List<ViewModel> sideBarViews(BuildContext context, WidgetRef ref) {
+  final byId = {for (final view in ref.watch(viewsProvider.select((value) => value.views))) view.id: view};
+  return [
+    for (final key in sideBarKeys(context, ref))
+      if (key.startsWith(BarKeys.library)) ?byId[key.substring(2)],
+  ];
 }
 
 /// Lists [view] in the side bar again, or takes it off. A library that was
 /// open stays open, on the Library tab.
-void setLibraryInSideBar(WidgetRef ref, ViewModel view, bool shown) =>
+void setLibraryInSideBar(BuildContext context, WidgetRef ref, ViewModel view, bool shown) {
+  final kind = barKindOf(context);
+  if (kind == BarKind.phone) {
     ref.read(clientSettingsProvider.notifier).setLibraryInSideBar(view.id, shown);
+  } else {
+    ref.read(arrangementProvider).showInBar(kind, '${BarKeys.library}${view.id}', shown);
+  }
+}
+
+/// Opens the library or label [key] of the bar.
+void openBarPage(BuildContext context, WidgetRef ref, String key) {
+  final id = key.substring(2);
+  if (key.startsWith(BarKeys.label)) {
+    showLibraryPage(context.router.root, LabelRoute(labelId: id));
+    return;
+  }
+  final view = ref.read(viewsProvider).views.where((view) => view.id == id).firstOrNull;
+  view?.navigateToView(context, ref);
+}
 
 /// What a library's entry in the bar offers, wherever the bar is drawn - the
 /// side bar, the television's, the phone's drawer: the one menu of a library
@@ -269,9 +313,69 @@ List<ItemAction> libraryShortcutActions(BuildContext context, WidgetRef ref, Vie
       ItemActionButton(
         label: Text(context.localized.removeFromSideBar),
         icon: const Icon(IconsaxPlusLinear.minus_cirlce),
-        action: () => setLibraryInSideBar(ref, view, false),
+        action: () => setLibraryInSideBar(context, ref, view, false),
       ),
+      arrangeAction(context, bar: true),
     ];
+
+/// A label's entry in a side bar.
+class LabelNavigationItem extends ConsumerWidget {
+  const LabelNavigationItem({
+    required this.barKey,
+    required this.expandedSideBar,
+    required this.shouldExpand,
+    this.toolTipPosition = TooltipPosition.right,
+    this.litFocusNode,
+    super.key,
+  });
+
+  final String barKey;
+  final bool expandedSideBar;
+  final bool shouldExpand;
+  final TooltipPosition toolTipPosition;
+
+  /// See [ViewNavigationItem.litFocusNode].
+  final FocusNode? litFocusNode;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final look = placedLook(context, ref.watch, barKey, home: false);
+    if (look == null) return const SizedBox.shrink();
+    final selected = shownBarPage(context.router) == barKey;
+    final id = barKey.substring(2);
+    final phone = barKindOf(context) == BarKind.phone;
+    // In a phone's drawer every label is there: nothing to take out of it.
+    final actions = phone ? labelPlaceActions(context, ref, id) : barEntryActions(context, ref, barKey);
+    return CustomTooltip(
+      tooltipContent: expandedSideBar
+          ? null
+          : Container(
+              decoration: BoxDecoration(
+                borderRadius: FladderTheme.smallShape.borderRadius,
+                color: Theme.of(context).colorScheme.surface,
+              ),
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: Text(look.name, style: Theme.of(context).textTheme.titleSmall),
+              ),
+            ),
+      position: toolTipPosition,
+      child: NavigationButton(
+        label: look.name,
+        selected: selected,
+        focusNode: selected ? litFocusNode : null,
+        onPressed: () => openBarPage(context, ref, barKey),
+        onLongPress: () => showSideBarEntryMenu(context, actions, title: look.name),
+        onSecondaryTapDown: (details) => showSideBarEntryMenu(context, actions, at: details.globalPosition),
+        trailing: actions,
+        horizontal: true,
+        expanded: shouldExpand,
+        selectedIcon: Icon(look.boldIcon),
+        icon: Icon(look.icon),
+      ),
+    );
+  }
+}
 
 /// Opens an entry's menu: at the pointer for a right click ([at]); under the
 /// entry with a mouse otherwise, and as the app's sheet for a finger or a

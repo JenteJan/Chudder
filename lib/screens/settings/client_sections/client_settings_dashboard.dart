@@ -15,7 +15,7 @@ List<Widget> buildClientSettingsDashboard(BuildContext context, WidgetRef ref) {
   final clientSettings = ref.watch(clientSettingsProvider);
   return settingsListGroup(
     context,
-    SettingsLabelDivider(label: context.localized.dashboard),
+    SettingsLabelDivider(label: context.localized.navigationDashboard),
     [
       // What the banner shows only matters while there is one.
       SettingsWithDependents(

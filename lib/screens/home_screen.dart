@@ -6,13 +6,14 @@ import 'package:auto_route/auto_route.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:iconsax_plus/iconsax_plus.dart';
 
+import 'package:chudder/routes/library_pages.dart';
+import 'package:chudder/screens/arrange/arranged.dart';
+import 'package:chudder/models/settings/arrangement.dart';
 import 'package:chudder/models/settings/client_settings_model.dart';
 import 'package:chudder/providers/cast_provider.dart';
 import 'package:chudder/providers/connectivity_provider.dart';
-import 'package:chudder/providers/dashboard_mode_provider.dart';
 import 'package:chudder/providers/sync_provider.dart';
 import 'package:chudder/providers/unsent_progress_provider.dart';
-import 'package:chudder/providers/window_title_provider.dart';
 import 'package:chudder/routes/auto_router.gr.dart';
 import 'package:chudder/screens/labels/labels_sync_host.dart';
 import 'package:chudder/screens/settings/client_sections/client_settings_sync.dart';
@@ -23,7 +24,6 @@ import 'package:chudder/util/settings_fields.dart';
 import 'package:chudder/widgets/navigation_scaffold/components/destination_model.dart';
 import 'package:chudder/widgets/navigation_scaffold/home_destinations.dart';
 import 'package:chudder/widgets/navigation_scaffold/navigation_scaffold.dart';
-import 'package:chudder/widgets/shared/modal_bottom_sheet.dart';
 import 'package:chudder/widgets/syncplay/syncplay_session_offer.dart';
 import 'package:chudder/widgets/external_open_host.dart';
 
@@ -85,7 +85,7 @@ enum HomeTabs {
   void navigate(BuildContext context) => showHomeTab(context.router.root, this);
 
   String label(BuildContext context) => switch (this) {
-        HomeTabs.dashboard => context.localized.dashboard,
+        HomeTabs.dashboard => context.localized.navigationDashboard,
         HomeTabs.library => context.localized.library(0),
         HomeTabs.favorites => context.localized.favorites,
         HomeTabs.seerr => 'Seerr',
@@ -162,58 +162,23 @@ class HomeScreen extends ConsumerStatefulWidget {
 }
 
 class _HomeScreenState extends ConsumerState<HomeScreen> {
-  Future<void> _showDashboardSwitcher(BuildContext context) async {
-    // Back to the dashboard's own page, whichever of the two it now is.
-    void showDashboard() {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!context.mounted) return;
-        final tabsRouter = AutoTabsRouter.of(context);
-        tabsRouter.setActiveIndex(HomeTabs.dashboard.index);
-        tabsRouter.stackRouterOfIndex(HomeTabs.dashboard.index)?.popUntilRoot();
-      });
-    }
-
-    await showBottomSheetPill(
-      context: context,
-      content: (sheetContext, _) {
-        return Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ListTile(
-              leading: const Icon(IconsaxPlusLinear.home_1),
-              title: Text(sheetContext.localized.dashboard),
-              onTap: () {
-                Navigator.of(sheetContext).pop();
-                ref.read(musicDashboardModeProvider.notifier).state = false;
-                ref.read(windowTitleProvider.notifier).refreshTitle();
-                showDashboard();
-              },
-            ),
-            ListTile(
-              leading: const Icon(IconsaxPlusLinear.music),
-              title: Text(context.localized.musicDashboard),
-              onTap: () {
-                Navigator.of(sheetContext).pop();
-                ref.read(musicDashboardModeProvider.notifier).state = true;
-                ref.read(windowTitleProvider.notifier).refreshTitle();
-                showDashboard();
-              },
-            ),
-          ],
-        );
-      },
-    );
+  /// The entry of a phone's bar for what is on screen: a library's or a
+  /// label's own over that of the tab it is shown on.
+  int _litEntry(List<DestinationModel> bar, TabsRouter tabs) {
+    final page = shownBarPage(tabs.root);
+    final own = page == null ? -1 : bar.indexWhere((entry) => entry.page == page);
+    return own >= 0 ? own : bar.indexWhere((entry) => entry.page == null && entry.tab.index == tabs.activeIndex);
   }
 
   @override
   Widget build(BuildContext context) {
-    List<DestinationModel> buildDestinations(BuildContext context) => buildHomeDestinations(
+    List<DestinationModel> buildDestinations(BuildContext context, {BarKind? kind}) => buildHomeDestinations(
           context,
           ref,
           navigateTab: (tab) => tab.navigate(context),
           // Onto the tab on screen, like everything else opened from it.
           navigateRoute: (route) => context.router.push(route),
-          onDashboardLongPress: () => _showDashboardSwitcher(context),
+          kind: kind,
         );
 
     return NotificationManagerInitializer(
@@ -229,7 +194,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               routes: _tabRoutes,
               builder: (context, child) {
                 final tabsRouter = AutoTabsRouter.of(context);
+                // Every tab, for the drawer and what goes by the tab on screen;
+                // the phone's bar as it is arranged.
                 final destinations = buildDestinations(context);
+                final phoneBar = barKindOf(context) == BarKind.phone
+                    ? buildDestinations(context, kind: BarKind.phone)
+                    : const <DestinationModel>[];
                 // A page opened on a tab is news to the root router, not to the
                 // tabs router - so the root is what this listens to, to know
                 // whether the tab is on its own page or on one opened from it.
@@ -241,6 +211,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                       child: _LaunchSessionRestore(
                         child: NavigationScaffold(
                             destinations: destinations,
+                            phoneBar: phoneBar,
+                            phoneBarIndex: _litEntry(phoneBar, tabsRouter),
                             // Asked, not inferred. The active tab is a fact the tabs
                             // router holds; it used to be guessed from the current
                             // route name, and anything that was not a tab read as no
