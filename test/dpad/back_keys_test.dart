@@ -5,6 +5,7 @@
 // which brings them through the router and the app's exit at the root.
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -63,6 +64,12 @@ Future<void> _press(WidgetTester tester, LogicalKeyboardKey key) async {
   // ignore: deprecated_member_use
   handle(KeyMessage([KeyUpEvent(physicalKey: physical, logicalKey: key, timeStamp: Duration.zero)], null));
   await tester.pump();
+}
+
+/// A click of the mouse's back button, over the field.
+Future<void> _mouseBack(WidgetTester tester) async {
+  await tester.tap(find.byType(TextField), buttons: kBackMouseButton, kind: PointerDeviceKind.mouse);
+  await tester.pumpAndSettle();
 }
 
 bool _typing() {
@@ -137,6 +144,37 @@ void main() {
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await tester.pumpAndSettle();
     expect(find.text('Home'), findsOneWidget);
+  }, variant: desktop);
+
+  testWidgets("in a search, the mouse's back button empties it, then leaves the page", (tester) async {
+    final controller = TextEditingController();
+    addTearDown(controller.dispose);
+    final heard = <String>[];
+    await _pumpApp(tester);
+    await _push(tester, SettingsSearchField(controller: controller, onChanged: heard.add));
+    await tester.enterText(find.byType(TextField), 'dark');
+    await tester.pump();
+    expect(_typing(), isTrue);
+
+    await _mouseBack(tester);
+    expect(controller.text, isEmpty);
+    expect(heard.last, '', reason: 'the results never heard it was cleared');
+    expect(find.text('Home'), findsNothing);
+
+    await _mouseBack(tester);
+    expect(find.text('Home'), findsOneWidget);
+  }, variant: desktop);
+
+  testWidgets("in any other field the mouse's back button keeps the page and what was typed", (tester) async {
+    final controller = TextEditingController();
+    addTearDown(controller.dispose);
+    await _pumpApp(tester);
+    await _push(tester, TextField(controller: controller));
+    await tester.enterText(find.byType(TextField), 'my server');
+    await tester.pump();
+    await _mouseBack(tester);
+    expect(controller.text, 'my server');
+    expect(find.text('Home'), findsNothing);
   }, variant: desktop);
 
   testWidgets('in any other field Escape steps out and keeps what was typed', (tester) async {

@@ -79,7 +79,17 @@ class BackIntentDpad extends StatelessWidget {
         final isBack = (event.buttons & kBackMouseButton) != 0;
         final isForward = (event.buttons & kForwardMouseButton) != 0;
         if (!isBack && !isForward) return;
-        if (isEditableTextFocused()) return;
+        if (isEditableTextFocused()) {
+          // A click while typing leaves the page and what was typed alone,
+          // but for a search: back empties that first, as it does by any
+          // other way, and leaves from an empty one.
+          if (!isBack || !BackClearsSearch.isFocused) return;
+          if (_handledPointer == event.pointer) return;
+          if (closeTopAnchoredPopover() || BackClearsSearch.clearFocused()) {
+            _handledPointer = event.pointer;
+            return;
+          }
+        }
 
         // Claim the pointer only when this instance will actually act on it.
         // The nested instances handle back but not forward, and claiming a

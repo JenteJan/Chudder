@@ -10,6 +10,9 @@ import 'package:chudder/widgets/keyboard/on_screen_keyboard.dart';
 /// [onClear] does what the field's own clear button does (the results, the
 /// suggestions); the text is emptied here before it runs. A back while the
 /// app's keyboard is open over the field only closes the keyboard.
+///
+/// A field that is a row of a list goes away when it is scrolled far out of
+/// sight, and this with it: such a page puts one round itself as well.
 class BackClearsSearch extends StatelessWidget {
   const BackClearsSearch({required this.controller, required this.onClear, required this.child, super.key});
 
@@ -17,13 +20,19 @@ class BackClearsSearch extends StatelessWidget {
   final VoidCallback onClear;
   final Widget child;
 
+  static BackClearsSearch? _focused() =>
+      FocusManager.instance.primaryFocus?.context?.findAncestorWidgetOfExactType<BackClearsSearch>();
+
+  /// Whether the selection is typing into a search.
+  static bool get isFocused => _focused() != null;
+
   /// Empties the search the selection is typing into, when it is one with
   /// something in it, and says whether it did.
   ///
   /// For a back that arrives as a key while the field has the selection: the
   /// field keeps it, and the same back from the empty field steps out of it.
   static bool clearFocused() {
-    final search = FocusManager.instance.primaryFocus?.context?.findAncestorWidgetOfExactType<BackClearsSearch>();
+    final search = _focused();
     if (search == null || search.controller.text.isEmpty) return false;
     search._clear();
     return true;

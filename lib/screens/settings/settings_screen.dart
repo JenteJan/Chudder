@@ -22,6 +22,7 @@ import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/util/theme_extensions.dart';
 import 'package:chudder/util/window_actions.dart';
 import 'package:chudder/widgets/navigation_scaffold/components/navigation_body.dart';
+import 'package:chudder/widgets/shared/back_clears_search.dart';
 
 @RoutePage()
 class SettingsScreen extends ConsumerStatefulWidget {
@@ -48,6 +49,16 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
 
   @override
   Widget build(BuildContext context) {
+    // Round the page and not only the field: scrolled down the results, the
+    // list has dropped the field, and back left with the search typed in.
+    return BackClearsSearch(
+      controller: searchController,
+      onClear: () => setState(() => searchQuery = ""),
+      child: _pages(),
+    );
+  }
+
+  Widget _pages() {
     return AutoTabsRouter(
       builder: (context, content) {
         return PopScope(
