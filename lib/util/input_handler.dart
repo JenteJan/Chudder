@@ -253,6 +253,9 @@ class _InputHandlerState<T> extends ConsumerState<InputHandler<T>> {
 
     final keyMap = widget.keyMap?.entries.nonNulls.toList() ?? [];
     if (isDown || isRepeat) {
+      // Let go of where this handler did not hear it: over a dialog, a panel
+      // or a text field.
+      if (!HardwareKeyboard.instance.logicalKeysPressed.contains(pressedModifier)) pressedModifier = null;
       if (KeyCombination.modifierKeys.contains(logicalKey)) {
         pressedModifier = logicalKey;
       }

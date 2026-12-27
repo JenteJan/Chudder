@@ -62,6 +62,43 @@ class _Page extends StatelessWidget {
 }
 
 void main() {
+  testWidgets('a modifier let go of over a dialog is not held any more', (tester) async {
+    final raw = <_Key>[];
+    final navigator = GlobalKey<NavigatorState>();
+    await tester.pumpWidget(
+      ProviderScope(
+        child: MaterialApp(
+          navigatorKey: navigator,
+          home: InputHandler<_Key>(
+            autoFocus: false,
+            listenRawKeyboard: true,
+            keyMap: {
+              _Key.space: KeyCombination(key: LogicalKeyboardKey.keyQ, modifier: LogicalKeyboardKey.controlLeft),
+              _Key.earlier: KeyCombination(key: LogicalKeyboardKey.keyQ),
+            },
+            keyMapResult: (key) {
+              raw.add(key);
+              return true;
+            },
+            child: const SizedBox.expand(),
+          ),
+        ),
+      ),
+    );
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyQ);
+    expect(raw, [_Key.space]);
+    navigator.currentState!.push(
+      DialogRoute<void>(context: navigator.currentContext!, builder: (_) => const Dialog(child: Text('Quit?'))),
+    );
+    await tester.pumpAndSettle();
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    navigator.currentState!.pop();
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyQ);
+    expect(raw, [_Key.space, _Key.earlier]);
+  });
+
   testWidgets('an open panel keeps the keys, and gives them back when it closes', (tester) async {
     final player = <_Key>[];
     final raw = <_Key>[];
