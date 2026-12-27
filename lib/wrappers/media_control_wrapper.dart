@@ -11,6 +11,7 @@ import 'package:logging/logging.dart';
 import 'package:chudder/providers/subtitles/local_subtitles_provider.dart';
 import 'package:chudder/providers/subtitles/pgs_subtitles_provider.dart';
 import 'package:chudder/providers/subtitles/subtitle_corrected_copy.dart';
+import 'package:chudder/providers/told_places_provider.dart';
 import 'package:chudder/providers/user_data_updates_provider.dart';
 import 'package:chudder/providers/arguments_provider.dart';
 import 'package:chudder/models/item_base_model.dart';
@@ -43,6 +44,7 @@ import 'package:chudder/providers/video_player_provider.dart';
 import 'package:chudder/providers/syncplay/syncplay_provider.dart';
 import 'package:chudder/providers/window_title_provider.dart';
 import 'package:chudder/src/video_player_helper.g.dart' hide PlaybackState;
+import 'package:chudder/util/duration_extensions.dart';
 import 'package:chudder/util/bitrate_helper.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/util/media_keys.dart';
@@ -1227,6 +1229,14 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
     final model = ref.read(playBackModel);
     final last = _player?.lastState;
     final position = last?.position ?? Duration.zero;
+    if (model != null && remoteReportsProgress && position > Duration.zero) {
+      // The device told the server itself. Left standing here, the film has
+      // nothing to add when it is closed.
+      ref.read(toldPlacesProvider).told(model.item.id, position.toRuntimeTicks);
+      if (resumeLocal) {
+        _noteStopped(model, position, last?.duration, reported: Future.delayed(const Duration(seconds: 2)));
+      }
+    }
     // One that failed or ran out was not paused by anyone.
     final wasPaused = keepPaused && last != null && !last.playing && !last.buffering && !last.error && !last.completed;
 
@@ -2070,6 +2080,12 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
     try {
       final end = totalDuration ?? model.item.overview.runTime;
       final at = finished && end != null ? end : model.resolvedStopPosition(position, totalDuration);
+      // Paused here long ago: another device may have been further since,
+      // and the rows are about to hear it from the server.
+      if (ref.read(toldPlacesProvider).isOld(model.item.id, at.toRuntimeTicks)) {
+        ref.read(playbackStoppedProvider.notifier).state = PlaybackStopped(model.item, reported);
+        return;
+      }
       // The server's own rule: past nine tenths is watched.
       final done = end != null && end > Duration.zero && at.inMilliseconds >= end.inMilliseconds * 0.9;
       final before = model.item.userData;
@@ -2090,9 +2106,18 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
 
   Future<void> _reportStopped(PlaybackModel model, Duration position, Duration? totalDuration) async {
     final reported = Completer<void>();
-    if (!remoteReportsProgress) _noteStopped(model, position, totalDuration, reported: reported.future);
+    // Also what a receiver tells the server by itself: the rows here heard of
+    // it from nobody, and kept the place from before the cast.
+    final toldThere = remoteReportsProgress;
+    if (!toldThere || position > Duration.zero) {
+      _noteStopped(model, position, totalDuration, reported: reported.future);
+    }
     try {
       await Future.delayed(const Duration(seconds: 1));
+      if (toldThere) {
+        await Future.delayed(const Duration(seconds: 2));
+        return;
+      }
       if (remoteReportsProgress) return;
       await model.playbackStopped(position, totalDuration, ref);
     } catch (e) {

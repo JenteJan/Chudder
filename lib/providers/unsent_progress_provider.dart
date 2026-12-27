@@ -76,12 +76,13 @@ class UnsentProgress {
     unawaited(send());
   }
 
-  /// A report for [itemId] at [ticks] did not reach the server.
-  void keep(String? itemId, int? ticks) {
+  /// A report for [itemId] at [ticks] did not reach the server. [at] is when
+  /// it got there: a film paused hours ago is no newer for being closed now.
+  void keep(String? itemId, int? ticks, {DateTime? at}) {
     final userId = _ref.read(userProvider)?.id;
     if (userId == null || itemId == null || ticks == null || ticks <= 0) return;
     final kept = _read()..removeWhere((entry) => entry.userId == userId && entry.itemId == itemId);
-    kept.add((userId: userId, itemId: itemId, ticks: ticks, at: clock.now().toUtc()));
+    kept.add((userId: userId, itemId: itemId, ticks: ticks, at: at ?? clock.now().toUtc()));
     _write(kept.length > _maxKept ? kept.sublist(kept.length - _maxKept) : kept);
   }
 

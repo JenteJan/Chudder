@@ -27,6 +27,7 @@ import 'package:chudder/providers/arguments_provider.dart';
 import 'package:chudder/providers/incognito_mode_provider.dart';
 import 'package:chudder/providers/low_memory_provider.dart';
 import 'package:chudder/providers/sync_provider.dart';
+import 'package:chudder/providers/told_places_provider.dart';
 import 'package:chudder/providers/unsent_progress_provider.dart';
 import 'package:chudder/providers/user_provider.dart';
 import 'package:chudder/util/jellyfin_extension.dart';
@@ -887,20 +888,23 @@ class JellyService {
   /// One with a [position] that did not arrive is kept, and sent once the
   /// server can be reached again (see [UnsentProgress]).
   Future<Response> _reported(String kind, String? itemId, Future<Response> call, {int? position}) async {
+    final places = ref.read(toldPlacesProvider);
+    final since = itemId == null || position == null ? null : places.moved(itemId, position);
     try {
       final response = await call;
       if (!response.isSuccessful) {
         _playbackLog.warning('Playback $kind report for $itemId refused: ${response.statusCode} ${response.error}');
         // The server's own trouble, or a proxy's in front of it. What it
         // refuses for good it would refuse again.
-        if (response.statusCode >= 500) ref.read(unsentProgressProvider).keep(itemId, position);
+        if (response.statusCode >= 500) ref.read(unsentProgressProvider).keep(itemId, position, at: since);
       } else if (position != null) {
+        if (itemId != null) places.told(itemId, position);
         ref.read(unsentProgressProvider).reached(itemId);
       }
       return response;
     } catch (error) {
       _playbackLog.warning('Playback $kind report for $itemId failed: $error');
-      ref.read(unsentProgressProvider).keep(itemId, position);
+      ref.read(unsentProgressProvider).keep(itemId, position, at: since);
       rethrow;
     }
   }
@@ -933,6 +937,7 @@ class JellyService {
   }) async {
     if (ref.read(incognitoProvider)) return Response(http.Response("", 200), null);
     final positionTicks = body?.positionTicks;
+    if (body != null && ref.read(toldPlacesProvider).isOld(body.itemId, positionTicks)) return _closeOldPlace(body);
     if (positionTicks != null) {
       ref
           .read(syncProvider.notifier)
@@ -943,8 +948,51 @@ class JellyService {
     return _reported('stop', body?.itemId, api.sessionsPlayingStoppedPost(body: body), position: positionTicks);
   }
 
+  /// Ends the session of something that has not moved since the server was
+  /// told where it stands (see [ToldPlaces]). As one that failed: the server
+  /// then closes it and leaves what it has of the item alone.
+  Future<Response> _closeOldPlace(PlaybackStopInfo body) async {
+    final places = ref.read(toldPlacesProvider);
+    if (places.isClosed(body.itemId)) return Response(http.Response("", 200), null);
+    places.close(body.itemId!);
+    _playbackLog.info('Playback stop reported for ${body.itemId}, which has not moved since its place was told');
+    return _reported('stop', body.itemId, api.sessionsPlayingStoppedPost(body: body.copyWith(failed: true)));
+  }
+
+  /// Whether another app has moved [itemId] on from [ticks], which the server
+  /// was told by this one. Only where the server keeps a place at all: near
+  /// the start and the end it has none, whoever watched.
+  Future<bool> _movedElsewhere(String itemId, int ticks) async {
+    try {
+      final item = (await api.itemsItemIdGet(userId: account?.id, itemId: itemId)).body;
+      final runtime = item?.runTimeTicks ?? 0;
+      final there = item?.userData?.playbackPositionTicks;
+      if (there == null || runtime < const Duration(minutes: 5).inMicroseconds * 10) return false;
+      if (ticks < runtime * 0.1 || ticks > runtime * 0.85) return false;
+      return (there - ticks).abs() > const Duration(seconds: 5).inMicroseconds * 10;
+    } catch (_) {
+      return false;
+    }
+  }
+
   Future<Response> sessionsPlayingProgressPost({required PlaybackProgressInfo? body}) async {
     if (ref.read(incognitoProvider)) return Response(http.Response("", 200), null);
+    final itemId = body?.itemId;
+    final ticks = body?.positionTicks;
+    // Paused, a cast is told of every minute, which took the place back from
+    // whoever watched on elsewhere.
+    if (itemId != null && ticks != null && body?.isPaused == true && ref.read(toldPlacesProvider).isOld(itemId, ticks)) {
+      if (ref.read(toldPlacesProvider).isClosed(itemId) || await _movedElsewhere(itemId, ticks)) {
+        return _closeOldPlace(
+          PlaybackStopInfo(
+            itemId: itemId,
+            mediaSourceId: body?.mediaSourceId,
+            playSessionId: body?.playSessionId,
+            positionTicks: ticks,
+          ),
+        );
+      }
+    }
     return _reported('progress', body?.itemId, api.sessionsPlayingProgressPost(body: body), position: body?.positionTicks);
   }
 
