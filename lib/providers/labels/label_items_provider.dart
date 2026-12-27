@@ -1,0 +1,348 @@
+import 'dart:async';
+import 'dart:math' as math;
+
+import 'package:flutter/foundation.dart';
+
+import 'package:clock/clock.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import 'package:chudder/jellyfin/jellyfin_open_api.swagger.dart';
+import 'package:chudder/models/item_base_model.dart';
+import 'package:chudder/models/labels/label_book.dart';
+import 'package:chudder/models/labels/label_contents.dart';
+import 'package:chudder/providers/api_provider.dart';
+import 'package:chudder/providers/connectivity_provider.dart';
+import 'package:chudder/providers/home_snapshot_provider.dart';
+import 'package:chudder/providers/labels/labels_provider.dart';
+import 'package:chudder/providers/settled_offline_provider.dart';
+import 'package:chudder/providers/user_data_updates_provider.dart';
+
+/// The films and shows in the labels on screen, each held once however many
+/// labels it is in.
+final labelItemsProvider = NotifierProvider<LabelItems, LabelItemsState>(LabelItems.new);
+
+/// Which label, and whether as its row on Home or whole.
+typedef LabelView = ({String id, bool row});
+
+/// A label with what is in it, worked out on the device from the marks and
+/// the titles. What is not here yet is asked for; a change to another label
+/// is not heard.
+final labelContentsProvider = Provider.autoDispose.family<LabelContents?, LabelView>((ref, view) {
+  final label = ref.watch(labelsProvider.select((book) => book.label(view.id)));
+  ref.watch(labelsProvider.select((book) => book.marks[view.id]));
+  if (label == null) return null;
+  final contents = LabelContents.of(
+    ref.read(labelsProvider),
+    label,
+    ref.watch(labelItemsProvider),
+    clock.now(),
+    limit: view.row ? kLabelRowItems : null,
+  );
+  if (contents.wanted.isNotEmpty) {
+    // Not while providers are being worked out.
+    Future.microtask(() {
+      if (ref.mounted) ref.read(labelItemsProvider.notifier).need(contents.wanted);
+    });
+  }
+  return contents;
+});
+
+/// The labels with a row on Home.
+final homeLabelsProvider = Provider<HomeLabels>((ref) {
+  final ready = ref.watch(labelsReadyProvider);
+  ref.watch(labelsProvider.select((book) => book.records));
+  final labels = ref.read(labelsProvider).labels.where((label) => label.onHome);
+  final filled = <String>[];
+  var settled = ready;
+  for (final label in labels) {
+    final (some, loading) = ref.watch(
+      labelContentsProvider((
+        id: label.id,
+        row: true,
+      )).select((contents) => (contents?.items.isNotEmpty ?? false, contents?.loading ?? false)),
+    );
+    if (some) filled.add(label.id);
+    if (loading && !some) settled = false;
+  }
+  return HomeLabels(filled, settled: settled);
+});
+
+@immutable
+class HomeLabels {
+  const HomeLabels(this.ids, {required this.settled});
+
+  /// Those that have something to show.
+  final List<String> ids;
+
+  /// Whether it is known which those are, so nothing under them moves.
+  final bool settled;
+
+  @override
+  bool operator ==(Object other) => other is HomeLabels && other.settled == settled && listEquals(other.ids, ids);
+
+  @override
+  int get hashCode => Object.hash(settled, Object.hashAll(ids));
+}
+
+class LabelItems extends Notifier<LabelItemsState> {
+  /// As many ids as fit in one address, whatever stands before the server.
+  static const perRequest = 100;
+  static const _atOnce = 3;
+
+  /// Titles no label on screen asks for are let go of past this many.
+  static const _keep = 400;
+
+  /// How many missing titles are looked for again, per session.
+  static const _searches = 20;
+
+  static const _fields = [
+    ItemFields.overview,
+    ItemFields.genres,
+    ItemFields.parentid,
+    ItemFields.primaryimageaspectratio,
+    ItemFields.providerids,
+  ];
+
+  final Set<String> _queue = {};
+  final Set<String> _asked = {};
+  final Set<String> _searched = {};
+  HeardUserData _heard = HeardUserData();
+  bool _planned = false;
+
+  /// Moved on when what is under way is for another account, or for online
+  /// while this is offline.
+  int _epoch = 0;
+
+  @override
+  LabelItemsState build() {
+    ref.watch(labelsOwnerProvider);
+    // Offline there is only what is downloaded, and online everything.
+    ref.watch(settledOfflineProvider);
+    _epoch++;
+    _queue.clear();
+    _asked.clear();
+    _searched.clear();
+    _heard = HeardUserData();
+    listenToUserData(ref, _hear);
+    // The connection was gone for a moment only.
+    ref.listen(offlineStateProvider, (_, offline) {
+      if (!offline) retry();
+    });
+    return const LabelItemsState();
+  }
+
+  void _hear(UserDataUpdate update) {
+    _heard.add(update);
+    final changed = {
+      for (final MapEntry(key: id, value: data) in update.byId.entries)
+        if (state.items[id] case final item?) id: item.copyWith(userData: data),
+    };
+    if (changed.isEmpty) return;
+    state = LabelItemsState(items: {...state.items, ...changed}, missing: state.missing, failed: state.failed);
+  }
+
+  /// Asks for the titles among [ids] that are not here. Everything asked in
+  /// one go - every row on Home - goes in as few requests as it can.
+  void need(Iterable<String> ids) {
+    _queue.addAll(ids.where((id) => !state.knows(id) && !state.failed.contains(id) && !_asked.contains(id)));
+    _plan();
+  }
+
+  /// Asks again for what was asked in vain.
+  void retry() {
+    final failed = state.failed;
+    if (failed.isEmpty) return;
+    state = LabelItemsState(items: state.items, missing: state.missing);
+    need(failed);
+  }
+
+  /// Asks for [ids] again, here or not: what they say may have changed. What
+  /// is on screen stays until the answer is there.
+  Future<void> refresh(Iterable<String> ids) async {
+    _queue.addAll(ids.where((id) => !_asked.contains(id)));
+    if (state.failed.isNotEmpty) state = LabelItemsState(items: state.items, missing: state.missing);
+    await _flush();
+  }
+
+  /// Every title now in a row on Home, asked for again.
+  Future<void> refreshHome() {
+    final ids = _onHome();
+    return ids.isEmpty ? Future.value() : refresh(ids);
+  }
+
+  /// Every title a row on Home is worked out from.
+  Set<String> _onHome() {
+    final book = ref.read(labelsProvider);
+    final now = clock.now();
+    final ids = <String>{};
+    for (final label in book.labels.where((label) => label.onHome)) {
+      final row = LabelContents.of(book, label, state, now, limit: kLabelRowItems);
+      ids
+        ..addAll(row.items.map((item) => item.id))
+        ..addAll(row.watched.map((item) => item.id))
+        ..addAll(row.wanted);
+    }
+    return ids;
+  }
+
+  /// [items] are here already: the ones a label is given on a page that shows
+  /// them, last session's from Home's snapshot.
+  void seed(Iterable<ItemBaseModel> items) {
+    final fresh = {
+      for (final item in items)
+        if (!state.items.containsKey(item.id)) item.id: item,
+    };
+    if (fresh.isEmpty) return;
+    state = LabelItemsState(
+      items: {...state.items, ...fresh},
+      missing: state.missing.difference(fresh.keys.toSet()),
+      failed: state.failed.difference(fresh.keys.toSet()),
+    );
+  }
+
+  /// Lets go of titles nobody shows, once there are many: a page of a large
+  /// label has closed.
+  void trim() {
+    if (state.items.length <= _keep) return;
+    final shown = _onHome();
+    state = LabelItemsState(
+      items: {for (final id in shown) id: ?state.items[id]},
+      missing: state.missing,
+      failed: state.failed,
+    );
+  }
+
+  void _plan() {
+    if (_planned || _queue.isEmpty) return;
+    _planned = true;
+    // After everything that is being built has asked.
+    final epoch = _epoch;
+    Timer.run(() {
+      _planned = false;
+      if (ref.mounted && epoch == _epoch) {
+        _flush();
+      } else if (ref.mounted) {
+        _plan();
+      }
+    });
+  }
+
+  Future<void> _flush() async {
+    final ids = _queue.toList();
+    _queue.clear();
+    if (ids.isEmpty) return;
+    _asked.addAll(ids);
+    final groups = [
+      for (var start = 0; start < ids.length; start += perRequest)
+        ids.sublist(start, math.min(start + perRequest, ids.length)),
+    ];
+    var next = 0;
+    Future<void> work() async {
+      while (next < groups.length) {
+        await _fetch(groups[next++]);
+      }
+    }
+
+    await Future.wait([for (var i = 0; i < math.min(_atOnce, groups.length); i++) work()]);
+  }
+
+  Future<void> _fetch(List<String> ids) async {
+    final epoch = _epoch;
+    final moment = _heard.now;
+    bool current() => ref.mounted && epoch == _epoch;
+    final settledOffline = ref.read(settledOfflineProvider);
+    List<ItemBaseModel>? items;
+    var sources = const <BaseItemDto>[];
+    // Offline for a moment says nothing about what is on the server.
+    if (settledOffline || !ref.read(offlineStateProvider)) {
+      try {
+        final response = await ref
+            .read(jellyApiProvider)
+            .itemsGet(ids: ids, fields: _fields, enableTotalRecordCount: false, limit: ids.length);
+        if (response.isSuccessful) {
+          items = response.body?.items;
+          sources = response.body?.sources ?? const [];
+        }
+      } catch (_) {}
+    }
+    if (!current()) return;
+    _asked.removeAll(ids);
+    if (items == null) {
+      state = LabelItemsState(
+        items: state.items,
+        missing: state.missing,
+        // What is on screen stays there.
+        failed: {...state.failed, ...ids.where((id) => !state.items.containsKey(id))},
+      );
+      return;
+    }
+    final asked = ids.toSet();
+    final found = {
+      for (final item in _heard.since(moment).over(items))
+        if (asked.contains(item.id)) item.id: item,
+    };
+    final gone = asked.difference(found.keys.toSet());
+    state = LabelItemsState(
+      items: {
+        for (final entry in state.items.entries)
+          if (!gone.contains(entry.key)) entry.key: entry.value,
+        ...found,
+      },
+      missing: {...state.missing.difference(found.keys.toSet()), ...gone},
+      failed: state.failed.difference(asked),
+    );
+    if (settledOffline) return;
+    final onHome = _onHome();
+    final forHome = sources.where((source) => onHome.contains(source.id)).toList();
+    if (forHome.isNotEmpty) {
+      ref.read(homeSnapshotProvider)
+        ..remember(forHome)
+        ..scheduleWrite();
+    }
+    ref.read(labelsProvider.notifier).learnTitles({
+      for (final source in sources)
+        if (source.id case final id? when found.containsKey(id)) id: _title(source),
+    });
+    for (final id in gone) {
+      if (!current()) return;
+      await _searchFor(id, current);
+    }
+  }
+
+  static LabelTitle _title(BaseItemDto source) => LabelTitle.of(
+    name: source.name ?? '',
+    year: source.productionYear,
+    series: source.type == BaseItemKind.series,
+    providerIds: source.providerIds,
+  );
+
+  /// Looks whether [id] is on the server under another id: a film whose file
+  /// was replaced by a better one is a new film to Jellyfin. Only the same
+  /// number in a film catalogue makes it the same one.
+  Future<void> _searchFor(String id, bool Function() current) async {
+    final title = ref.read(labelsProvider).titles[id];
+    if (title == null || !title.known || title.name.isEmpty) return;
+    if (_searched.length >= _searches || !_searched.add(id)) return;
+    try {
+      final response = await ref
+          .read(jellyApiProvider)
+          .itemsGet(
+            searchTerm: title.name,
+            recursive: true,
+            includeItemTypes: [title.series ? BaseItemKind.series : BaseItemKind.movie],
+            fields: _fields,
+            limit: 20,
+            enableTotalRecordCount: false,
+          );
+      final body = response.body;
+      if (!current() || body == null) return;
+      for (final source in body.sources) {
+        final found = source.id;
+        if (found == null || found == id || !title.same(_title(source))) continue;
+        seed(body.items.where((item) => item.id == found));
+        ref.read(labelsProvider.notifier).replaceItem(id, found);
+        return;
+      }
+    } catch (_) {}
+  }
+}

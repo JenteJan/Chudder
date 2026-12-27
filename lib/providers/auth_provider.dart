@@ -15,6 +15,7 @@ import 'package:chudder/providers/dashboard_provider.dart';
 import 'package:chudder/providers/favourites_provider.dart';
 import 'package:chudder/providers/favourites_snapshot.dart';
 import 'package:chudder/providers/home_snapshot_provider.dart';
+import 'package:chudder/providers/labels/labels_provider.dart';
 import 'package:chudder/providers/library_cache/library_cache.dart';
 import 'package:chudder/providers/image_provider.dart';
 import 'package:chudder/providers/library_screen_provider.dart';
@@ -226,6 +227,8 @@ class AuthNotifier extends StateNotifier<LoginScreenModel> {
   /// Takes [account] off this device, signed in or picked on the sign-in
   /// page: the account itself, and what was kept of its Home and libraries.
   Future<void> forgetAccount(AccountModel? account) async {
+    // Before the account goes: the server may still have to hear of some.
+    await ref.container.read(labelsProvider.notifier).forget(account);
     await ref.read(sharedUtilityProvider).removeAccount(account);
     await ref.container.read(homeSnapshotProvider).forget(account);
     await ref.container.read(favouritesSnapshotProvider).forget(account);

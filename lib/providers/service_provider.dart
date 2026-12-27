@@ -40,6 +40,7 @@ import 'package:http/http.dart' as http;
 const _userSettings = "usersettings";
 const _settingsBackup = "chuddersettings";
 const _settingsSync = "chuddersync";
+const _labels = "chudderlabels";
 const _client = "chudder";
 
 /// Nothing keeps the DTOs this was made from. It used to carry them beside
@@ -1473,6 +1474,40 @@ class JellyService {
       userId: account?.id ?? "",
       $client: _client,
       body: body.copyWith(customPrefs: prefs),
+    );
+    return response.isSuccessful;
+  }
+
+  /// The labels of this account as they are on the server, as text by key.
+  /// Null when the server cannot be asked; see `labels_provider.dart`.
+  Future<Map<String, Object?>?> getLabels() async {
+    final owner = _syncDocumentOwner;
+    final response = await api.displayPreferencesDisplayPreferencesIdGet(
+      displayPreferencesId: _labels,
+      userId: account?.id ?? "",
+      $client: _client,
+    );
+    if (!response.isSuccessful) return null;
+    final body = response.body;
+    if (body == null) return null;
+    _labelsDocument = (of: owner, body: body);
+    return Map<String, Object?>.from(body.customPrefs ?? const {});
+  }
+
+  /// The document the labels are in, as last read: they are only one field of
+  /// it, and the rest goes back as it came.
+  ({String of, DisplayPreferencesDto body})? _labelsDocument;
+
+  /// Replaces them with [stored]. Only after [getLabels]: what is not in
+  /// [stored] is gone.
+  Future<bool> setLabels(Map<String, String> stored) async {
+    final known = _labelsDocument;
+    if (known == null || known.of != _syncDocumentOwner) return false;
+    final response = await api.displayPreferencesDisplayPreferencesIdPost(
+      displayPreferencesId: _labels,
+      userId: account?.id ?? "",
+      $client: _client,
+      body: known.body.copyWith(customPrefs: stored),
     );
     return response.isSuccessful;
   }
