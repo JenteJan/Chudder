@@ -225,6 +225,7 @@ class LabelsNotifier extends Notifier<LabelBook> {
   void setIcon(String id, String icon) => _set(id, {LabelFields.icon: icon});
   void setOnHome(String id, bool onHome) => _set(id, {LabelFields.onHome: onHome});
   void setWatched(String id, LabelWatched watched) => _set(id, {LabelFields.watched: watched.name});
+  void setHomeSort(String id, LabelSort sort) => _set(id, {LabelFields.homeSort: sort.name});
   void setSort(String id, LabelSort sort) => _set(id, {LabelFields.sort: sort.name});
 
   /// The filters [id] fills itself by. Without any, what is in it is what was

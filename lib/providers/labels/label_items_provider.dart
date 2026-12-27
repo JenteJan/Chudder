@@ -42,7 +42,7 @@ final labelContentsProvider = Provider.autoDispose.family<LabelContents?, LabelV
   if (rule == null) {
     contents = LabelContents.of(book, label, known, clock.now(), limit: limit);
   } else {
-    var matches = ref.watch(labelMatchesProvider((rule: rule, sort: label.sort)));
+    var matches = ref.watch(labelMatchesProvider(labelQueryOf(label, rule, row: view.row)));
     if ((matches.loading || matches.failed) && matches.titles.isEmpty) {
       // What it showed last time, until it is known what it shows now.
       final last = [
@@ -210,7 +210,7 @@ class LabelItems extends Notifier<LabelItemsState> {
       if (ids.isNotEmpty) refresh(ids),
       for (final label in ref.read(labelsProvider).labels)
         if (label.rule case final rule? when label.onHome)
-          if (labelMatchesProvider((rule: rule, sort: label.sort)) case final query when ref.exists(query))
+          if (labelMatchesProvider(labelQueryOf(label, rule, row: true)) case final query when ref.exists(query))
             ref.read(query.notifier).refreshRow(),
     ]);
   }
@@ -227,7 +227,7 @@ class LabelItems extends Notifier<LabelItemsState> {
         ..addAll(row.items.map((item) => item.id))
         ..addAll((shown ? row.watched.take(kLabelRowRequest) : row.watched).map((item) => item.id))
         ..addAll(row.wanted);
-      if (shown || label.sort == LabelSort.added || label.sort == LabelSort.daily) continue;
+      if (shown || label.homeSort == LabelSort.added || label.homeSort == LabelSort.daily) continue;
       ids.addAll(book.contents(label.id).take(kLabelRowSorted).map((entry) => entry.key));
     }
     return ids;

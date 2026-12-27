@@ -88,13 +88,16 @@ Set<String> _notLetIn(ProviderContainer container, String label, List<LabelTarge
   final about = container.read(labelsProvider).label(label);
   final rule = about?.rule;
   if (about == null || rule == null) return const {};
-  final query = labelMatchesProvider((rule: rule, sort: about.sort));
-  final matches = container.exists(query) ? container.read(query) : null;
-  final all = matches != null && !matches.loading && !matches.more && !matches.failed
-      ? {for (final title in matches.titles) title.id}
-      : null;
+  Set<String>? all;
+  for (final row in const [false, true]) {
+    final query = labelMatchesProvider(labelQueryOf(about, rule, row: row));
+    if (all != null || !container.exists(query)) continue;
+    final matches = container.read(query);
+    if (matches.loading || matches.more || matches.failed) continue;
+    all = {for (final title in matches.titles) title.id};
+  }
   bool out(String item) {
-    if (all != null) return !all.contains(item);
+    if (all case final all?) return !all.contains(item);
     final labels = labelsByRuleProvider(item);
     final known = container.exists(labels) ? container.read(labels).value : null;
     return known != null && !known.contains(label);

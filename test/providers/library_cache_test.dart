@@ -893,6 +893,7 @@ void main() {
       final query = labelMatchesProvider((
         rule: LabelRule().withGenres(['Drama']).withWatched(LabelRuleWatched.unwatched).withCritics(80),
         sort: LabelSort.added,
+        row: false,
       ));
       labelled.listen(query, (_, _) {});
       final found = await labelled.read(query.notifier).whole();

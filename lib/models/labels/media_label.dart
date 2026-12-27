@@ -19,6 +19,7 @@ abstract final class LabelFields {
   static const onHome = 'h';
   static const watched = 'w';
   static const sort = 's';
+  static const homeSort = 'o';
   static const created = 'c';
   static const deleted = 'x';
   static const mergedInto = 'm';
@@ -33,7 +34,7 @@ enum LabelWatched {
   static LabelWatched? of(Object? value) => values.asNameMap()[value];
 }
 
-/// The order of a label's page, and of its row on Home.
+/// The order of a label's page, or of its row on Home.
 enum LabelSort {
   /// The last one put in it first.
   added,
@@ -42,10 +43,10 @@ enum LabelSort {
   shortest,
   rating,
 
-  /// Another order every day.
+  /// At random, and another order every day.
   daily;
 
-  static LabelSort of(Object? value) => values.asNameMap()[value] ?? added;
+  static LabelSort? of(Object? value) => values.asNameMap()[value];
 }
 
 /// The icons a label is given, by the name they are kept under.
@@ -81,6 +82,7 @@ class MediaLabel {
     this.onHome = true,
     this.watched = LabelWatched.keep,
     this.sort = LabelSort.added,
+    this.rowSort,
     this.created = 0,
     this.rule,
   });
@@ -98,7 +100,8 @@ class MediaLabel {
       icon: icon is String && kLabelIcons.containsKey(icon) ? icon : (later ? 'clock' : 'tag'),
       onHome: fields[LabelFields.onHome]?.value != false,
       watched: LabelWatched.of(fields[LabelFields.watched]?.value) ?? (later ? LabelWatched.hide : LabelWatched.keep),
-      sort: LabelSort.of(fields[LabelFields.sort]?.value),
+      sort: LabelSort.of(fields[LabelFields.sort]?.value) ?? LabelSort.added,
+      rowSort: LabelSort.of(fields[LabelFields.homeSort]?.value),
       created: created is int ? created : 0,
       rule: later ? null : LabelRule.read(fields[LabelFields.rule]?.value),
     );
@@ -112,11 +115,19 @@ class MediaLabel {
   final bool onHome;
   final LabelWatched watched;
   final LabelSort sort;
+
+  /// The order chosen for the row on Home, if one was.
+  final LabelSort? rowSort;
   final int created;
 
   /// The filters it fills itself by; null when everything in it was put there
   /// by hand.
   final LabelRule? rule;
+
+  /// The order of the row on Home. Of everything the filters let in a row
+  /// shows only a few: others every day, unless another order was chosen. One
+  /// filled by hand goes by its page.
+  LabelSort get homeSort => rule == null ? sort : rowSort ?? LabelSort.daily;
 
   bool get isWatchLater => id == kWatchLaterId;
 
@@ -132,11 +143,12 @@ class MediaLabel {
       other.onHome == onHome &&
       other.watched == watched &&
       other.sort == sort &&
+      other.rowSort == rowSort &&
       other.created == created &&
       other.rule == rule;
 
   @override
-  int get hashCode => Object.hash(id, name, icon, onHome, watched, sort, created, rule);
+  int get hashCode => Object.hash(id, name, icon, onHome, watched, sort, rowSort, created, rule);
 }
 
 /// A label's name with the spaces round it gone and those in it single, no

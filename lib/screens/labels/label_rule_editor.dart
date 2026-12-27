@@ -207,7 +207,7 @@ class _LabelRuleEditorState extends ConsumerState<LabelRuleEditor> {
     if (_rule.isEmpty) {
       _count = null;
     } else {
-      final matches = ref.watch(labelMatchesProvider((rule: _rule, sort: LabelSort.added)));
+      final matches = ref.watch(labelMatchesProvider((rule: _rule, sort: LabelSort.added, row: false)));
       if (!matches.loading) _count = matches.total;
     }
     final count = _count;

@@ -181,6 +181,7 @@ class LabelContents {
     DateTime now, {
     int? limit,
   }) {
+    final sort = limit == null ? label.sort : label.homeSort;
     final marks = book.marks[label.id] ?? const <String, LabelMark>{};
     const matched = LabelMark(0, LabelMark.inside);
     final shown = <(LabelFact, int)>[], watched = <(LabelFact, int)>[];
@@ -205,7 +206,7 @@ class LabelContents {
     var failed = matches.failed, more = matches.more;
     // A row looks at no more of what was put in by hand than it can show.
     final all = book.contents(label.id);
-    final (entries, cut) = _forRow(all, label, now, limit);
+    final (entries, cut) = _forRow(all, sort, now, limit);
     if (entries.length < all.length) more = true;
     final before = shown.length;
     var missing = 0;
@@ -227,12 +228,12 @@ class LabelContents {
         wanted.add(id);
       }
     }
-    final items = _inOrder(shown, label.sort, now);
-    final long = limit != null && items.length > limit;
+    final long = limit != null && shown.length > limit;
+    final items = _inOrder(shown, sort, now, limit: limit);
     return LabelContents(
       label: label,
-      items: LabelTitles(long ? items.sublist(0, limit) : items),
-      watched: LabelTitles(_inOrder(watched, label.sort, now)),
+      items: LabelTitles(items),
+      watched: LabelTitles(_inOrder(watched, sort, now)),
       wanted: wanted,
       failed: failed,
       more: more || long,
@@ -241,7 +242,11 @@ class LabelContents {
     );
   }
 
-  static List<LabelFact> _inOrder(List<(LabelFact, int)> titles, LabelSort sort, DateTime now) {
+  /// With a [limit] only the first ones: a row of thousands is not put in
+  /// order for the twelve it shows.
+  static List<LabelFact> _inOrder(List<(LabelFact, int)> titles, LabelSort sort, DateTime now, {int? limit}) {
+    List<LabelFact> first(List<LabelFact> facts) =>
+        limit != null && facts.length > limit ? facts.sublist(0, limit) : facts;
     int byName(LabelFact a, LabelFact b) => a.sortName.compareTo(b.sortName);
     int Function(LabelFact a, LabelFact b) then(int Function(LabelFact a, LabelFact b) first) => (a, b) {
       final order = first(a, b);
@@ -252,31 +257,54 @@ class LabelContents {
         final newest = b.$2.compareTo(a.$2);
         return newest != 0 ? newest : byName(a.$1, b.$1);
       });
-      return [for (final (fact, _) in titles) fact];
+      return first([for (final (fact, _) in titles) fact]);
     }
     final facts = [for (final (fact, _) in titles) fact];
     if (sort == LabelSort.daily) {
-      final place = {for (final fact in facts) fact.id: _dailyPlace(fact.id, now)};
-      return facts..sort((a, b) => place[a.id]!.compareTo(place[b.id]!));
+      return _firstToday(facts, now, limit);
     }
     Duration length(LabelFact fact) => switch (fact.runTime) {
       final runTime? when runTime > Duration.zero => runTime,
       _ => const Duration(days: 999),
     };
     // What a title does not say goes last.
-    return facts..sort(switch (sort) {
-      LabelSort.newest => then((a, b) => (b.year ?? 0).compareTo(a.year ?? 0)),
-      LabelSort.shortest => then((a, b) => length(a).compareTo(length(b))),
-      LabelSort.rating => then((a, b) => (b.score ?? -1).compareTo(a.score ?? -1)),
-      _ => byName,
-    });
+    return first(
+      facts..sort(switch (sort) {
+        LabelSort.newest => then((a, b) => (b.year ?? 0).compareTo(a.year ?? 0)),
+        LabelSort.shortest => then((a, b) => length(a).compareTo(length(b))),
+        LabelSort.rating => then((a, b) => (b.score ?? -1).compareTo(a.score ?? -1)),
+        _ => byName,
+      }),
+    );
+  }
+
+  /// [facts] in the order of today, or the first [limit] of them.
+  static List<LabelFact> _firstToday(List<LabelFact> facts, DateTime now, int? limit) {
+    if (limit == null || facts.length <= limit) {
+      final place = {for (final fact in facts) fact.id: labelDayPlace(fact.seed, now)};
+      return facts..sort((a, b) => place[a.id]!.compareTo(place[b.id]!));
+    }
+    final day = labelDay(now);
+    final first = <(int, LabelFact)>[];
+    for (final fact in facts) {
+      final place = labelSeed(day, fact.seed);
+      if (first.length == limit && place >= first.last.$1) continue;
+      var at = first.length;
+      while (at > 0 && first[at - 1].$1 > place) {
+        at--;
+      }
+      first.insert(at, (place, fact));
+      if (first.length > limit) first.removeLast();
+    }
+    return [for (final (_, fact) in first) fact];
   }
 
   /// The contents of [label] in [book], as far as [known] has them. With a
   /// [limit] only as much is looked at, and asked for, as a row needs.
   factory LabelContents.of(LabelBook book, MediaLabel label, LabelItemsState known, DateTime now, {int? limit}) {
+    final sort = limit == null ? label.sort : label.homeSort;
     final all = book.contents(label.id);
-    final (entries, cut) = _forRow(all, label, now, limit);
+    final (entries, cut) = _forRow(all, sort, now, limit);
     final shown = <ItemBaseModel>[], watched = <ItemBaseModel>[], wanted = <String>[];
     var failed = false, more = entries.length < all.length, missing = 0;
     for (final MapEntry(key: id, value: mark) in entries) {
@@ -301,8 +329,8 @@ class LabelContents {
         wanted.add(id);
       }
     }
-    _order(shown, label.sort, now);
-    _order(watched, label.sort, now);
+    _order(shown, sort, now);
+    _order(watched, sort, now);
     final long = limit != null && shown.length > limit;
     return LabelContents(
       label: label,
@@ -319,15 +347,15 @@ class LabelContents {
   /// many shown it has enough.
   static (List<MapEntry<String, LabelMark>>, int?) _forRow(
     List<MapEntry<String, LabelMark>> all,
-    MediaLabel label,
+    LabelSort sort,
     DateTime now,
     int? limit,
   ) {
     if (limit == null) return (all, null);
     // By when it was put in, and by the day, is known beforehand what comes
     // first.
-    if (label.sort == LabelSort.added) return (all, limit);
-    if (label.sort == LabelSort.daily) {
+    if (sort == LabelSort.added) return (all, limit);
+    if (sort == LabelSort.daily) {
       final place = {for (final entry in all) entry.key: _dailyPlace(entry.key, now)};
       return ([...all]..sort((a, b) => place[a.key]!.compareTo(place[b.key]!)), limit);
     }
@@ -385,7 +413,7 @@ class LabelContents {
       // Of thousands only as many as anybody asks for are looked at.
       final fresh = items.facts.where((fact) => !fact.played).toList();
       final from = fresh.isNotEmpty ? fresh : [...items.facts];
-      final place = {for (final fact in from) fact.id: _dailyPlace(fact.id, now)};
+      final place = {for (final fact in from) fact.id: labelDayPlace(fact.seed, now)};
       from.sort((a, b) => place[a.id]!.compareTo(place[b.id]!));
       return from
           .take(_picks)
@@ -403,18 +431,7 @@ class LabelContents {
     return from..sort((a, b) => place[a.id]!.compareTo(place[b.id]!));
   }
 
-  /// Where [id] comes on the day of [now], the same on every device.
-  static int _dailyPlace(String id, DateTime now) {
-    final local = now.toLocal();
-    var hash = 0x811c9dc5;
-    for (final unit in '$id${local.year}-${local.month}-${local.day}'.codeUnits) {
-      // Times 0x01000193 in two parts: whole it is more than a number in a
-      // browser holds.
-      hash ^= unit;
-      hash = (hash * 0x193 + (hash & 0xff) * 0x1000000) & 0xffffffff;
-    }
-    return hash;
-  }
+  static int _dailyPlace(String id, DateTime now) => labelDayPlace(labelSeed(id), now);
 
   @override
   bool operator ==(Object other) =>

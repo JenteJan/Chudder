@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:clock/clock.dart';
 import 'package:collection/collection.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -21,8 +22,13 @@ import 'package:chudder/providers/user_data_updates_provider.dart';
 import 'package:chudder/providers/views_provider.dart';
 
 /// What a label asks for: its filters, and its order for where the server
-/// sends the titles a page at a time.
-typedef LabelQuery = ({LabelRule rule, LabelSort sort});
+/// sends the titles a page at a time. A row goes by the first of them only.
+typedef LabelQuery = ({LabelRule rule, LabelSort sort, bool row});
+
+/// What [label] asks for with its filters [rule], for its row on Home or its
+/// page.
+LabelQuery labelQueryOf(MediaLabel label, LabelRule rule, {bool row = false}) =>
+    (rule: rule, sort: row ? label.homeSort : label.sort, row: row);
 
 /// The titles a label's filters let in.
 ///
@@ -216,7 +222,7 @@ class LabelMatcher extends Notifier<LabelMatches> {
 
   /// The labels with these filters that show what they showed last time.
   List<String> get _remembered {
-    final rows = ref.read(labelRememberedProvider);
+    final rows = query.row ? ref.read(labelRememberedProvider) : null;
     if (rows == null || rows.isEmpty) return const [];
     return [
       for (final label in ref.read(labelsProvider).labels)
@@ -225,10 +231,20 @@ class LabelMatcher extends Notifier<LabelMatches> {
   }
 
   /// Whether a row on Home shows this.
-  bool get _onHome => ref
-      .read(labelsProvider)
-      .labels
-      .any((label) => label.onHome && label.rule == query.rule && label.sort == query.sort);
+  bool get _onHome =>
+      query.row &&
+      ref
+          .read(labelsProvider)
+          .labels
+          .any((label) => label.onHome && label.rule == query.rule && label.homeSort == query.sort);
+
+  /// The day the server drew this row at random.
+  String? _drawn;
+
+  /// Whether what the server drew stays for today: asked again it would draw
+  /// others.
+  bool get _stays =>
+      _drawn == labelDay(clock.now()) && state.more && !state.failed && state.titles.length >= kLabelRowItems;
 
   bool _current(int run) => ref.mounted && run == _run;
 
@@ -257,7 +273,7 @@ class LabelMatcher extends Notifier<LabelMatches> {
   /// What is in it may differ on the server from here on.
   void _askSoon() {
     _staleThere = true;
-    if (_asleep || (_again?.isActive ?? false)) return;
+    if (_asleep || _stays || (_again?.isActive ?? false)) return;
     _again = Timer(_askAgain, () => _load(again: true));
   }
 
@@ -272,6 +288,7 @@ class LabelMatcher extends Notifier<LabelMatches> {
   /// Brought up to date with the rest of Home.
   Future<void> refreshRow() async {
     if (_first?.isActive ?? false) return;
+    if (_stays) return;
     if (_pages != null || state.failed) return _load(again: true);
     for (final library in _wanted()) {
       ref.read(libraryCacheProvider).opened(library);
@@ -416,6 +433,8 @@ class LabelMatcher extends Notifier<LabelMatches> {
                   LabelSort.newest => const [ItemSortBy.productionyear, ItemSortBy.premieredate, ItemSortBy.sortname],
                   LabelSort.shortest => const [ItemSortBy.runtime, ItemSortBy.sortname],
                   LabelSort.rating => const [ItemSortBy.communityrating, ItemSortBy.sortname],
+                  // A page of these would not go on where the last one ended.
+                  LabelSort.daily when query.row => const [ItemSortBy.random],
                   LabelSort.added || LabelSort.daily => const [ItemSortBy.datecreated, ItemSortBy.sortname],
                 },
                 sortOrder: [
@@ -449,6 +468,7 @@ class LabelMatcher extends Notifier<LabelMatches> {
         if (seen.add(title.id)) title,
     ];
     _pages = read;
+    if (query.row && query.sort == LabelSort.daily) _drawn = labelDay(clock.now());
     final total = read.values.fold(0, (sum, page) => sum + page.total);
     final more = read.values.any((page) => page.read < page.total);
     _set(LabelMatches(titles: titles, more: more, total: more && rule.minutes == null ? total : titles.length));
@@ -653,7 +673,7 @@ Future<Set<String>?> titlesInLabels(Ref ref, Iterable<String> labels) async {
     if (label == null) continue;
     final inside = <String>{for (final entry in book.contents(id)) entry.key};
     if (label.rule case final rule?) {
-      final query = labelMatchesProvider((rule: rule, sort: label.sort));
+      final query = labelMatchesProvider(labelQueryOf(label, rule));
       // Held while it is read: nothing else may be showing this label.
       final hold = ref.listen(query, (_, _) {});
       try {

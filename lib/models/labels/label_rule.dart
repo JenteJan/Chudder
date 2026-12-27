@@ -170,7 +170,7 @@ class LabelRule {
 /// once it is on screen: a rule can match thousands.
 @immutable
 class LabelFact {
-  const LabelFact({
+  LabelFact({
     required this.id,
     required this.source,
     required this.model,
@@ -191,6 +191,9 @@ class LabelFact {
     this.lastPlayed,
     this.added,
   });
+
+  /// [id] in a number, that days are added to: see [labelDayPlace].
+  late final int seed = labelSeed(id);
 
   factory LabelFact.of(ItemBaseModel item) {
     final overview = item.overview, user = item.userData;
@@ -238,4 +241,26 @@ class LabelFact {
   final bool started;
   final DateTime? lastPlayed;
   final DateTime? added;
+}
+
+/// [text] added to [from], in a number of 32 bits.
+int labelSeed(String text, [int from = 0x811c9dc5]) {
+  var hash = from;
+  for (final unit in text.codeUnits) {
+    // Times 0x01000193 in two parts: whole it is more than a number in a
+    // browser holds.
+    hash ^= unit;
+    hash = (hash * 0x193 + (hash & 0xff) * 0x1000000) & 0xffffffff;
+  }
+  return hash;
+}
+
+/// Where the title of [seed] comes on the day of [now], the same on every
+/// device.
+int labelDayPlace(int seed, DateTime now) => labelSeed(labelDay(now), seed);
+
+/// The day of [now], here.
+String labelDay(DateTime now) {
+  final local = now.toLocal();
+  return '${local.year}-${local.month}-${local.day}';
 }

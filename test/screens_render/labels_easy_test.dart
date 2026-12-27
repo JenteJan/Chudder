@@ -67,6 +67,16 @@ void main() {
     expect(contents.items.any((item) => item.userData.played), isFalse);
     expect(find.byType(PosterWidget), findsWidgets);
 
+    // The row on Home has an order of its own, chosen here.
+    expect(r.container.read(labelsProvider).label(id)!.homeSort, LabelSort.daily);
+    await _tap(r, find.text('Home: Random, different every day'));
+    await r.capture('easy_home_order');
+    expect(find.text('Highest rated'), findsOneWidget);
+    await _tap(r, find.text('Highest rated'));
+    await r.settle();
+    expect(r.container.read(labelsProvider).label(id)!.homeSort, LabelSort.rating);
+    expect(r.container.read(labelsProvider).label(id)!.sort, LabelSort.added);
+
     // One taken out by hand stays out.
     final out = LabelTitles.idsOf(contents.items).first;
     final undo = _labels(r).setItems(id, [out], inside: false);

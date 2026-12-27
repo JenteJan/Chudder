@@ -32,6 +32,7 @@ class _Library {
 
   /// Where each page of titles that was asked for starts, and its size.
   final List<(int, int)> pages = [];
+  final List<ItemSortBy> sorts = [];
   bool down = false;
 
   void add(int from, int to, {bool played = false, int minutes = 90}) {
@@ -66,7 +67,10 @@ class _Service extends Fake implements JellyService {
     final ids = asked[#ids] as List<String>?;
     if (ids != null) library.asked.add(ids);
     final start = asked[#startIndex] as int? ?? 0, limit = asked[#limit] as int;
-    if (ids == null) library.pages.add((start, limit));
+    if (ids == null) {
+      library.pages.add((start, limit));
+      library.sorts.add((asked[#sortBy] as List<ItemSortBy>).first);
+    }
     await Future<void>.delayed(const Duration(milliseconds: 5));
     if (library.down) throw Exception('no answer');
     final filters = asked[#filters] as List<ItemFilter>? ?? const [];
@@ -167,9 +171,10 @@ void main() {
 
   final unwatched = LabelRule().withWatched(LabelRuleWatched.unwatched);
   LabelMatches matches(String id) =>
-      container.read(labelMatchesProvider((rule: labels.state.label(id)!.rule!, sort: LabelSort.added)));
-  LabelMatcher matcher(String id) =>
-      container.read(labelMatchesProvider((rule: labels.state.label(id)!.rule!, sort: LabelSort.added)).notifier);
+      container.read(labelMatchesProvider(labelQueryOf(labels.state.label(id)!, labels.state.label(id)!.rule!)));
+  LabelMatcher matcher(String id) => container.read(
+    labelMatchesProvider(labelQueryOf(labels.state.label(id)!, labels.state.label(id)!.rule!)).notifier,
+  );
   void hear(String id, UserData data) => container.read(userDataUpdatesProvider.notifier).note(id, data);
   void nowPlayed(String id) {
     library.films[id] = film(id, played: true);
@@ -257,10 +262,36 @@ void main() {
     library.add(0, 5);
     final id = await shown();
     library.add(5, 8);
+    container.listen(labelContentsProvider(row(id)), (_, _) {});
+    await settle(500);
+    library.add(8, 10);
     await pool.refreshHome();
     await settle();
-    expect(matches(id).titles, hasLength(8));
+    expect(contents(row(id)).marked, 10);
     expect(library.pages.last, (0, LabelMatcher.firstPage));
+  });
+
+  test('on Home at random, the same all day, until another order is chosen', () async {
+    library.add(0, 500);
+    final id = labels.create('Mooi', rule: unwatched);
+    expect(labels.state.label(id)!.homeSort, LabelSort.daily);
+    expect(labels.state.label(id)!.sort, LabelSort.added, reason: 'its page has an order of its own');
+    container.listen(labelContentsProvider(row(id)), (_, _) {});
+    await settle(500);
+    expect(library.sorts, [ItemSortBy.random]);
+    final drawn = ids(row(id));
+    expect(drawn, hasLength(kLabelRowItems));
+    await pool.refreshHome();
+    await settle();
+    expect(library.sorts, hasLength(1), reason: 'the server would draw others');
+    expect(ids(row(id)), drawn);
+
+    labels.setHomeSort(id, LabelSort.name);
+    await settle(500);
+    expect(library.sorts.last, ItemSortBy.sortname);
+    expect(labels.state.label(id)!.sort, LabelSort.added);
+    labels.setRule(id, null);
+    expect(labels.state.label(id)!.homeSort, LabelSort.added, reason: 'filled by hand it goes by its page');
   });
 
   test('taken out and put back, the filters decide again', () async {

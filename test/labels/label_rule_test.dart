@@ -183,8 +183,13 @@ void main() {
       ];
       final without = book().withMarks('scary', {'f2999': LabelMark.removed}, now);
       final row = of(without, titles, limit: 12);
-      expect(ids(row).first, 'f2998');
       expect(row.items, hasLength(12));
+      expect(ids(row), isNot(contains('f2999')));
+      // At random: the first ones of the whole in the order of the day.
+      final daily = without.withFields('scary', {LabelFields.sort: LabelSort.daily.name}, now);
+      expect(ids(row), ids(of(daily, titles)).take(12));
+      final newest = without.withFields('scary', {LabelFields.homeSort: LabelSort.added.name}, now);
+      expect(ids(of(newest, titles, limit: 12)).first, 'f2998');
       expect(row.more, isTrue);
       expect(row.marked, 2999);
       expect(of(book(), titles), of(book(), titles));

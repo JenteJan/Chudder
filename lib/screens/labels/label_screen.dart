@@ -75,7 +75,7 @@ class _LabelScreenState extends ConsumerState<LabelScreen> {
     final contents = ref.read(labelContentsProvider(_view));
     final label = contents?.label;
     if (label?.rule case final rule?) {
-      await ref.read(labelMatchesProvider((rule: rule, sort: label!.sort)).notifier).refresh();
+      await ref.read(labelMatchesProvider(labelQueryOf(label!, rule)).notifier).refresh();
       if (!mounted) return;
     }
     // Of one with filters only what was put in by hand is held there.
@@ -165,7 +165,8 @@ class _LabelScreenState extends ConsumerState<LabelScreen> {
                   final at = picks.indexWhere((item) => item.id == pick?.id);
                   _pick = picks[(at + 1) % picks.length].id;
                 }),
-          onSort: () => _sort(context, label),
+          onSort: (chip) => _sort(chip, label),
+          onHomeSort: label.rule == null || !label.onHome ? null : (chip) => _sort(chip, label, home: true),
           onEdit: () => showLabelEditor(context, label),
         ),
         slivers: (context, padding) => [
@@ -208,13 +209,13 @@ class _LabelScreenState extends ConsumerState<LabelScreen> {
   void _retry(MediaLabel label) {
     _pool.retry();
     if (label.rule case final rule?) {
-      ref.read(labelMatchesProvider((rule: rule, sort: label.sort)).notifier).refresh().ignore();
+      ref.read(labelMatchesProvider(labelQueryOf(label, rule)).notifier).refresh().ignore();
     }
   }
 
   void _more(MediaLabel label) {
     if (label.rule case final rule?) {
-      ref.read(labelMatchesProvider((rule: rule, sort: label.sort)).notifier).more().ignore();
+      ref.read(labelMatchesProvider(labelQueryOf(label, rule)).notifier).more().ignore();
     }
   }
 
@@ -251,14 +252,17 @@ class _LabelScreenState extends ConsumerState<LabelScreen> {
     );
   }
 
-  Future<void> _sort(BuildContext context, MediaLabel label) => showItemActions(context, [
+  Future<void> _sort(BuildContext context, MediaLabel label, {bool home = false}) => showItemActions(context, [
     for (final sort in LabelSort.values)
       ItemActionButton(
-        selected: sort == label.sort,
+        selected: sort == (home ? label.homeSort : label.sort),
         label: Text(sort.label(context)),
-        action: () => ref.read(labelsProvider.notifier).setSort(label.id, sort),
+        action: () {
+          final labels = ref.read(labelsProvider.notifier);
+          home ? labels.setHomeSort(label.id, sort) : labels.setSort(label.id, sort);
+        },
       ),
-  ], title: context.localized.sortBy);
+  ], title: home ? context.localized.labelSortHome : context.localized.sortBy);
 
   List<ItemAction> _menu(BuildContext context, LabelContents contents) {
     final label = contents.label;
@@ -309,6 +313,7 @@ class _Head extends StatelessWidget {
     required this.onSeries,
     required this.onOther,
     required this.onSort,
+    required this.onHomeSort,
     required this.onEdit,
   });
 
@@ -321,7 +326,12 @@ class _Head extends StatelessWidget {
   final int count;
   final ValueChanged<bool?> onSeries;
   final VoidCallback? onOther;
-  final VoidCallback onSort;
+
+  /// Told where the chip is: with a mouse the orders hang off it.
+  final ValueChanged<BuildContext> onSort;
+
+  /// Null where the row on Home has no order of its own.
+  final ValueChanged<BuildContext>? onHomeSort;
   final VoidCallback onEdit;
 
   @override
@@ -387,12 +397,23 @@ class _Head extends StatelessWidget {
                         ),
                         onTap: () => onSeries(series == shows ? null : shows),
                       ),
-                  LookChip(
-                    icon: const Icon(IconsaxPlusLinear.sort),
-                    tooltip: context.localized.sortBy,
-                    label: Text(label.sort.label(context)),
-                    onTap: onSort,
+                  Builder(
+                    builder: (chip) => LookChip(
+                      icon: const Icon(IconsaxPlusLinear.sort),
+                      tooltip: context.localized.sortBy,
+                      label: Text(label.sort.label(context)),
+                      onTap: () => onSort(chip),
+                    ),
                   ),
+                  if (onHomeSort case final onHomeSort?)
+                    Builder(
+                      builder: (chip) => LookChip(
+                        icon: const Icon(IconsaxPlusLinear.home_2),
+                        tooltip: context.localized.labelSortHome,
+                        label: Text(context.localized.labelSortHomeIs(label.homeSort.label(context))),
+                        onTap: () => onHomeSort(chip),
+                      ),
+                    ),
                 ],
               ),
             ),
