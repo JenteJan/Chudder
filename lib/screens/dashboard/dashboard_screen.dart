@@ -554,6 +554,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                                     LibraryFilterModel(
                                       recursive: true,
                                       genres: {(entry.$2.name as Other).customLabel: true},
+                                      types: entry.$2.kinds,
                                     ),
                                   ),
                                 )

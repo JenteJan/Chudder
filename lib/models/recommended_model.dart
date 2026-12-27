@@ -79,6 +79,18 @@ class RecommendedModel {
     this.type,
   });
 
+  /// The kinds of thing the row holds, for the page its title opens: that
+  /// page asks every library at once, and without them a genre's films came
+  /// with every episode of every show in it. An episode or a season stands
+  /// for its show.
+  Map<FladderItemType, bool> get kinds => {
+        for (final poster in posters)
+          switch (poster.type) {
+            FladderItemType.season || FladderItemType.episode => FladderItemType.series,
+            final type => type,
+          }: true,
+      };
+
   RecommendedModel copyWith({
     NameSwitch? name,
     List<ItemBaseModel>? posters,

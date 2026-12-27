@@ -412,6 +412,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> with SingleTicker
                                       LibraryFilterModel(
                                         recursive: true,
                                         genres: {(element.name as Other).customLabel: true},
+                                        types: element.kinds,
                                       ),
                                     ),
                                   ),
