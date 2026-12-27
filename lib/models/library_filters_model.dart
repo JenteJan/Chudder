@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'package:auto_route/auto_route.dart';
+import 'package:collection/collection.dart';
 import 'package:freezed_annotation/freezed_annotation.dart';
 import 'package:iconsax_plus/iconsax_plus.dart';
 import 'package:xid/xid.dart';
@@ -50,6 +51,8 @@ abstract class LibraryFiltersModel with _$LibraryFiltersModel {
 
   bool containsSameIds(List<String> otherIds) => ids.length == otherIds.length && Set.from(ids).containsAll(otherIds);
 
+  /// On the route beside the libraries' ids (see [navigateTo]), so the page
+  /// can tell which filter it is.
   Key get navKey => Key("filter-$id");
 
   /// Opens this filter from the bar, on the Library tab with the libraries
@@ -63,4 +66,11 @@ abstract class LibraryFiltersModel with _$LibraryFiltersModel {
 
   IconData get icon => IconsaxPlusLinear.document_filter;
   IconData get selectedIcon => IconsaxPlusBold.document_filter;
+}
+
+extension OpenedLibraryFilter on List<LibraryFiltersModel> {
+  /// The one whose [LibraryFiltersModel.navigateTo] made a route with
+  /// [parentIds].
+  LibraryFiltersModel? openedBy(List<String> parentIds) =>
+      firstWhereOrNull((filter) => parentIds.contains(filter.navKey.toString()));
 }

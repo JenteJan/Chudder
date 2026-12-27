@@ -76,19 +76,23 @@ abstract class LibraryFilterModel with _$LibraryFilterModel {
   /// and then a comparison of them entry by entry, and the library page asks
   /// each time it rebuilds, which is in the middle of a scroll whenever a page
   /// of results arrives or the bar under it comes back into view.
-  bool get hasActiveFilters {
+  bool get hasActiveFilters =>
+      narrows || hasLanguageFilters || _withoutOptions(this) != _withoutOptions(const LibraryFilterModel());
+
+  /// Whether the server is to leave titles out, rather than only put them in
+  /// another order. Not for a language, which the app sees to.
+  bool get narrows {
     bool anyOn(Map<Object?, bool> map) => map.values.contains(true);
-    if (anyOn(genres) ||
+    return searchQuery.isNotEmpty ||
+        favourites == true ||
+        nameStartsWith != null ||
+        anyOn(genres) ||
         anyOn(tags) ||
         anyOn(officialRatings) ||
         anyOn(years) ||
         anyOn(studios) ||
-        hasLanguageFilters ||
         anyOn(itemFilters) ||
-        anyOn(types)) {
-      return true;
-    }
-    return _withoutOptions(this) != _withoutOptions(const LibraryFilterModel());
+        anyOn(types);
   }
 
   /// [filter] with nothing in its maps, leaving only what is not an option to

@@ -2920,6 +2920,8 @@
   "showNewItemNotificationTitle": "Notifications for library items",
   "notificationChannelDescription": "Notifications for newly added items",
   "@notificationChannelDescription": {},
+  "selectAllLoaded": "Select all loaded so far",
+  "@selectAllLoaded": {"description": "Selects the titles a library has loaded, while more are still to come"},
   "notificationsNotAllowed": "Chudder may not show notifications. Allow them in this device's settings.",
   "@notificationsNotAllowed": {"description": "Shown when notifications are switched on and the system refuses them"},
   "seerrRequestNotifications": "Notifications for Seerr requests",

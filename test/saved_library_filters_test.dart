@@ -54,6 +54,13 @@ Future<ProviderContainer> _container(User Function() user, {Map<String, Object> 
 }
 
 void main() {
+  test('the page of a filter opened from the side bar knows which one it is', () {
+    final filters = [_filter('a', 'First'), _filter('b', 'Dutch')];
+    // As the route is made: the libraries and the filter's own key.
+    expect(filters.openedBy(['films', filters.last.navKey.toString()])?.name, 'Dutch');
+    expect(filters.openedBy(['films']), isNull);
+  });
+
   test('saved, changed and removed, per library', () async {
     final container = await _container(AdminUser.new);
     final films = libraryFiltersProvider(['films']);

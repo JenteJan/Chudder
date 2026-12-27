@@ -26,13 +26,16 @@ import 'package:chudder/models/item_base_model.dart';
 import 'package:chudder/models/items/item_shared_models.dart';
 import 'package:chudder/models/items/playlist_model.dart';
 import 'package:chudder/models/library_filter_model.dart';
+import 'package:chudder/models/library_filters_model.dart';
 import 'package:chudder/models/library_search/library_search_model.dart';
 import 'package:chudder/models/library_search/library_search_options.dart';
 import 'package:chudder/models/library_search/search_kind.dart';
 import 'package:chudder/providers/connectivity_provider.dart';
 import 'package:chudder/providers/library_search_provider.dart';
 import 'package:chudder/providers/settings/client_settings_provider.dart';
+import 'package:chudder/providers/saved_library_filters_provider.dart';
 import 'package:chudder/providers/user_provider.dart';
+import 'package:chudder/screens/collections/collection_add_titles.dart';
 import 'package:chudder/providers/video_player_provider.dart';
 import 'package:chudder/models/media_playback_model.dart';
 import 'package:chudder/seerr/seerr_models.dart';
@@ -614,7 +617,9 @@ class _LibrarySearchScreenState extends ConsumerState<LibrarySearchScreen> {
           ItemActionDivider(),
           ItemActionButton(
             action: () => libraryProvider.selectAll(true),
-            label: Text(context.localized.selectAll),
+            label: Text(librarySearchResults.hasMoreToLoad
+                ? context.localized.selectAllLoaded
+                : context.localized.selectAll),
             icon: const Icon(IconsaxPlusLinear.tick_square),
           ),
           ItemActionButton(
@@ -663,13 +668,10 @@ class _LibrarySearchScreenState extends ConsumerState<LibrarySearchScreen> {
             label: Text(context.localized.markAsUnwatched),
             icon: const Icon(IconsaxPlusLinear.eye_slash),
           ),
-          if (librarySearchResults.folderOverwrite.included.firstOrNull is BoxSetModel)
+          if (librarySearchResults.folderOverwrite.included.firstOrNull is BoxSetModel && canManageCollections(ref))
             ItemActionButton(
                 action: hasSelection
-                    ? () async {
-                        await libraryProvider.removeSelectedFromCollection();
-                        if (context.mounted) context.refreshData();
-                      }
+                    ? () => afterRemoval(context, libraryProvider.removeSelectedFromCollection())
                     : null,
                 label: Text(context.localized.removeFromCollection),
                 icon: Container(
@@ -683,27 +685,25 @@ class _LibrarySearchScreenState extends ConsumerState<LibrarySearchScreen> {
           if (librarySearchResults.folderOverwrite.included.firstOrNull is PlaylistModel)
             ItemActionButton(
               action: hasSelection
-                  ? () async {
-                      await libraryProvider.removeSelectedFromPlaylist();
-                      if (context.mounted) context.refreshData();
-                    }
+                  ? () => afterRemoval(context, libraryProvider.removeSelectedFromPlaylist())
                   : null,
               label: Text(context.localized.removeFromPlaylist),
               icon: const Icon(IconsaxPlusLinear.save_remove),
             ),
-          ItemActionButton(
-            action: hasSelection
-                ? () async {
-                    await addItemToCollection(context, librarySearchResults.selectedPosters);
-                    if (context.mounted) context.refreshData();
-                  }
-                : null,
-            label: Text(context.localized.addToCollection),
-            icon: const Icon(
-              IconsaxPlusLinear.save_add,
-              size: 20,
+          if (canManageCollections(ref))
+            ItemActionButton(
+              action: hasSelection
+                  ? () async {
+                      await addItemToCollection(context, librarySearchResults.selectedPosters);
+                      if (context.mounted) context.refreshData();
+                    }
+                  : null,
+              label: Text(context.localized.addToCollection),
+              icon: const Icon(
+                IconsaxPlusLinear.save_add,
+                size: 20,
+              ),
             ),
-          ),
           ItemActionButton(
             action: hasSelection
                 ? () async {
@@ -772,6 +772,11 @@ class _LibrarySearchScreenState extends ConsumerState<LibrarySearchScreen> {
     }
 
     LibraryFilterModel? incomingFilter() {
+      // Opened from the side bar: the saved filter whole. The route carries
+      // only part of one - no language, no grouping. The letter is no part of
+      // a saved filter.
+      final saved = ref.read(userLibraryFilters).openedBy(widget.parentId ?? const []);
+      if (saved != null) return saved.filter.copyWith(nameStartsWith: null, isDefault: false);
       if (widget.favourites != null ||
           widget.sortOrder != null ||
           widget.sortingOptions != null ||

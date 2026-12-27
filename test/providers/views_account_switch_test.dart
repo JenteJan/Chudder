@@ -11,6 +11,7 @@ import 'package:chudder/jellyfin/jellyfin_open_api.swagger.dart';
 import 'package:chudder/providers/api_provider.dart';
 import 'package:chudder/providers/connectivity_provider.dart';
 import 'package:chudder/providers/service_provider.dart';
+import 'package:chudder/providers/settings/client_settings_provider.dart';
 import 'package:chudder/providers/views_provider.dart';
 
 class _Service implements JellyService {
@@ -65,6 +66,33 @@ void main() {
   });
 
   List<String> shown() => container.read(viewsProvider).views.map((view) => view.id).toList();
+
+  test('libraries of other kinds shown or hidden: the list is asked for again', () async {
+    final notifier = container.read(viewsProvider.notifier);
+    final settings = container.read(clientSettingsProvider.notifier);
+    void showAll(bool value) => settings.state = settings.state.copyWith(showAllCollectionTypes: value);
+
+    showAll(true);
+    await pumpEventQueue();
+    expect(service.lists, isEmpty, reason: 'nobody has asked for the libraries yet');
+
+    final first = notifier.fetchViews();
+    await pumpEventQueue();
+    showAll(false);
+    await pumpEventQueue();
+    expect(service.lists, hasLength(1), reason: 'the one under way goes first');
+    service.lists[0].complete('a');
+    await first;
+    await pumpEventQueue();
+    expect(service.lists, hasLength(2));
+    service.lists[1].complete('b');
+    await pumpEventQueue();
+    expect(shown(), ['b']);
+
+    showAll(true);
+    await pumpEventQueue();
+    expect(service.lists, hasLength(3));
+  });
 
   test('the next account asks for its own libraries, and the old answer is not shown', () async {
     final notifier = container.read(viewsProvider.notifier);

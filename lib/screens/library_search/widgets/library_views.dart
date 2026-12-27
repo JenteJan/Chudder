@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'package:auto_route/auto_route.dart';
+import 'package:chopper/chopper.dart' show Response;
 import 'package:collection/collection.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
@@ -9,6 +10,7 @@ import 'package:iconsax_plus/iconsax_plus.dart';
 import 'package:intl/intl.dart';
 import 'package:sliver_tools/sliver_tools.dart';
 
+import 'package:chudder/models/api_result.dart';
 import 'package:chudder/models/boxset_model.dart';
 import 'package:chudder/models/item_base_model.dart';
 import 'package:chudder/models/items/photos_model.dart';
@@ -18,6 +20,8 @@ import 'package:chudder/models/settings/library_view_type.dart';
 import 'package:chudder/providers/library_search_provider.dart';
 import 'package:chudder/providers/settings/client_settings_provider.dart';
 import 'package:chudder/routes/auto_router.gr.dart';
+import 'package:chudder/screens/collections/collection_add_titles.dart';
+import 'package:chudder/screens/shared/fladder_notification_overlay.dart';
 import 'package:chudder/screens/shared/media/poster_grid.dart';
 import 'package:chudder/screens/shared/media/poster_list_item.dart';
 import 'package:chudder/screens/shared/media/poster_widget.dart';
@@ -49,6 +53,15 @@ void pickLibraryViewType(WidgetRef ref, LibraryViewTypes type) {
   // Also when it already was the remembered one and a music page asked for
   // another.
   ref.read(libraryViewTypeProvider.notifier).state = type;
+}
+
+/// Refreshes the page once [removal] is done, and tells when the server
+/// refused it: the titles then stay where they are.
+Future<void> afterRemoval(BuildContext context, Future<Response> removal) async {
+  final response = await removal;
+  if (!context.mounted) return;
+  if (!response.isSuccessful) FladderSnack.show(response.refusal(context.localized), context: context);
+  context.refreshData();
 }
 
 /// The widest the list view's rows get.
@@ -159,17 +172,12 @@ class _LibraryViewsState extends ConsumerState<LibraryViews> {
     List<ItemAction> otherActions(ItemBaseModel item) {
       if (!inCollection && !inPlaylist) return const [];
       return [
-        if (inCollection) ...{
+        if (inCollection && canManageCollections(ref)) ...{
           ItemActionButton(
             label: Text(context.localized.removeFromCollection),
             icon: const Icon(IconsaxPlusLinear.archive_slash),
             danger: true,
-            action: () async {
-              await libraryProvider.removeFromCollection(items: [item]);
-              if (context.mounted) {
-                context.refreshData();
-              }
-            },
+            action: () => afterRemoval(context, libraryProvider.removeFromCollection(items: [item])),
           )
         },
         if (inPlaylist) ...{
@@ -177,12 +185,7 @@ class _LibraryViewsState extends ConsumerState<LibraryViews> {
             label: Text(context.localized.removeFromPlaylist),
             icon: const Icon(IconsaxPlusLinear.archive_minus),
             danger: true,
-            action: () async {
-              await libraryProvider.removeFromPlaylist(items: [item]);
-              if (context.mounted) {
-                context.refreshData();
-              }
-            },
+            action: () => afterRemoval(context, libraryProvider.removeFromPlaylist(items: [item])),
           )
         }
       ];

@@ -69,6 +69,17 @@ class ViewsNotifier extends StateNotifier<ViewsModel> {
         state = state.copyWith(views: views, dashboardViews: _dashboardViewsOf(views));
       },
     );
+    ref.listen(clientSettingsProvider.select((value) => value.showAllCollectionTypes), (_, _) {
+      // Nothing asked for yet: the first fetch reads it.
+      if (_answered || _inFlight != null) _fetchAnew().ignore();
+    });
+  }
+
+  /// Everything, asked for from now: one under way was asked for before what
+  /// calls for this.
+  Future<void> _fetchAnew() {
+    final running = _inFlight;
+    return running == null ? fetchViews() : running.then((_) => fetchViews());
   }
 
   /// Offline, every request answers "nothing" at once. A fetch that saw the
@@ -83,8 +94,7 @@ class ViewsNotifier extends StateNotifier<ViewsModel> {
       _connectivityChanges++;
       if (offline || !_writtenOffline) return;
       // Not the fetch under way: it saw the change, and is not written.
-      final running = _inFlight;
-      (running == null ? fetchViews() : running.then((_) => fetchViews())).ignore();
+      _fetchAnew().ignore();
     });
   }
 

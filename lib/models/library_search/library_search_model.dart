@@ -64,6 +64,9 @@ extension LibrarySearchModelX on LibrarySearchModel {
     return totalCount;
   }
 
+  /// Whether the server has more titles than the page has loaded.
+  bool get hasMoreToLoad => totalItemCount > posters.length;
+
   bool get allDoneFetching {
     if (libraryItemCounts.isEmpty) return false;
     if (libraryItemCounts.length != lastIndices.length) {

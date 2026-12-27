@@ -19,8 +19,11 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:chudder/models/items/item_shared_models.dart';
 import 'package:chudder/models/library_filter_model.dart';
+import 'package:chudder/models/library_filters_model.dart';
+import 'package:chudder/models/library_search/library_search_options.dart';
 import 'package:chudder/providers/library_screen_provider.dart' show libraryScreenProvider;
 import 'package:chudder/providers/library_search_provider.dart';
+import 'package:chudder/providers/saved_library_filters_provider.dart';
 import 'package:chudder/providers/settings/client_settings_provider.dart';
 import 'package:chudder/routes/auto_router.gr.dart';
 import 'package:chudder/routes/library_pages.dart';
@@ -290,6 +293,31 @@ void main() {
 
     // On the tab's own page it still opens in place, with its fade: see
     // 'library shortcut opens in place'.
+  });
+
+  renderScreen('a saved filter opens whole', sizes: [ScreenSize.desktop], (r) async {
+    await r.open('/dashboard');
+    final saved = LibraryFiltersModel(
+      id: 'dutch',
+      name: 'Dutch',
+      isFavourite: false,
+      ids: const ['lib-movies'],
+      filter: const LibraryFilterModel(
+        recursive: true,
+        audioLanguages: {'nl': true},
+        groupBy: GroupBy.dateAdded,
+        hideEmptyShows: false,
+      ),
+    );
+    r.container.read(savedLibraryFiltersProvider.notifier).save(saved);
+    await r.settle();
+    saved.navigateTo(r.tester.element(_rail)).ignore();
+    await r.settle();
+    final chips = find.byType(LibraryFilterChips, skipOffstage: true).evaluate();
+    final filters = r.container.read(librarySearchProvider(chips.single.widget.key!)).filters;
+    expect(filters.audioLanguages.included, ['nl']);
+    expect(filters.groupBy, GroupBy.dateAdded);
+    expect(filters.hideEmptyShows, isFalse);
   });
 
   renderScreen('library shortcut comes off the bar', sizes: [ScreenSize.desktop], (r) async {

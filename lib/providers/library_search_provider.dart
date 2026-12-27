@@ -1476,7 +1476,9 @@ class LibrarySearchNotifier extends StateNotifier<LibrarySearchModel> {
     }
   }
 
-  LibrarySearchModel selectAll(bool select) => state = state.copyWith(selectedPosters: select ? state.posters : []);
+  /// Those the page shows: not the empty series it leaves out.
+  LibrarySearchModel selectAll(bool select) => state = state.copyWith(
+      selectedPosters: select ? state.posters.hideEmptyChildren(state.filters.hideEmptyShows) : []);
 
   Future<void> setSelectedAsFavorite(bool favourite) =>
       _markSelected((id) => ref.read(userProvider.notifier).setAsFavorite(favourite, id));
@@ -1675,17 +1677,18 @@ class LibrarySearchNotifier extends StateNotifier<LibrarySearchModel> {
           await _loadLibrary(viewModel: viewModel, id: id, recursive: recursive, shuffle: true, limit: 1));
     }
 
+    Future<ItemBaseModel?> oneOfAny(Iterable<Future<ItemBaseModel?>> sources) async =>
+        (await Future.wait(sources)).nonNulls.toList().random().firstOrNull;
+
     if (state.folderOverwrite.isNotEmpty) {
-      return switch (state.folderOverwrite.included.lastOrNull) {
-        null => null,
-        PlaylistModel(:final id) => byPlace((from) => _loadPlaylistItems(id: id, startIndex: from, limit: 1)),
-        ItemBaseModel(:final id) => oneOf(id: id),
-      };
+      return oneOfAny(state.folderOverwrite.included.map((folder) => switch (folder) {
+            PlaylistModel(:final id) => byPlace((from) => _inPlaylistOrder(state)
+                ? _loadPlaylistItems(id: id, startIndex: from, limit: 1)
+                : _loadLibrary(id: id, startIndex: from, limit: 1)),
+            ItemBaseModel(:final id) => oneOf(id: id),
+          }));
     }
-    if (state.views.hasEnabled) {
-      final picks = await Future.wait(state.views.included.map((viewModel) => oneOf(viewModel: viewModel)));
-      return picks.nonNulls.toList().random().firstOrNull;
-    }
+    if (state.views.hasEnabled) return oneOfAny(state.views.included.map((viewModel) => oneOf(viewModel: viewModel)));
     if (!searching && state.filters.favourites == false) return null;
     return oneOf(recursive: true);
   }
@@ -1693,6 +1696,12 @@ class LibrarySearchNotifier extends StateNotifier<LibrarySearchModel> {
   /// The one item asked for, or any of them: offline the downloads are
   /// answered whole and in order, whatever was asked.
   static ItemBaseModel? _anyOf(ServerQueryResult? result) => result?.items.random().firstOrNull;
+
+  /// Whether [page] is one playlist as it is, for its own endpoint: that keeps
+  /// the playlist's order and the titles it holds twice, but cannot leave any
+  /// out.
+  static bool _inPlaylistOrder(LibrarySearchModel page) =>
+      page.folderOverwrite.included.singleOrNull is PlaylistModel && !page.filters.narrows;
 
   /// What the page lists, and whether that is [all] of it: with [limit] only
   /// the first of each library, enough to start playing. [from] the page as it
@@ -1712,11 +1721,28 @@ class LibrarySearchNotifier extends StateNotifier<LibrarySearchModel> {
     var all = true;
     bool isAll(ServerQueryResult? result) => limit == null || (result?.items.length ?? 0) < limit;
 
-    Future<void> handleItemLoading(String itemId, ItemBaseModel currentModel) async {
-      final result =
-          currentModel is PlaylistModel ? await _loadPlaylistItems(id: itemId) : await _loadLibrary(id: itemId);
+    /// Several libraries or folders as the one list the page shows of them.
+    List<ItemBaseModel> joined(List<ServerQueryResult?> results, bool Function(ServerQueryResult? result) whole) {
+      if (results.length > 1 && !shuffle && state.filters.sortingOption != SortingOptions.random) {
+        // Each whole and in the server's order: merged, not sorted.
+        final sorter = LibrarySorter(state.filters.sortingOption, state.filters.sortOrder);
+        final merge = SortedPagesMerge<int, ItemBaseModel>(Iterable.generate(results.length), sorter.compare,
+            distinct: true);
+        for (final (index, result) in results.indexed) {
+          merge.add(index, result?.items ?? const [], last: whole(result));
+        }
+        return merge.take();
+      }
+      final items = results.nonNulls.expand((element) => element.items).toList();
+      return results.length > 1 ? items.random() : items;
+    }
 
-      itemsToPlay = result?.items ?? [];
+    Future<void> handleFolderLoading() async {
+      final folders = state.folderOverwrite.included;
+      final results = _inPlaylistOrder(state)
+          ? [await _loadPlaylistItems(id: folders.single.id)]
+          : await Future.wait(folders.map((folder) => _loadLibrary(id: folder.id, from: state.filters)));
+      itemsToPlay = joined(results, (_) => true);
     }
 
     Future<void> handleViewLoading() async {
@@ -1732,24 +1758,11 @@ class LibrarySearchNotifier extends StateNotifier<LibrarySearchModel> {
         }).nonNulls,
       );
       all = results.every(isAll);
-
-      if (state.views.included.length > 1 && !shuffle && state.filters.sortingOption != SortingOptions.random) {
-        // Each library whole and in the server's order: merged, not sorted.
-        final sorter = LibrarySorter(state.filters.sortingOption, state.filters.sortOrder);
-        final merge = SortedPagesMerge<int, ItemBaseModel>(Iterable.generate(results.length), sorter.compare,
-            distinct: true);
-        for (final (index, result) in results.indexed) {
-          merge.add(index, result?.items ?? const [], last: isAll(result));
-        }
-        itemsToPlay = merge.take();
-        return;
-      }
-      final newPosters = results.nonNulls.expand((element) => element.items).toList();
-      itemsToPlay = state.views.included.length > 1 ? newPosters.random() : newPosters;
+      itemsToPlay = joined(results, isAll);
     }
 
     if (state.folderOverwrite.isNotEmpty) {
-      await handleItemLoading(state.folderOverwrite.included.last.id, state.folderOverwrite.included.last);
+      await handleFolderLoading();
     } else if (state.views.hasEnabled) {
       await handleViewLoading();
     } else {
@@ -1899,11 +1912,18 @@ class LibrarySearchNotifier extends StateNotifier<LibrarySearchModel> {
     );
   }
 
-  PhotoQueueSource? createPhotoQueueSource({required bool shuffle}) {
-    final recursive = state.filters.searchQuery.isNotEmpty ? true : state.filters.recursive;
+  /// The photos the page lists, or with [inside] those in the albums and
+  /// folders it lists, however deep.
+  PhotoQueueSource? createPhotoQueueSource({required bool shuffle, bool inside = false}) {
+    final recursive = inside || state.filters.searchQuery.isNotEmpty ? true : state.filters.recursive;
+    final page = inside
+        ? state.copyWith(
+            filters: state.filters.copyWith(types: {for (final type in FladderItemType.galleryItem) type: true}))
+        : state;
 
     if (state.folderOverwrite.isNotEmpty) {
       return _buildPhotoQueueSource(
+        page,
         parentId: state.folderOverwrite.included.map((e) => e.id).toList(),
         recursive: recursive,
         shuffle: shuffle,
@@ -1912,6 +1932,7 @@ class LibrarySearchNotifier extends StateNotifier<LibrarySearchModel> {
 
     if (state.views.hasEnabled) {
       return _buildPhotoQueueSource(
+        page,
         parentId: state.views.included.map((e) => e.id).toList(),
         recursive: recursive,
         shuffle: shuffle,
@@ -1923,19 +1944,36 @@ class LibrarySearchNotifier extends StateNotifier<LibrarySearchModel> {
     }
 
     return _buildPhotoQueueSource(
+      page,
       parentId: null,
       recursive: true,
       shuffle: shuffle,
     );
   }
 
-  PhotoQueueSource _buildPhotoQueueSource({
+  /// Everything in the picked [albums]: what narrows the page picked them, not
+  /// the photos in them.
+  PhotoQueueSource _photosInAlbums(Iterable<ItemBaseModel> albums, {required bool shuffle}) => _buildPhotoQueueSource(
+        state.copyWith(
+          filters: LibraryFilterModel(
+            types: {for (final type in FladderItemType.galleryItem) type: true},
+            sortingOption: state.filters.sortingOption,
+            sortOrder: state.filters.sortOrder,
+          ),
+        ),
+        parentId: albums.map((album) => album.id).toList(),
+        recursive: true,
+        shuffle: shuffle,
+      );
+
+  PhotoQueueSource _buildPhotoQueueSource(
+    LibrarySearchModel page, {
     required List<String>? parentId,
     required bool? recursive,
     required bool shuffle,
   }) {
     return PhotoQueueSource(
-      libraryState: state,
+      libraryState: page,
       parentIds: parentId,
       recursive: recursive,
       shuffle: shuffle,
@@ -1990,72 +2028,32 @@ class LibrarySearchNotifier extends StateNotifier<LibrarySearchModel> {
     return true;
   }
 
-  Future<List<PhotoModel>> fetchGallery({bool shuffle = false}) async {
-    try {
-      List<ItemBaseModel> itemsToPlay = [];
-
-      if (state.selectedPosters.isNotEmpty) {
-        itemsToPlay = shuffle ? state.selectedPosters.random() : state.selectedPosters;
-      } else {
-        itemsToPlay = (await _loadAllItems(shuffle: shuffle)).items;
-      }
-
-      List<PhotoModel> albumItems = [];
-
-      if (!state.filters.types.included.containsAny([FladderItemType.video, FladderItemType.photo]) &&
-          state.filters.recursive == true) {
-        for (var album in itemsToPlay.where(
-          (element) => element is PhotoAlbumModel || element is FolderModel,
-        )) {
-          try {
-            final fetchedAlbumContent = await api.itemsGet(
-              parentId: album.id,
-              includeItemTypes: state.filters.types.included.map((e) => e.dtoKind).expand((e) => e).toList(),
-              recursive: true,
-              fields: {
-                ItemFields.genres,
-                ItemFields.parentid,
-                ItemFields.tags,
-                ItemFields.datecreated,
-                ItemFields.datelastmediaadded,
-                ItemFields.overview,
-                ItemFields.originaltitle,
-                ItemFields.customrating,
-                ItemFields.primaryimageaspectratio,
-              }.toList(),
-              isFavorite: state.filters.favourites,
-              filters: state.filters.itemFilters.included,
-              sortBy: shuffle ? [ItemSortBy.random] : null,
-            );
-            albumItems.addAll(fetchedAlbumContent.body?.items.whereType<PhotoModel>() ?? []);
-          } catch (e) {
-            log("Error fetching ${e.toString()}");
-          }
-        }
-      }
-
-      final galleryItems = itemsToPlay.whereType<PhotoModel>().toList();
-
-      if (shuffle) {
-        albumItems = albumItems.random();
-      }
-
-      final allItems = {...albumItems.whereType<PhotoModel>(), ...galleryItems}.toList();
-
-      return allItems;
-    } catch (e) {
-      log(e.toString());
-    } finally {}
-    return [];
-  }
-
   Future<void> viewGallery(BuildContext context, WidgetRef ref, {PhotoModel? selected, bool shuffle = false}) async {
     List<PhotoModel> allItems = state.activePosters.whereType<PhotoModel>().toList();
-    if (allItems.isNotEmpty) {
-      final router = context.router;
+    final albums = state.activePosters.where((item) => item is PhotoAlbumModel || item is FolderModel);
+    final router = context.router;
+    if (allItems.isEmpty && albums.isNotEmpty) {
+      // Albums or folders: the photos in them.
+      final site = ActionSite.of(context);
+      final photoSource = state.selectedPosters.isEmpty
+          ? createPhotoQueueSource(shuffle: shuffle, inside: true)
+          : _photosInAlbums(albums, shuffle: shuffle);
+      final loaded = await showLoadingOverlay(
+        context,
+        callBack: Future(() async => (await photoSource?.fetchPhotos(site.read))?.items ?? const <PhotoModel>[]),
+      );
+      // Cancelled: nothing to say.
+      if (loaded == null) return;
+      if (loaded.isEmpty) {
+        site.snack(site.l10n.libraryFetchNoItemsFound);
+        return;
+      }
+      await router.push(PhotoViewerRoute(items: loaded, photoQueueSource: photoSource));
+    } else if (allItems.isNotEmpty) {
       final newItemList = shuffle ? allItems.shuffled() : allItems;
       final photoSource = state.selectedPosters.isEmpty ? createPhotoQueueSource(shuffle: shuffle) : null;
-      final loadPhotos = shuffle ? (await photoSource?.fetchPhotos(ref.read))?.items : newItemList;
+      final loadPhotos =
+          shuffle && photoSource != null ? (await photoSource.fetchPhotos(ref.read)).items : newItemList;
       await router.push(
         PhotoViewerRoute(
           items: loadPhotos,

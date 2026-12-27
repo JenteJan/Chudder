@@ -16,6 +16,7 @@ import 'package:chudder/providers/settings/video_player_settings_provider.dart';
 import 'package:chudder/models/item_base_model.dart';
 import 'package:chudder/models/items/media_streams_model.dart';
 import 'package:chudder/models/items/playlist_model.dart';
+import 'package:chudder/models/library_filter_model.dart';
 import 'package:chudder/models/playback/direct_playback_model.dart';
 import 'package:chudder/models/playback/playback_model.dart';
 import 'package:chudder/providers/language_index_provider.dart';
@@ -24,6 +25,7 @@ import 'package:chudder/providers/syncplay/syncplay_provider.dart';
 import 'package:chudder/providers/video_player_provider.dart';
 import 'package:chudder/routes/auto_router.gr.dart';
 import 'package:chudder/screens/library_search/library_search_screen.dart';
+import 'package:chudder/screens/photo_viewer/photo_viewer_screen.dart';
 import 'package:chudder/theme/button_look.dart';
 import 'package:chudder/util/item_base_model/play_item_helpers.dart';
 import 'package:chudder/widgets/navigation_scaffold/components/floating_video_window.dart';
@@ -348,6 +350,122 @@ void main() {
       await s.r.settle(rounds: 20);
       expect(find.byType(LookDialog), findsNothing);
       expect(s.playing, isNull);
+    });
+  });
+
+  /// The page as it opens [folders] together, each holding the [films] given
+  /// for it, with [search] typed.
+  Future<LibrarySearchNotifier> openFolders(
+    _Scene s,
+    Map<BaseItemDto, List<String>> folders, {
+    bool favourites = false,
+  }) async {
+    for (final MapEntry(key: folder, value: films) in folders.entries) {
+      for (final id in films) {
+        s.r.cat.byId[id] = s.r.cat
+            .get('movie-1')
+            .copyWith(
+              id: id,
+              name: id,
+              sortName: id,
+              parentId: folder.id,
+              userData: UserItemDataDto(key: id, isFavorite: id.endsWith('liked')),
+            );
+      }
+      if (folder.type == BaseItemKind.playlist) s.r.cat.playlists[folder.id!] = films;
+    }
+    final page = s.r.container.read(librarySearchProvider(Key(s.library)).notifier);
+    page.state = page.state.copyWith(
+      views: {},
+      posters: [],
+      folderOverwrite: {for (final folder in folders.keys) ItemBaseModel.fromBaseDto(folder, null): true},
+      filters: LibraryFilterModel(favourites: favourites ? true : null),
+    );
+    return page;
+  }
+
+  BaseItemDto folder(String id, [BaseItemKind type = BaseItemKind.folder]) =>
+      BaseItemDto(id: id, name: id, type: type, isFolder: true);
+
+  for (final shuffle in [false, true]) {
+    testWidgets('folders opened together all play${shuffle ? ', shuffled' : ', in the order of the page'}', (
+      tester,
+    ) async {
+      await withLibrary(tester, 'lib-movies', (s) async {
+        final page = await openFolders(s, {
+          folder('one'): ['film a', 'film c'],
+          folder('two'): ['film b', 'film d'],
+        });
+        await s.play(shuffle: shuffle);
+        await s.r.settle(rounds: 20);
+        final all = ['film a', 'film b', 'film c', 'film d'];
+        expect(s.queue, shuffle ? unorderedEquals(all) : all);
+
+        final opened = <String>{for (var i = 0; i < 40; i++) (await page.loadRandomItem())!.id};
+        expect(opened.where(['film a', 'film c'].contains), isNotEmpty);
+        expect(opened.where(['film b', 'film d'].contains), isNotEmpty);
+      });
+    });
+  }
+
+  for (final narrowed in [false, true]) {
+    testWidgets('a playlist plays ${narrowed ? 'what is left of it when the page is narrowed' : 'in its own order'}', (
+      tester,
+    ) async {
+      await withLibrary(tester, 'lib-movies', (s) async {
+        final page = await openFolders(s, {
+          folder('list', BaseItemKind.playlist): ['c', 'a liked', 'b'],
+        }, favourites: narrowed);
+        final expected = narrowed ? ['a liked'] : ['c', 'a liked', 'b'];
+        s.r.cat.responseDelay = null;
+        expect({for (var i = 0; i < 40; i++) (await page.loadRandomItem())!.id}, expected.toSet());
+        await s.play();
+        await s.r.settle(rounds: 20);
+        expect(s.queue, expected);
+      });
+    });
+  }
+
+  for (final picked in [false, true]) {
+    testWidgets('a photo library of albums shows the photos in ${picked ? 'the album picked' : 'them'}', (
+      tester,
+    ) async {
+      await withLibrary(tester, 'lib-movies', (s) async {
+        for (final (id, album) in [('p1', 'one'), ('p2', 'one'), ('p3', 'two')]) {
+          s.r.cat.byId[id] = BaseItemDto(id: id, name: id, type: BaseItemKind.photo, parentId: album);
+        }
+        final albums = [
+          for (final id in ['one', 'two'])
+            BaseItemDto(id: id, name: id, type: BaseItemKind.photoalbum, parentId: 'photos', isFolder: true),
+        ];
+        for (final album in albums) {
+          s.r.cat.byId[album.id!] = album;
+        }
+        final page = await openFolders(s, {folder('photos'): []});
+        final posters = [for (final album in albums) ItemBaseModel.fromBaseDto(album, null)];
+        page.state = page.state.copyWith(posters: posters, selectedPosters: picked ? [posters.first] : []);
+        final element = tester.element(find.byType(LibrarySearchScreen).first);
+        unawaited(page.viewGallery(element, element as WidgetRef));
+        await s.r.settle(rounds: 12);
+        final viewer = tester.widget<PhotoViewerScreen>(find.byType(PhotoViewerScreen));
+        expect(viewer.items?.map((photo) => photo.id), unorderedEquals(['p1', 'p2', if (!picked) 'p3']));
+      });
+    });
+  }
+
+  testWidgets('photos picked by hand and shuffled are the photos picked', (tester) async {
+    await withLibrary(tester, 'lib-movies', (s) async {
+      final page = await openFolders(s, {folder('photos'): []});
+      final photos = [
+        for (final id in ['p1', 'p2', 'p3'])
+          ItemBaseModel.fromBaseDto(BaseItemDto(id: id, name: id, type: BaseItemKind.photo), null),
+      ];
+      page.state = page.state.copyWith(posters: photos, selectedPosters: photos.take(2).toList());
+      final element = tester.element(find.byType(LibrarySearchScreen).first);
+      unawaited(page.viewGallery(element, element as WidgetRef, shuffle: true));
+      await s.r.settle(rounds: 12);
+      final viewer = tester.widget<PhotoViewerScreen>(find.byType(PhotoViewerScreen));
+      expect(viewer.items?.map((photo) => photo.id), unorderedEquals(['p1', 'p2']));
     });
   });
 

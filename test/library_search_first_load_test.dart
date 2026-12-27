@@ -706,6 +706,22 @@ void main() {
       expect(t.api.calls.single.args[#entryIds], ['entry b']);
     });
 
+    test('has only what the page shows selected by "Select all"', () async {
+      final t = await open([_item('box', 'a').copyWith(childCount: 2), _item('box', 'empty').copyWith(childCount: 0)]);
+      final page = librarySearchProvider(const Key('movies'));
+      List<String> selected() => t.container.read(page).selectedPosters.map((item) => item.name).toList();
+      expect(t.container.read(page).filters.hideEmptyShows, isTrue);
+      t.notifier.selectAll(true);
+      expect(selected(), ['a']);
+      expect(t.container.read(page).hasMoreToLoad, isFalse);
+
+      t.notifier.state = t.container.read(page).copyWith(libraryItemCounts: {'movies/box': 90});
+      expect(t.container.read(page).hasMoreToLoad, isTrue);
+      t.notifier.toggleEmptyShows();
+      t.notifier.selectAll(true);
+      expect(selected(), ['a', 'empty']);
+    });
+
     test('has a selection marked four at a time, and one that fails does not stop the rest', () async {
       final marker = _Marker(fails: 'box/3');
       final t = await open([for (var i = 0; i < 20; i++) _item('box', '$i')], user: () => marker);
