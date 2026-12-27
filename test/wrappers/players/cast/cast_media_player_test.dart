@@ -6,6 +6,8 @@ import 'package:clock/clock.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:chudder/models/items/media_streams_model.dart';
+import 'package:chudder/models/playback/playback_model.dart';
 import 'package:chudder/models/settings/subtitle_settings_model.dart';
 import 'package:chudder/models/settings/video_player_settings.dart';
 import 'package:chudder/profiles/cast_stream_plan.dart';
@@ -20,6 +22,8 @@ import 'package:chudder/wrappers/players/remote_device.dart';
 import '../../../support/fake_cast_receiver.dart';
 import '../../../support/fake_dlna_tv.dart' show FakeMediaServer;
 
+class _NoPlaybackModel extends Fake implements PlaybackModel {}
+
 void main() {
   late FakeCastReceiver receiver;
   late FakeMediaServer server;
@@ -27,6 +31,7 @@ void main() {
   late int ended;
   int? cap;
   var away = false;
+  late String text;
   var moved = 0;
   final built = <(CastStreamStep, Duration)>[];
 
@@ -44,6 +49,7 @@ void main() {
   }) async {
     built.clear();
     away = false;
+    text = '1\n00:00:01,000 --> 00:00:02,500\nHello, you\n\n2\n00:06:35,000 --> 00:06:37,000\nLater\n';
     moved = 0;
     ended = 0;
     receiver = FakeCastReceiver(judge: judge);
@@ -58,7 +64,7 @@ void main() {
       refusedPlaylists: refusedPlaylists,
       sharesSignIn: sharesSignIn,
       subtitleBuilder: (index) async {
-        return const RemoteSubtitle('', text: '1\n00:00:01,000 --> 00:00:02,500\nHello, you\n\n2\n00:06:35,000 --> 00:06:37,000\nLater\n');
+        return RemoteSubtitle('', text: text);
       },
       streamBuilder:
           ({audioStreamIndex, subtitleStreamIndex, maxBitrate, startPosition, step = CastStreamStep.original, subtitlePicked = false}) async {
@@ -500,6 +506,25 @@ void main() {
     player.applySubtitleSettings(const SubtitleSettingsModel(fontSize: 90));
     expect(await until(() => receiver.commands.contains('EDIT_TRACKS_INFO')), isTrue);
     expect(receiver.loads, hasLength(1));
+  });
+
+  test('the same text back on needs no reload, a corrected one does', () async {
+    SubStreamModel sub(int index) => SubStreamModel.no().copyWith(index: index);
+    final model = _NoPlaybackModel();
+    await cast(null, subtitle: 3);
+    expect(await until(() => player.lastState.playing), isTrue);
+    int edits() => receiver.commands.where((command) => command == 'EDIT_TRACKS_INFO').length;
+    await player.setSubtitleTrack(sub(-1), model);
+    expect(await until(() => edits() == 1), isTrue);
+    await player.setSubtitleTrack(sub(3), model);
+    expect(await until(() => edits() == 2), isTrue);
+    expect(receiver.loads, hasLength(1));
+
+    await player.setSubtitleTrack(sub(-1), model);
+    text = '1\n00:00:03,000 --> 00:00:04,500\nHello, you\n';
+    await player.setSubtitleTrack(sub(3), model);
+    expect(await until(() => receiver.loads.length == 2), isTrue);
+    expect(await sidecar(1), contains('00:00:03.000'));
   });
 
   test('what a device did not play is kept once the stream after it plays, and holds from the start', () async {

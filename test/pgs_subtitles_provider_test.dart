@@ -134,7 +134,7 @@ class _Reloads extends PlaybackModelHelper {
   final List<(int?, bool, bool)> asked = [];
 
   @override
-  Future<void> shouldReload(PlaybackModel playbackModel, {bool isLocalTrackSwitch = false}) async {
+  Future<void> shouldReload(PlaybackModel playbackModel, {bool isLocalTrackSwitch = false, bool playerHasPicks = false}) async {
     final sub = playbackModel.mediaStreams?.currentSubStream?.index;
     final serverDraws = ref.read(pgsSubtitlesProvider.notifier).serverDraws(
           playbackModel.item.id,

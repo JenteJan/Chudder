@@ -981,6 +981,10 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements ServerItemPl
     return options;
   }
 
+  /// The next stream plays, and the server may still be converting for the one
+  /// of this play session: the receiver only ends that when it stops.
+  void Function(String session)? onStreamReplaced;
+
   /// The subtitle tracks of what plays, as the app lists them now.
   List<SubStreamModel>? Function()? subtitleTracks;
 
@@ -1205,6 +1209,8 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements ServerItemPl
       return _changeFailed('its idle screen is over the film');
     }
     change.stopped = false;
+    final replaced = change.session;
+    if (replaced != null && _session != null && replaced != _session) onStreamReplaced?.call(replaced);
     final subtitle = _subtitleStreamIndex ?? -1;
     final sameSound = (_audioStreamIndex ?? _streamAudio) == _streamAudio && change.maxBitrate == _maxBitrate;
     final track = subtitleTracks?.call()?.where((track) => track.index == subtitle).firstOrNull;
@@ -1265,6 +1271,7 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements ServerItemPl
   /// Caps the receiver's stream quality (bits/s; null = auto), with a new
   /// stream. Every command carries it, so the one for the sound does.
   Future<void> setMaxBitrate(int? bitrate) async {
+    if (_maxBitrate == bitrate) return;
     _maxBitrate = bitrate;
     await _changeStream('quality ${bitrate == null ? 'auto' : '${(bitrate / 1000000).round()}Mbps'}');
   }

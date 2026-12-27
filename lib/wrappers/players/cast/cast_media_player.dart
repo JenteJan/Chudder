@@ -401,6 +401,7 @@ class CastMediaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPl
     _proxy.artUpstreamUrl = about?.artUrl;
     _audioOnly = about?.audio ?? false;
     _hasSubtitleTrack = vttUrl != null;
+    _textTrack = vttUrl == null ? null : subtitle;
     _offset = stream.startOffset;
     _startedAt = stream.canSeek ? startPosition : stream.startOffset;
     final runtime = knownDuration?.call();
@@ -976,10 +977,30 @@ class CastMediaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPl
     if (model.index < 0 && _hasSubtitleTrack && _loaded) {
       _hideOnceSettled = !_settled;
       if (_settled) await _link.showSubtitles(false);
+    } else if (await _showsLoadedText(model.index)) {
+      return model.index;
     } else if (model.index >= 0 || (before ?? -1) >= 0) {
       await _reload();
     }
     return model.index;
+  }
+
+  /// The track of the text the film went out with, which the device keeps
+  /// while it is off.
+  int? _textTrack;
+
+  /// Puts that text back on where it is still the one for [index]. A file
+  /// corrected or replaced meanwhile takes a load.
+  Future<bool> _showsLoadedText(int index) async {
+    if (index < 0 || !_loaded || !_hasSubtitleTrack || _textTrack != index) return false;
+    final load = _load;
+    final text = await subtitleBuilder?.call(index);
+    // Something picked or loaded meanwhile has the say.
+    if (load != _load || _closed || _subtitleStreamIndex != index) return true;
+    if (text == null || text.url != _proxy.subtitleUpstreamUrl || text.text != _proxy.subtitleText) return false;
+    _hideOnceSettled = false;
+    if (_settled) await _link.showSubtitles(true);
+    return true;
   }
 
   @override

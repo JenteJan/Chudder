@@ -633,10 +633,10 @@ void main() {
       transport.receive(_report('playbackprogress', position: 750));
       await _settle();
 
-      await player.setMaxBitrate(null);
+      await player.setMaxBitrate(8000000);
       transport.receive(_report('playbackstart', position: 0));
       await _settle();
-      await player.setMaxBitrate(null);
+      await player.setMaxBitrate(4000000);
 
       final playNows = transport.sent.where((message) => message['command'] == 'PlayNow').toList();
       final lastStart = (playNows.last['options'] as Map)['startPositionTicks'] as int;
@@ -814,7 +814,7 @@ void main() {
       await _settle();
       final before = transport.sent.where((message) => message['command'] == 'PlayNow').length;
 
-      await player.setMaxBitrate(null);
+      await player.setMaxBitrate(4000000);
       expect(transport.sent.where((message) => message['command'] == 'PlayNow').length, before + 1);
     });
 
@@ -1090,6 +1090,29 @@ void main() {
       async.elapse(const Duration(seconds: 1));
       expect(orders(), [('SetAudioStreamIndex', 1)]);
       expect(transport.sent.single['maxBitrate'], 4000000);
+    });
+
+    run('the quality there is already asks for nothing', (async) {
+      playing(async, shown: -1);
+      unawaited(player.setMaxBitrate(null));
+      async.elapse(const Duration(seconds: 1));
+      expect(orders(), isEmpty);
+      expect(player.lastState.buffering, isFalse);
+    });
+
+    run('the conversion before is let go once the next one plays, and only that one', (async) {
+      playing(async, shown: -1);
+      final replaced = <String>[];
+      player.onStreamReplaced = replaced.add;
+      unawaited(player.setSubtitleTrack(drawn, model));
+      says(1531, type: 'playbackprogress', subtitle: -1, session: 'a');
+      says(0, type: 'playbackprogress', subtitle: 5);
+      async.elapse(const Duration(seconds: 1));
+      expect(replaced, isEmpty, reason: 'nothing plays yet');
+      says(1532, subtitle: 5);
+      says(1535, type: 'playbackprogress', subtitle: 5);
+      async.elapse(const Duration(seconds: 1));
+      expect(replaced, ['a']);
     });
 
     run('the 0:00 of the new stream is not its place, and what the old one still says does not end the wait', (async) {

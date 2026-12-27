@@ -21,6 +21,7 @@ import 'package:chudder/models/items/overview_model.dart';
 import 'package:chudder/models/playback/direct_playback_model.dart';
 import 'package:chudder/models/playback/playback_model.dart';
 import 'package:chudder/models/playback/transcode_playback_model.dart';
+import 'package:chudder/models/settings/video_player_settings.dart';
 import 'package:chudder/providers/api_provider.dart';
 import 'package:chudder/providers/shared_provider.dart';
 import 'package:chudder/providers/syncplay/syncplay_provider.dart';
@@ -37,17 +38,17 @@ const _start = '/videos/film/master.m3u8?tag=start';
 
 /// The film with two audio tracks (1 English, 2 Dutch) and two subtitles
 /// inside it (3 English, 4 Dutch).
-MediaSourceInfo _source({String? transcodingUrl}) => MediaSourceInfo(
+MediaSourceInfo _source({String? transcodingUrl, bool asFiles = false}) => MediaSourceInfo(
       id: 'source-film',
       path: '/films/Film/Film.mkv',
       name: 'Film',
       supportsTranscoding: transcodingUrl != null,
       transcodingUrl: transcodingUrl,
-      mediaStreams: const [
-        MediaStream(type: MediaStreamType.video, index: 0, codec: 'h264', isExternal: false),
-        MediaStream(
+      mediaStreams: [
+        const MediaStream(type: MediaStreamType.video, index: 0, codec: 'h264', isExternal: false),
+        const MediaStream(
             type: MediaStreamType.audio, index: 1, codec: 'ac3', language: 'eng', displayTitle: 'English', isExternal: false),
-        MediaStream(
+        const MediaStream(
             type: MediaStreamType.audio, index: 2, codec: 'aac', language: 'nld', displayTitle: 'Dutch', isExternal: false),
         MediaStream(
             type: MediaStreamType.subtitle,
@@ -55,16 +56,23 @@ MediaSourceInfo _source({String? transcodingUrl}) => MediaSourceInfo(
             codec: 'subrip',
             language: 'eng',
             displayTitle: 'English',
+            deliveryUrl: asFiles ? '/subs/3.srt' : null,
             isExternal: false),
         MediaStream(
-            type: MediaStreamType.subtitle, index: 4, codec: 'subrip', language: 'nld', displayTitle: 'Dutch', isExternal: false),
+            type: MediaStreamType.subtitle,
+            index: 4,
+            codec: 'subrip',
+            language: 'nld',
+            displayTitle: 'Dutch',
+            deliveryUrl: asFiles ? '/subs/4.srt' : null,
+            isExternal: false),
       ],
     );
 
 /// The film playing as a transcode from [url], English sound with English
 /// subtitles on.
-TranscodePlaybackModel _transcode(Ref ref, {String url = _start, int audio = 1, int subtitle = 3}) {
-  final streams = MediaStreamsModel.fromMediaStreamsList([_source()], ref, mediaSourceId: 'source-film')
+TranscodePlaybackModel _transcode(Ref ref, {String url = _start, int audio = 1, int subtitle = 3, bool asFiles = false}) {
+  final streams = MediaStreamsModel.fromMediaStreamsList([_source(asFiles: asFiles)], ref, mediaSourceId: 'source-film')
       .copyWith(defaultAudioStreamIndex: audio, defaultSubStreamIndex: subtitle);
   return TranscodePlaybackModel(
     item: MovieModel(
@@ -99,6 +107,9 @@ class _Jellyfin extends FakeJellyfinOpenApi {
   final List<Completer<void>> waiting = [];
   bool hold = false;
 
+  /// Text subtitles go beside the stream, which is the same with or without.
+  bool asFiles = false;
+
   @override
   Future<chopper.Response<PlaybackInfoResponse>> itemsItemIdPlaybackInfoPost({
     required String? itemId,
@@ -125,10 +136,11 @@ class _Jellyfin extends FakeJellyfinOpenApi {
       waiting.add(gate);
       await gate.future;
     }
-    final url = '/videos/film/master.m3u8?tag=$n&audio=${body.audioStreamIndex}&sub=${body.subtitleStreamIndex}';
+    final url = '/videos/film/master.m3u8?tag=$n&audio=${body.audioStreamIndex}'
+        '${asFiles ? '' : '&sub=${body.subtitleStreamIndex}'}';
     return chopper.Response(
       http.Response('', 200),
-      PlaybackInfoResponse(mediaSources: [_source(transcodingUrl: url)], playSessionId: 'session-$n'),
+      PlaybackInfoResponse(mediaSources: [_source(transcodingUrl: url, asFiles: asFiles)], playSessionId: 'session-$n'),
     );
   }
 }
@@ -140,6 +152,9 @@ class _Picks extends FakePlayerWrapper {
   final List<String> made = [];
   Completer<void>? hold;
   bool casting = false;
+
+  @override
+  PlayerOptions? backend;
 
   @override
   bool get isCasting => casting;
@@ -312,6 +327,24 @@ void main() {
     expect(player.loads.single, contains('audio=2'));
     expect(playing().mediaStreams?.defaultAudioStreamIndex, 2);
     expect(pickedAudioIndex(playing(), read(trackSwitchProvider)), 2);
+  });
+
+  test('a text subtitle beside a conversion goes on and off without a load', () async {
+    jellyfin.asFiles = true;
+    player.picks.backend = PlayerOptions.libMPV;
+    const url = '/videos/film/master.m3u8?tag=start&audio=1';
+    container.read(playBackModel.notifier).state = _transcode(container.read(_ref), url: url, asFiles: true);
+    await selectSubtitleTrack(container.read, SubStreamModel.no());
+    await selectSubtitleTrack(container.read, subtitle(4));
+    expect(jellyfin.asked.map((body) => body.subtitleStreamIndex), [-1, 4]);
+    expect(player.loads, isEmpty);
+    expect(playing().media?.url, url, reason: 'the session the server knows the stream by');
+    expect(playing().mediaStreams?.defaultSubStreamIndex, 4);
+
+    // Another sound is another stream.
+    await selectAudioTrack(container.read, audio(2));
+    expect(player.loads, hasLength(1));
+    expect(playing().mediaStreams?.defaultSubStreamIndex, 4);
   });
 
   test('while casting the device hears of an audio pick, also where this one would convert', () async {

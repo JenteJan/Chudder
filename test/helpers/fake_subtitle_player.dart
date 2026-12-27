@@ -41,7 +41,7 @@ class _NoReload extends PlaybackModelHelper {
   const _NoReload({required super.ref});
 
   @override
-  Future<void> shouldReload(PlaybackModel playbackModel, {bool isLocalTrackSwitch = false}) async {}
+  Future<void> shouldReload(PlaybackModel playbackModel, {bool isLocalTrackSwitch = false, bool playerHasPicks = false}) async {}
 }
 
 /// [video] playing from the fake Jellyfin, the subtitle at [path] on (none

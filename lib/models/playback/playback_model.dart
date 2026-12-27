@@ -1513,15 +1513,19 @@ class PlaybackModelHelper {
     }
   }
 
+  /// [playerHasPicks]: the player was given the tracks already, so an answer
+  /// that is the stream it plays need not be loaded.
   Future<void> shouldReload(
     PlaybackModel playbackModel, {
     bool isLocalTrackSwitch = false,
+    bool playerHasPicks = false,
   }) async {
     // A step down the recovery ladder holds for the rest of the item: a track
     // or quality switch after it stays on the server's stream.
     await _reload(
       playbackModel,
       isLocalTrackSwitch: isLocalTrackSwitch,
+      playerHasPicks: playerHasPicks,
       recovery: ref.read(videoPlayerProvider.notifier).recovery.floorFor(playbackModel.item.id),
     );
   }
@@ -1572,6 +1576,7 @@ class PlaybackModelHelper {
   Future<RecoveryOutcome> _reload(
     PlaybackModel playbackModel, {
     bool isLocalTrackSwitch = false,
+    bool playerHasPicks = false,
     RecoveryRequest? recovery,
     Duration? recoveryPosition,
     bool Function()? isCurrent,
@@ -1768,6 +1773,18 @@ class PlaybackModelHelper {
     if (newModel == null) {
       giveUpReload();
       return RecoveryOutcome.unavailable;
+    }
+    // A text subtitle on or off changes nothing about a conversion that has
+    // none in it: the file is beside it, and mpv shows it already. What plays
+    // stays, with the session the server knows it by.
+    if (playerHasPicks &&
+        playbackModel is TranscodePlaybackModel &&
+        newModel is TranscodePlaybackModel &&
+        ref.read(videoPlayerProvider).backend == PlayerOptions.libMPV &&
+        ((subIndex ?? -1) < 0 || (playbackModel.mediaStreams?.currentSubStream?.url ?? '').isNotEmpty) &&
+        planSignature(newModel.media?.url ?? '') == planSignature(playbackModel.media?.url ?? '')) {
+      giveUpReload();
+      return RecoveryOutcome.samePlan;
     }
     // The stream that just failed, offered again: nothing to load.
     if (recovering &&

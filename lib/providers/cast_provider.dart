@@ -1026,6 +1026,13 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
       player.serverAnswers = _serverAnswers;
       player.knownDuration = () => ref.read(playBackModel)?.item.overview.runTime;
       player.subtitleTracks = () => ref.read(playBackModel)?.mediaStreams?.subStreams;
+      // By the session alone: the new stream has another one.
+      player.onStreamReplaced = (session) => unawaited(
+        ref.read(jellyApiProvider).stopConversion(
+          deviceId: ref.read(userProvider)?.credentials.serverDeviceId ?? '',
+          session: session,
+        ),
+      );
       player.onItemSent = () => _checkReceiverStreamSoon(name);
       final device = _pickedDevice;
       if (SettingFields.castOriginalFiles.appliesHere && device != null && device.id == id) {

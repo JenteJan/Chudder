@@ -332,7 +332,11 @@ class TrackSwitcher extends Notifier<PendingTrackPicks> {
     _askAgain = false;
     // The picks came back to what the stream has: nothing to ask.
     if (!again && _askedFor(current) == _streamAsked) return;
-    await ref.read(playbackModelHelper).shouldReload(current, isLocalTrackSwitch: true);
+    await ref.read(playbackModelHelper).shouldReload(
+          current,
+          isLocalTrackSwitch: true,
+          playerHasPicks: !again,
+        );
     final loaded = ref.read(playBackModel);
     _streamAsked = loaded == null ? null : _askedFor(loaded);
   }

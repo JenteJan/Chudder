@@ -5,6 +5,8 @@ import 'package:flutter/foundation.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:chudder/models/items/media_streams_model.dart';
+import 'package:chudder/models/playback/playback_model.dart';
 import 'package:chudder/profiles/cast_stream_plan.dart';
 import 'package:chudder/util/bitrate_helper.dart';
 import 'package:chudder/wrappers/players/airplay_output.dart';
@@ -65,6 +67,8 @@ class _Output implements AirPlayOutput {
   @override
   Future<void> dispose() async => calls.add('dispose');
 }
+
+class _NoPlaybackModel extends Fake implements PlaybackModel {}
 
 void main() {
   late int ended;
@@ -148,6 +152,21 @@ void main() {
       expect(caps.last, castOriginalBitrate, reason: 'the next film has its own quality');
       player.dispose();
       async.flushMicrotasks();
+    });
+  });
+
+  test('A track that plays already is no new stream', () {
+    fakeAsync((async) {
+      final output = _Output(onTelevision: true);
+      final player = start(async, output);
+      final model = _NoPlaybackModel();
+      final subtitle = SubStreamModel.no().copyWith(index: 3);
+      player.setSubtitleTrack(subtitle, model);
+      async.flushMicrotasks();
+      expect(output.urls, hasLength(2));
+      player.setSubtitleTrack(subtitle, model);
+      async.flushMicrotasks();
+      expect(output.urls, hasLength(2));
     });
   });
 

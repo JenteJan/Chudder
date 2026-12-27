@@ -389,6 +389,7 @@ class AirPlayVideoPlayer extends BasePlayer implements RemotePlayer {
   @override
   Future<int> setAudioTrack(AudioStreamModel? model, PlaybackModel playbackModel) async {
     if (model == null) return _audioStreamIndex ?? -1;
+    if (model.index == _audioStreamIndex) return model.index;
     _audioStreamIndex = model.index;
     await _reload();
     return model.index;
@@ -397,6 +398,7 @@ class AirPlayVideoPlayer extends BasePlayer implements RemotePlayer {
   @override
   Future<int> setSubtitleTrack(SubStreamModel? model, PlaybackModel playbackModel) async {
     if (model == null) return _subtitleStreamIndex ?? -1;
+    if (model.index == _subtitleStreamIndex) return model.index;
     _subtitleStreamIndex = model.index;
     _subtitlePicked = true;
     await _reload();
