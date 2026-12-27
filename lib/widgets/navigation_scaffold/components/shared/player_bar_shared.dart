@@ -1,12 +1,14 @@
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:iconsax_plus/iconsax_plus.dart';
 
 import 'package:chudder/models/items/media_segments_model.dart';
+import 'package:chudder/providers/settings/video_player_settings_provider.dart';
 import 'package:chudder/providers/user_provider.dart';
 import 'package:chudder/providers/playback_loading_provider.dart';
 import 'package:chudder/providers/video_player_provider.dart';
@@ -480,6 +482,17 @@ int playerSkipSeconds(WidgetRef ref, {required bool forward, bool listen = false
       ? ref.watch(userProvider.select((value) => value?.userSettings))
       : ref.read(userProvider.select((value) => value?.userSettings));
   return forward ? (settings?.skipForwardDuration.inSeconds ?? 30) : (settings?.skipBackDuration.inSeconds ?? 10);
+}
+
+/// The wheel over the picture turns the volume a step; a sideways scroll
+/// does nothing. A list under the pointer takes the wheel first.
+void turnVolumeByWheel(WidgetRef ref, PointerEvent event) {
+  if (event is! PointerScrollEvent) return;
+  final Offset(:dx, :dy) = event.scrollDelta;
+  if (dy == 0 || dx.abs() > dy.abs()) return;
+  GestureBinding.instance.pointerSignalResolver.register(event, (_) {
+    if (ref.context.mounted) ref.read(videoPlayerSettingsProvider.notifier).steppedVolume(dy > 0 ? -5 : 5);
+  });
 }
 
 /// A plain icon control of a minimized surface - the bars, the floating

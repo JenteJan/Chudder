@@ -79,7 +79,6 @@ import 'package:chudder/widgets/shared/look_panel.dart';
 import 'package:chudder/widgets/shared/size_select.dart';
 import 'package:chudder/routes/opened_from_player.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -2541,13 +2540,7 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> with TickerPr
   /// deeper, and the resolver gives it to them. It used to be skipped whenever
   /// the controls were up, and moving the mouse to scroll brings them up, so
   /// the wheel never reached the volume.
-  void setVolume(PointerEvent event) {
-    if (event is! PointerScrollEvent) return;
-    GestureBinding.instance.pointerSignalResolver.register(event, (resolved) {
-      if (!mounted || resolved is! PointerScrollEvent) return;
-      ref.read(videoPlayerSettingsProvider.notifier).steppedVolume(resolved.scrollDelta.dy > 0 ? -5 : 5);
-    });
-  }
+  void setVolume(PointerEvent event) => turnVolumeByWheel(ref, event);
 
   void _activateSpeedBoost() {
     if (_speedBoostActive) return;

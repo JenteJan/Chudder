@@ -46,7 +46,6 @@ import 'package:chudder/widgets/navigation_scaffold/components/shared/player_bar
 import 'package:chudder/widgets/shared/look_button.dart';
 import 'package:chudder/widgets/shared/look_icon_button.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -775,15 +774,7 @@ class _TvPlayerControlsState extends ConsumerState<TvPlayerControls> {
     }
   }
 
-  void setVolume(PointerEvent event) {
-    if (event is PointerScrollEvent) {
-      if (event.scrollDelta.dy > 0) {
-        ref.read(videoPlayerSettingsProvider.notifier).steppedVolume(-5);
-      } else {
-        ref.read(videoPlayerSettingsProvider.notifier).steppedVolume(5);
-      }
-    }
-  }
+  void setVolume(PointerEvent event) => turnVolumeByWheel(ref, event);
 
   bool _onKey(VideoHotKeys value) {
     final mediaSegments = ref.read(playBackModel.select((value) => value?.mediaSegments));

@@ -18,12 +18,15 @@ import 'package:chudder/models/items/overview_model.dart';
 import 'package:chudder/models/media_playback_model.dart';
 import 'package:chudder/models/playback/direct_playback_model.dart';
 import 'package:chudder/models/playback/playback_model.dart';
+import 'package:chudder/models/settings/key_combinations.dart';
+import 'package:chudder/models/settings/video_player_settings.dart';
 import 'package:chudder/providers/pip_provider.dart';
 import 'package:chudder/providers/shared_provider.dart';
 import 'package:chudder/providers/settings/video_player_settings_provider.dart';
 import 'package:chudder/providers/user_provider.dart';
 import 'package:chudder/providers/video_player_provider.dart';
 import 'package:chudder/screens/video_player/components/player_ui.dart';
+import 'package:chudder/screens/video_player/components/video_player_speed_indicator.dart';
 import 'package:chudder/screens/video_player/components/video_progress_bar.dart';
 import 'package:chudder/screens/video_player/tv_player_controls.dart';
 import 'package:chudder/screens/video_player/video_player_controls.dart';
@@ -32,6 +35,7 @@ import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout_model.dart';
 import 'package:chudder/util/input_detector.dart';
 import 'package:chudder/util/poster_defaults.dart';
+import 'package:chudder/wrappers/media_control_wrapper.dart';
 
 import '../dpad/dpad_fakes.dart';
 
@@ -55,11 +59,28 @@ EpisodeModel _episode(int episode) => EpisodeModel(
   canDelete: null,
 );
 
+/// The live TV player's skips go straight here.
+class _Controls extends MediaControlsWrapper {
+  _Controls({required super.ref});
+
+  @override
+  Future<void> scrubTo(Duration position) async {
+    _CountingPlayer.seeks.add(position);
+    ref.read(mediaPlaybackProvider.notifier).update((state) => state.copyWith(position: position));
+  }
+}
+
 /// The player's notifier, counting seeks.
 class _CountingPlayer extends VideoPlayerNotifier {
-  _CountingPlayer(super.ref);
+  _CountingPlayer(super.ref, {bool live = false}) {
+    if (live) state = _Controls(ref: ref);
+  }
 
   static final seeks = <Duration>[];
+  static int toggles = 0;
+
+  @override
+  Future<void> userPlayOrPause() async => toggles++;
 
   @override
   Future<void> userSeek(Duration position, {bool scrub = false}) async {
@@ -88,7 +109,7 @@ Future<ProviderContainer> _pumpDesk(WidgetTester tester, {bool television = fals
     ProviderScope(
       overrides: [
         userProvider.overrideWith(AdminUser.new),
-        videoPlayerProvider.overrideWith(_CountingPlayer.new),
+        videoPlayerProvider.overrideWith((ref) => _CountingPlayer(ref, live: live)),
         sharedPreferencesProvider.overrideWithValue(preferences),
         pipStateProvider.overrideWith((ref) => Stream.value(false)),
         playBackModel.overrideWith((ref) => playing),
@@ -173,6 +194,97 @@ bool _focusInside(WidgetTester tester, Finder finder) {
 void main() {
   setUp(() {
     _CountingPlayer.seeks.clear();
+    _CountingPlayer.toggles = 0;
+  });
+
+  testWidgets('live TV: Shift with an arrow skips, and a changed speed is shown', (tester) async {
+    await _pumpDesk(tester, live: true);
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+    await _press(tester, LogicalKeyboardKey.arrowRight);
+    expect(_CountingPlayer.seeks, [const Duration(minutes: 3, seconds: 30)]);
+    await _press(tester, LogicalKeyboardKey.arrowLeft);
+    expect(_CountingPlayer.seeks.last, const Duration(minutes: 3, seconds: 20));
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+    expect(find.byType(VideoPlayerSpeedIndicator), findsOneWidget);
+    await _unmount(tester);
+  });
+
+  for (final live in [false, true]) {
+    testWidgets('the wheel over ${live ? 'live TV' : 'a film'} turns the volume, a sideways scroll does not', (
+      tester,
+    ) async {
+      final container = await _pumpDesk(tester, live: live);
+      double volume() => container.read(videoPlayerSettingsProvider).internalVolume;
+      container.read(videoPlayerSettingsProvider.notifier).state = VideoPlayerSettingsModel(internalVolume: 50);
+      final mouse = TestPointer(1, PointerDeviceKind.mouse)..hover(const Offset(800, 300));
+      Future<void> scroll(Offset by) async {
+        await tester.sendEventToBinding(mouse.scroll(by));
+        await tester.pump();
+      }
+
+      await scroll(const Offset(40, 0));
+      await scroll(const Offset(-40, 0));
+      await scroll(const Offset(-40, 3));
+      expect(volume(), 50);
+      await scroll(const Offset(0, 100));
+      expect(volume(), 45);
+      await scroll(const Offset(0, -100));
+      expect(volume(), 50);
+      await _unmount(tester);
+    });
+  }
+
+  group('Space with the speed boost on', () {
+    Future<ProviderContainer> withSpace(WidgetTester tester, Map<VideoHotKeys, KeyCombination> hotKeys) async {
+      final container = await _pumpDesk(tester);
+      container.read(videoPlayerSettingsProvider.notifier).state = VideoPlayerSettingsModel(
+        enableSpeedBoost: true,
+        internalVolume: 50,
+        hotKeys: hotKeys,
+      );
+      await tester.pump();
+      return container;
+    }
+
+    testWidgets('plays and pauses, once, and held it speeds up until let go', (tester) async {
+      final container = await withSpace(tester, const {});
+      await _press(tester, LogicalKeyboardKey.space);
+      expect(_CountingPlayer.toggles, 1);
+
+      final normal = container.read(playbackRateProvider);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.space);
+      await tester.sendKeyRepeatEvent(LogicalKeyboardKey.space);
+      expect(container.read(playbackRateProvider), greaterThan(normal));
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.space);
+      expect(container.read(playbackRateProvider), normal);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+      expect(_CountingPlayer.toggles, 1);
+      await _unmount(tester);
+    });
+
+    testWidgets('given to something else, it does that', (tester) async {
+      final container = await withSpace(tester, {
+        VideoHotKeys.playPause: KeyCombination(key: LogicalKeyboardKey.keyK),
+        VideoHotKeys.mute: KeyCombination(key: LogicalKeyboardKey.space),
+      });
+      await _press(tester, LogicalKeyboardKey.space);
+      expect(_CountingPlayer.toggles, 0);
+      expect(container.read(videoPlayerSettingsProvider).internalVolume, 0);
+      await _unmount(tester);
+    });
+
+    testWidgets('with Shift is a shortcut of its own', (tester) async {
+      final container = await withSpace(tester, {
+        VideoHotKeys.mute: KeyCombination(key: LogicalKeyboardKey.space, modifier: LogicalKeyboardKey.shiftLeft),
+      });
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+      await _press(tester, LogicalKeyboardKey.space);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+      expect(_CountingPlayer.toggles, 0);
+      expect(container.read(videoPlayerSettingsProvider).internalVolume, 0);
+      await _unmount(tester);
+    });
   });
 
   testWidgets('desk: Esc after an arrow key floats the film, it does not stop it', (tester) async {
