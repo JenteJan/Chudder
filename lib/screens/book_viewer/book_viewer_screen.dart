@@ -47,7 +47,11 @@ class _BookViewerScreenState extends ConsumerState<BookViewerScreen> {
   final Throttler throttler = Throttler(duration: const Duration(milliseconds: 130));
   final Duration pageAnimDuration = const Duration(milliseconds: 125);
   final Curve pageAnimCurve = Curves.easeInCubic;
-  late final ExtendedPageController extendedController = ExtendedPageController(initialPage: widget.initialPage);
+
+  /// The page the open book starts on: where it was read to for the first
+  /// one, its beginning for each chapter after it.
+  late int startPage = widget.initialPage;
+  late ExtendedPageController extendedController = ExtendedPageController(initialPage: startPage);
   late final BookViewController viewController = BookViewController();
   bool outOfRange = false;
 
@@ -55,6 +59,12 @@ class _BookViewerScreenState extends ConsumerState<BookViewerScreen> {
   void initState() {
     super.initState();
     Future.microtask(() => ref.read(bookViewerSettingsProvider.notifier).setSavedBrightness());
+  }
+
+  @override
+  void dispose() {
+    extendedController.dispose();
+    super.dispose();
   }
 
   late double lastScale = switch (ref.read(bookViewerSettingsProvider).initZoomState) {
@@ -75,7 +85,7 @@ class _BookViewerScreenState extends ConsumerState<BookViewerScreen> {
       bookViewerProvider.select((value) => value.loading),
       (previous, next) {
         if (previous == true && next == false) {
-          ref.read(bookViewerProvider.notifier).updatePlayback((widget.initialPage.toDouble()).toInt());
+          ref.read(bookViewerProvider.notifier).updatePlayback(startPage);
         }
       },
     );
@@ -93,6 +103,8 @@ class _BookViewerScreenState extends ConsumerState<BookViewerScreen> {
             children: [
               if (!loading)
                 ExtendedImageGesturePageView.builder(
+                  // Built anew for another book: kept, it stays on its page.
+                  key: ObjectKey(extendedController),
                   itemCount: pages.length + 2,
                   controller: extendedController,
                   canScrollPage: (gestureDetails) {
@@ -265,6 +277,7 @@ class _BookViewerScreenState extends ConsumerState<BookViewerScreen> {
                 provider: widget.provider,
                 viewController: viewController,
                 controller: extendedController,
+                loadBook: loadNextBook,
               )
             ],
           ),
@@ -280,8 +293,15 @@ class _BookViewerScreenState extends ConsumerState<BookViewerScreen> {
       .run(() async => await extendedController.previousPage(duration: pageAnimDuration, curve: pageAnimCurve));
 
   Future<void> loadNextBook(BookModel? book) async {
+    final previous = extendedController;
+    // A controller of its own: the page view is away while a book loads, with
+    // nothing to turn back, and comes back on its controller's first page.
+    setState(() {
+      startPage = 0;
+      extendedController = ExtendedPageController();
+    });
+    // The page view lets go of it in this frame.
+    WidgetsBinding.instance.addPostFrameCallback((_) => previous.dispose());
     await ref.read(bookViewerProvider.notifier).fetchBook(book);
-    extendedController.jumpToPage(0);
-    return;
   }
 }

@@ -41,9 +41,13 @@ class BookViewerControls extends ConsumerStatefulWidget {
   final BookViewController viewController;
 
   final ExtendedPageController controller;
+
+  /// Opens another chapter, on its first page.
+  final Future<void> Function(BookModel? book) loadBook;
   const BookViewerControls({
     required this.provider,
     required this.controller,
+    required this.loadBook,
     required this.viewController,
     super.key,
   });
@@ -301,7 +305,7 @@ class _BookViewerControlsState extends ConsumerState<BookViewerControls> {
                                                 widget.provider,
                                                 onPressed: (book) async {
                                                   Navigator.of(context).pop();
-                                                  loadNextBook(book);
+                                                  widget.loadBook(book);
                                                 },
                                               );
                                             }
@@ -401,15 +405,10 @@ class _BookViewerControlsState extends ConsumerState<BookViewerControls> {
   Widget _chapterButton(BookModel? chapter, IconData icon) => LookIconButton(
         role: LookRole.primary,
         tooltip: chapter?.name != null ? context.localized.bookLoadChapter(chapter!.name) : null,
-        onTap: chapter != null ? () async => await loadNextBook(chapter) : null,
+        onTap: chapter != null ? () => widget.loadBook(chapter) : null,
         icon: Icon(icon),
       );
 
-  Future<void> loadNextBook(BookModel? book) async {
-    await ref.read(bookViewerProvider.notifier).fetchBook(book);
-    widget.controller.jumpToPage(0);
-    return;
-  }
 
   Future<void> nextPage() async =>
       throttler.run(() async => await widget.controller.nextPage(duration: pageAnimDuration, curve: pageAnimCurve));
