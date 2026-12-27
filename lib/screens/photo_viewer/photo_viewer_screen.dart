@@ -126,9 +126,21 @@ class _PhotoViewerScreenState extends ConsumerState<PhotoViewerScreen> with Widg
       Navigator.of(context).pop();
     } else {
       setState(() {
-        photos.remove(photo);
+        photos.removeWhere((other) => other.id == photo.id);
+        currentPage = currentPage.clamp(0, photos.length - 1);
+        // One less on the server too, ahead of the page still to come.
+        _totalPhotoCount = math.max(0, _totalPhotoCount - 1);
+        _nextFetchStartIndex = math.max(0, _nextFetchStartIndex - 1);
       });
     }
+  }
+
+  /// [photo] in the place it has now: more can have come in, or one gone,
+  /// while the server was asked.
+  void _replacePhoto(PhotoModel photo) {
+    final index = photos.indexWhere((other) => other.id == photo.id);
+    if (!mounted || index < 0) return;
+    setState(() => photos[index] = photo);
   }
 
   void _showOverlay({bool? show}) {
@@ -343,13 +355,7 @@ class _PhotoViewerScreenState extends ConsumerState<PhotoViewerScreen> with Widg
               photo: currentPhoto,
               toggleOverlay: (value) => setState(() => showInterface = value ?? !showInterface),
               openOptions: () => openOptions(context, currentPhoto, removePhoto),
-              onPhotoChanged: (photo) {
-                setState(() {
-                  int index = photos.indexOf(currentPhoto);
-                  photos.remove(currentPhoto);
-                  photos.insert(index, photo);
-                });
-              },
+              onPhotoChanged: _replacePhoto,
             ),
           ),
         ),
@@ -526,6 +532,9 @@ class _PhotoViewerScreenState extends ConsumerState<PhotoViewerScreen> with Widg
                       ItemActions.markPlayed,
                       ItemActions.markUnplayed,
                     },
+                    onUserDataChanged: (newData) {
+                      if (newData != null) _replacePhoto(currentPhoto.copyWith(userData: newData));
+                    },
                     onDeleteSuccesFully: onRemove,
                   )
                   .listTileItems(context, useIcons: true),
@@ -535,14 +544,10 @@ class _PhotoViewerScreenState extends ConsumerState<PhotoViewerScreen> with Widg
       );
 
   Future<void> markAsFavourite(PhotoModel photo, {bool? value}) async {
-    await ref.read(userProvider.notifier).setAsFavorite(value ?? !photo.userData.isFavourite, photo.id);
-
-    setState(() {
-      int index = photos.indexOf(photo);
-      photos.remove(photo);
-      photos.insert(
-          index, photo.copyWith(userData: photo.userData.copyWith(isFavourite: value ?? !photo.userData.isFavourite)));
-    });
+    final favourite = value ?? !photo.userData.isFavourite;
+    final response = await ref.read(userProvider.notifier).setAsFavorite(favourite, photo.id);
+    if (response?.isSuccessful != true) return;
+    _replacePhoto(photo.copyWith(userData: photo.userData.copyWith(isFavourite: favourite)));
   }
 
   Future<void> _fetchMorePhotos() async {

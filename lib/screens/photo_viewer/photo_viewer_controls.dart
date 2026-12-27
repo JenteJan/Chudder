@@ -333,12 +333,12 @@ class _PhotoViewerControllsState extends ConsumerState<PhotoViewerControls> with
   }
 
   Future<void> markAsFavourite() async {
-    final response =
-        await ref.read(userProvider.notifier).setAsFavorite(!widget.photo.userData.isFavourite, widget.photo.id);
+    final photo = widget.photo;
+    final response = await ref.read(userProvider.notifier).setAsFavorite(!photo.userData.isFavourite, photo.id);
 
-    if (response?.isSuccessful == false) return;
+    // Null when it could not be reached.
+    if (!mounted || response?.isSuccessful != true) return;
 
-    widget.onPhotoChanged(widget.photo
-        .copyWith(userData: widget.photo.userData.copyWith(isFavourite: !widget.photo.userData.isFavourite)));
+    widget.onPhotoChanged(photo.copyWith(userData: photo.userData.copyWith(isFavourite: !photo.userData.isFavourite)));
   }
 }
