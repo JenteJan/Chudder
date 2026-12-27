@@ -88,7 +88,6 @@ import 'package:chudder/widgets/shared/look_icon_button.dart';
 import 'package:chudder/widgets/shared/look_menu_button.dart';
 import 'package:chudder/theme/button_look.dart';
 import 'package:chudder/wrappers/players/audio_output.dart';
-import 'package:chudder/wrappers/players/lib_mpv.dart' show mpvDrawsOnGpu;
 import 'package:chudder/wrappers/players/mpv_deinterlace.dart';
 import 'package:chudder/wrappers/players/mpv_renderer.dart';
 import 'package:chudder/wrappers/players/mpv_scaling.dart';
@@ -184,9 +183,10 @@ class _VideoOptionsState extends ConsumerState<VideoOptions> {
   bool _debandHelp = false;
 
   /// Whether this machine can show HDR video at all ([DisplayHdr.supported]).
-  /// The HDR rows are offered here only.
+  /// The HDR rows are offered here only. Not where mpv had to draw on the
+  /// processor, which can't: no fault of the film's or the display's.
   bool get _hdrHere =>
-      SettingFields.hdrVideo.appliesHere && ref.watch(hdrSupportedProvider).value == true;
+      SettingFields.hdrVideo.appliesHere && mpvRendererInUse.value != 'sw' && ref.watch(hdrSupportedProvider).value == true;
 
   @override
   void initState() {
@@ -377,7 +377,7 @@ class _VideoOptionsState extends ConsumerState<VideoOptions> {
     final showDebanding = !kIsWeb &&
         videoSettings.wantedPlayer == PlayerOptions.libMPV &&
         !player.isCasting &&
-        mpvDrawsOnGpu(videoSettings);
+        ref.watch(mpvDrawsOnGpuProvider);
     // Measured on Windows only (see mpvScalingOptions).
     final showUpscaling = showDebanding && SettingFields.upscaling.appliesHere;
     final upscalingSubject = ref.watch(upscalingSubjectProvider);

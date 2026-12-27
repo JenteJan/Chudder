@@ -18,6 +18,8 @@ import 'package:chudder/providers/picture_size_provider.dart';
 import 'package:chudder/providers/video_player_provider.dart';
 import 'package:chudder/wrappers/players/audio_output.dart';
 import 'package:chudder/wrappers/players/remote_device.dart';
+import 'package:chudder/wrappers/players/lib_mpv.dart' show mpvDrawsOnGpu;
+import 'package:chudder/wrappers/players/mpv_renderer.dart';
 import 'package:chudder/wrappers/players/mpv_scaling.dart';
 import 'package:chudder/wrappers/players/display_hdr.dart';
 import 'package:chudder/wrappers/players/upscaling_guard.dart';
@@ -44,6 +46,14 @@ final videoOutputPlanProvider = FutureProvider<VideoOutputPlan>((ref) async {
     layerFollowsMoves: await VideoSurface.followsMoves(),
     renderer: renderer,
   );
+});
+
+/// [mpvDrawsOnGpu] with the settings as they are and the renderer mpv came up
+/// with last.
+final mpvDrawsOnGpuProvider = Provider<bool>((ref) {
+  mpvRendererInUse.addListener(ref.invalidateSelf);
+  ref.onDispose(() => mpvRendererInUse.removeListener(ref.invalidateSelf));
+  return ref.watch(videoPlayerSettingsProvider.select(mpvDrawsOnGpu));
 });
 
 /// Whether the app can show HDR video here at all ([DisplayHdr.supported]),

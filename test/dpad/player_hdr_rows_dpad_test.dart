@@ -18,6 +18,7 @@ import 'package:chudder/providers/video_player_provider.dart';
 import 'package:chudder/screens/video_player/components/video_player_options_sheet.dart';
 import 'package:chudder/widgets/shared/look_action_row.dart';
 import 'package:chudder/wrappers/players/display_hdr.dart';
+import 'package:chudder/wrappers/players/mpv_renderer.dart';
 
 import 'dpad_fakes.dart';
 import 'dpad_walk.dart';
@@ -100,6 +101,15 @@ void main() {
       before,
       reason: 'a greyed-out switch does not switch',
     );
+  }, variant: _computers);
+
+  testWidgets('mpv drawing on the processor: no rows, whatever the film and the display', (tester) async {
+    addTearDown(() => mpvRendererInUse.value = null);
+    mpvRendererInUse.value = 'sw';
+    _hdr(display: true, available: true);
+    await _open(tester);
+    expect(_row(_english.hdrVideoTitle), findsNothing);
+    expect(_row(_english.hdrBrightnessTitle), findsNothing);
   }, variant: _computers);
 
   testWidgets('a display not in HDR is the reason, before the film', (tester) async {

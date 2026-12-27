@@ -184,6 +184,8 @@ List<Widget> buildPlayerSettingsItems(BuildContext context, WidgetRef ref) {
   final currentPlayer = videoSettings.wantedPlayer;
   final crossfadeSupported = videoSettings.canUseCrossfade;
 
+  final drawsOnGpu = !kIsWeb && ref.watch(mpvDrawsOnGpuProvider);
+
   // What the player is made with, changed while one is open: it plays on.
   final playerOpen = ref.watch(playBackModel.select((value) => value != null));
   String onceReopened(String description) =>
@@ -537,14 +539,14 @@ List<Widget> buildPlayerSettingsItems(BuildContext context, WidgetRef ref) {
                 onTap: () => provider.setUseLibass(!videoSettings.useLibass),
                 trailing: LookStateMark(kind: LookMarkKind.toggle, value: videoSettings.useLibass),
               ),
-            if (!kIsWeb && mpvDrawsOnGpu(videoSettings))
+            if (drawsOnGpu)
               SettingsListTile(
                 label: Text(context.localized.playerSettingsDebandingTitle),
                 subLabel: Text(context.localized.playerSettingsDebandingDesc),
                 onTap: () => provider.setDebanding(!videoSettings.debanding),
                 trailing: LookStateMark(kind: LookMarkKind.toggle, value: videoSettings.debanding),
               ),
-            if (!kIsWeb && mpvDrawsOnGpu(videoSettings) && SettingFields.upscaling.appliesHere)
+            if (drawsOnGpu && SettingFields.upscaling.appliesHere)
               SettingsListTileEnum.choice(
                 context,
                 label: Text(context.localized.upscalingTitle),
@@ -554,8 +556,7 @@ List<Widget> buildPlayerSettingsItems(BuildContext context, WidgetRef ref) {
                 labelOf: (context, value) => value.label(context),
                 onChanged: provider.setUpscaling,
               ),
-            if (!kIsWeb &&
-                mpvDrawsOnGpu(videoSettings) &&
+            if (drawsOnGpu &&
                 SettingFields.hdrVideo.appliesHere &&
                 ref.watch(hdrSupportedProvider).value == true)
               SettingsListTile(
@@ -564,7 +565,7 @@ List<Widget> buildPlayerSettingsItems(BuildContext context, WidgetRef ref) {
                 onTap: () => provider.setHdrVideo(!videoSettings.hdrVideo),
                 trailing: LookStateMark(kind: LookMarkKind.toggle, value: videoSettings.hdrVideo),
               ),
-            if (!kIsWeb && mpvDrawsOnGpu(videoSettings) && SettingFields.compatibilityRenderer.appliesHere)
+            if (drawsOnGpu && SettingFields.compatibilityRenderer.appliesHere)
               SettingsListTile(
                 label: Text(context.localized.compatibilityRendererTitle),
                 subLabel: Text(

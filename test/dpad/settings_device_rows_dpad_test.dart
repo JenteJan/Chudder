@@ -50,6 +50,7 @@ import 'package:chudder/wrappers/players/cast/cast_media_link.dart';
 import 'package:chudder/wrappers/players/cast/jellyfin_cast_protocol.dart';
 import 'package:chudder/wrappers/players/lib_mpv.dart';
 import 'package:chudder/wrappers/players/display_hdr.dart';
+import 'package:chudder/wrappers/players/mpv_renderer.dart';
 import 'package:chudder/wrappers/players/video_output_plan.dart';
 
 import 'dpad_fakes.dart';
@@ -453,6 +454,16 @@ void main() {
         expect(left, isNot(contains(title)));
       }
       expect(left, contains(_english.settingsPlayerNativeLibassAccelTitle));
+
+      // Back on: mpv is made anew, and says what it draws with once it is up.
+      addTearDown(() => mpvRendererInUse.value = null);
+      mpvRendererInUse.value = 'sw';
+      container.read(videoPlayerSettingsProvider.notifier).setHardwareAccel(true);
+      await tester.pumpAndSettle();
+      expect(await _everything(tester), isNot(contains(_english.upscalingTitle)));
+      mpvRendererInUse.value = mpvGpuNext;
+      await tester.pumpAndSettle();
+      expect(await _everything(tester), containsAll(onTheCard));
       await _saved(tester);
     }, variant: _windows);
 
