@@ -237,14 +237,29 @@ void main() {
       });
     });
 
-    test('while casting the device is paused without a fade', () {
+    test('while casting the device is paused without a fade, when the time is up', () {
       fakeAsync((async) {
         final (:container, :player, group: _, asked: _) = app();
         player.casting = true;
         container.read(sleepTimerProvider.notifier).setMinutes(15);
-        async.elapse(const Duration(minutes: 15));
+        async.elapse(const Duration(minutes: 14, seconds: 59));
+        expect(player.pauses, 0, reason: 'no ten seconds early: there is no fade to make room for');
+        async.elapse(const Duration(seconds: 1));
         expect(player.fades, isEmpty);
         expect(player.pauses, 1);
+        container.dispose();
+      });
+    });
+
+    test('called off in the last seconds, the device plays on', () {
+      fakeAsync((async) {
+        final (:container, :player, group: _, asked: _) = app();
+        player.casting = true;
+        container.read(sleepTimerProvider.notifier).setMinutes(15);
+        async.elapse(const Duration(minutes: 14, seconds: 55));
+        container.read(sleepTimerProvider.notifier).cancel();
+        async.elapse(const Duration(minutes: 1));
+        expect(player.pauses, 0);
         container.dispose();
       });
     });

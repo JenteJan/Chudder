@@ -940,12 +940,32 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPlayer,
     }
   }
 
+  /// One volume on its way at a time, then the latest: each command goes over
+  /// a connection of its own, and those of a drag could land in any order.
+  int? _volumeToSend;
+  bool _sendingVolume = false;
+
   @override
   Future<void> setVolume(double volume) async {
     final control = renderer.renderingControlUrl;
     if (control == null) return;
-    await _volumeMaxKnown;
-    final clamped = volume.clamp(0, 100).round();
+    _volumeToSend = volume.clamp(0, 100).round();
+    if (_sendingVolume) return;
+    _sendingVolume = true;
+    try {
+      await _volumeMaxKnown;
+      while (!_disposed) {
+        final next = _volumeToSend;
+        if (next == null) break;
+        _volumeToSend = null;
+        await _sendVolume(control, next);
+      }
+    } finally {
+      _sendingVolume = false;
+    }
+  }
+
+  Future<void> _sendVolume(Uri control, int clamped) async {
     var own = (clamped * _volumeMax / 100).round();
     // On a coarse scale a small step can round back to where it was.
     final before = _volumeLevel;

@@ -48,7 +48,7 @@ class SleepTimerState {
 /// The player's sleep timer: after a while, or at the end of what plays, the
 /// sound fades away and playback pauses. In a group this player leaves the
 /// group first, so the others carry on; while casting the device is paused
-/// without the fade.
+/// without the fade, at the same moment.
 class SleepTimerNotifier extends Notifier<SleepTimerState?> {
   Timer? _timer;
   ProviderSubscription<MediaPlaybackModel>? _positionWatch;
@@ -129,6 +129,7 @@ class SleepTimerNotifier extends Notifier<SleepTimerState?> {
     _clear();
     final generation = _generation;
     bool calledOff() => !ref.mounted || _generation != generation;
+    final atEndOfItem = state?.atEndOfItem ?? false;
     _log.info('ending playback');
     var fades = false;
     try {
@@ -137,8 +138,13 @@ class SleepTimerNotifier extends Notifier<SleepTimerState?> {
       }
       final player = ref.read(videoPlayerProvider);
       if (calledOff()) return;
-      fades = fade && !player.isCasting && ref.read(mediaPlaybackProvider).playing;
-      if (fades) {
+      final waits = fade && ref.read(mediaPlaybackProvider).playing;
+      fades = waits && !player.isCasting;
+      if (waits && player.isCasting) {
+        // Just before the end of an item: a device with a queue of its own
+        // goes on to the next one there.
+        await Future<void>.delayed(sleepTimerFade - (atEndOfItem ? const Duration(seconds: 2) : Duration.zero));
+      } else if (fades) {
         const steps = 40;
         for (var step = 1; step <= steps; step++) {
           await Future<void>.delayed(sleepTimerFade ~/ steps);

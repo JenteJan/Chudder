@@ -362,9 +362,14 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
   /// the disk, were the ones that did: a stream stalls on its own soon after.
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    final before = _lifecycle;
+    _lifecycle = state;
     switch (state) {
       case AppLifecycleState.hidden:
       case AppLifecycleState.paused:
+        // Coming back passes through hidden as well, and what the television
+        // or a widget had just started was paused as the app opened.
+        if (before == AppLifecycleState.hidden || before == AppLifecycleState.paused) return;
         unawaited(_onLeftApp());
       case AppLifecycleState.resumed:
         unawaited(_onBackInApp());
@@ -373,6 +378,9 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
         break;
     }
   }
+
+  /// Where the app was before the change being told of.
+  AppLifecycleState? _lifecycle;
 
   Future<void> _onLeftApp() async {
     final player = _player;

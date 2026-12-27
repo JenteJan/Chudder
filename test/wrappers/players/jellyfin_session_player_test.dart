@@ -354,6 +354,35 @@ void main() {
     expect(player.lastState.completed, isTrue);
   });
 
+  test('a pause pressed here is not undone by the report from before it', () async {
+    await load();
+    link.session(_session(item: 'ep-1', position: 100));
+    await _settle();
+    await player.pause();
+    link.session(_session(item: 'ep-1', position: 101));
+    await _settle();
+    expect(player.lastState.playing, isFalse);
+    // It says so itself; played there again after that, this app shows it.
+    link.session(_session(item: 'ep-1', position: 101, paused: true));
+    link.session(_session(item: 'ep-1', position: 102));
+    await _settle();
+    expect(player.lastState.playing, isTrue);
+  });
+
+  test('at the end with more queued there that never starts, the control ends rather than loading on', () async {
+    player.nextItemGrace = const Duration(milliseconds: 50);
+    await load(next: ['ep-2']);
+    link.session(_session(item: 'ep-1', position: 3595));
+    await _settle();
+    link.session(_session());
+    await _settle();
+    expect(player.lastState.buffering, isTrue);
+    expect(ends, 0);
+    await pastGrace();
+    expect(ends, 1);
+    expect(player.lastState.buffering, isFalse);
+  });
+
   test('at the end with more queued there, it moves on by itself and the app follows', () async {
     final followed = <String>[];
     player.onReceiverChangedItem = (id) async => followed.add(id);

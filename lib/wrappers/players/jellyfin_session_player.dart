@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:flutter/foundation.dart' show ValueListenable, ValueNotifier, visibleForTesting;
 import 'package:flutter/material.dart';
 
+import 'package:clock/clock.dart';
 import 'package:logging/logging.dart';
 
 import 'package:chudder/jellyfin/jellyfin_open_api.swagger.dart';
@@ -153,6 +154,11 @@ class JellyfinSessionPlayer extends BasePlayer implements ServerItemPlayer, Step
   Duration stopGrace = const Duration(seconds: 12);
   Timer? _stoppedThere;
 
+  /// The same at the end of an item with more behind it: loading the next one
+  /// may take the app there a while.
+  @visibleForTesting
+  Duration nextItemGrace = const Duration(seconds: 30);
+
   /// Following the app there when it moves on to another item by itself.
   final _follower = RemoteItemFollower();
 
@@ -173,6 +179,17 @@ class JellyfinSessionPlayer extends BasePlayer implements ServerItemPlayer, Step
   /// Until then the session's own position is not taken: a seek sent from
   /// here takes a report or two to show there.
   DateTime? _holdPositionUntil;
+
+  /// Paused or played from here, and until when what the session says
+  /// otherwise is not taken: it repeats the app's last report, from before the
+  /// press, and the button flipped back for a moment.
+  bool? _wantedPlaying;
+  DateTime? _holdPlayingUntil;
+
+  void _holdPlaying(bool playing) {
+    _wantedPlaying = playing;
+    _holdPlayingUntil = clock.now().add(const Duration(seconds: 3));
+  }
 
   bool _sessionEnded = false;
   bool _completedSignaled = false;
@@ -215,6 +232,7 @@ class JellyfinSessionPlayer extends BasePlayer implements ServerItemPlayer, Step
     if (id is! String) return;
     _completedSignaled = false;
     _awaitingStart = true;
+    _wantedPlaying = null;
     _position.set(startPosition);
     lastState = lastState.update(
       playing: play,
@@ -268,6 +286,7 @@ class JellyfinSessionPlayer extends BasePlayer implements ServerItemPlayer, Step
     _syncTicker();
     // A PlayNow on its way starts it anyway; an Unpause then is noise.
     if (_awaitingStart) return;
+    _holdPlaying(true);
     await _guard('Unpause', () => link.playstate(PlaystateCommand.unpause));
   }
 
@@ -277,6 +296,7 @@ class JellyfinSessionPlayer extends BasePlayer implements ServerItemPlayer, Step
     lastState = lastState.update(playing: false);
     _emit();
     _syncTicker();
+    _holdPlaying(false);
     await _guard('Pause', () => link.playstate(PlaystateCommand.pause));
   }
 
@@ -512,7 +532,15 @@ class JellyfinSessionPlayer extends BasePlayer implements ServerItemPlayer, Step
     // A playing app reports every few seconds, and older servers repeat its
     // last report meanwhile: within a few seconds of the clock here, the
     // clock runs on rather than jumping back and forth.
-    final playing = !(playState?.isPaused ?? false);
+    var playing = !(playState?.isPaused ?? false);
+    if (_wantedPlaying case final wanted?) {
+      if (playing == wanted || !clock.now().isBefore(_holdPlayingUntil!)) {
+        _wantedPlaying = null;
+      } else {
+        playing = wanted;
+        position = null;
+      }
+    }
     if (position != null &&
         playing &&
         lastState.playing &&
@@ -552,6 +580,7 @@ class JellyfinSessionPlayer extends BasePlayer implements ServerItemPlayer, Step
       // report. Shown as loading meanwhile.
       lastState = lastState.update(buffering: true);
       _emit();
+      _endUnlessBack(after: nextItemGrace);
       return;
     }
     _completedSignaled = true;
@@ -561,11 +590,11 @@ class JellyfinSessionPlayer extends BasePlayer implements ServerItemPlayer, Step
   }
 
   /// Ends the control once the app has stayed off the server's list, or
-  /// without the item it was playing, for [stopGrace] - unless something
+  /// without the item it was playing, for [after] - unless something
   /// here started it again meanwhile.
-  void _endUnlessBack() {
+  void _endUnlessBack({Duration? after}) {
     if (_stoppedThere != null || _sessionEnded || _closed) return;
-    _stoppedThere = Timer(stopGrace, () {
+    _stoppedThere = Timer(after ?? stopGrace, () {
       _stoppedThere = null;
       if (_closed) return;
       final stoppedThere = _sawPlaying && _nowPlayingItemId == null && !_awaitingStart && !_completedSignaled;
@@ -584,6 +613,7 @@ class JellyfinSessionPlayer extends BasePlayer implements ServerItemPlayer, Step
     if (follow == null) return;
     _log.info('"$deviceName" moved on to item $itemId - following');
     _completedSignaled = false;
+    _wantedPlaying = null;
     _follower.follow(
       itemId,
       follow,

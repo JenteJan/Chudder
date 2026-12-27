@@ -230,6 +230,33 @@ void main() {
       expect(controls.playbackState.value.playing, isTrue);
     });
 
+    test('is not paused by the app coming to the front, only by it going', () {
+      playing((async, device, session, logged) {
+        final controls = device.container.read(videoPlayerProvider);
+        void goes(List<AppLifecycleState> states) {
+          for (final state in states) {
+            WidgetsBinding.instance.handleAppLifecycleStateChanged(state);
+            controls.didChangeAppLifecycleState(state);
+          }
+          async.elapse(const Duration(seconds: 1));
+        }
+
+        const away = [AppLifecycleState.inactive, AppLifecycleState.hidden, AppLifecycleState.paused];
+        const back = [AppLifecycleState.hidden, AppLifecycleState.inactive, AppLifecycleState.resumed];
+        goes([AppLifecycleState.resumed]);
+        goes(away);
+        expect(device.sim.lastState.playing, isFalse);
+        // Started from outside with the app still away, as it opens.
+        controls.play();
+        async.elapse(const Duration(seconds: 1));
+        goes(back);
+        expect(device.sim.lastState.playing, isTrue);
+        goes(away);
+        expect(device.sim.lastState.playing, isFalse);
+        goes(back);
+      });
+    });
+
     test('has no notification on a phone until the app is back', () {
       leaves(on: TargetPlatform.android, gone: true);
       leaves(on: TargetPlatform.android, gone: true, pausedFirst: true);

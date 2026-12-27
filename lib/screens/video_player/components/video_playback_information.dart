@@ -49,7 +49,8 @@ class _VideoPlaybackInformation extends ConsumerWidget {
     final sessionInfo = ref.watch(sessionInfoProvider);
     final backend = ref.watch(videoPlayerProvider.select((value) => value.backend));
     final stats = ref.watch(_diagnostics).asData?.value;
-    final playbackState = ref.watch(videoPlayerProvider.select((value) => value.lastState));
+    final player = ref.read(videoPlayerProvider);
+    final castDevice = ref.watch(videoPlayerProvider.select((value) => value.castDeviceName));
     final transcode = sessionInfo.transCodeInfo;
     final url = playbackModel?.media?.url;
 
@@ -73,7 +74,7 @@ class _VideoPlaybackInformation extends ConsumerWidget {
                   _Section(
                     localized.playerInfoPlayer,
                     rows: [
-                      (localized.playerInfoBackend, Text(backend?.label(context) ?? localized.unknown)),
+                      (localized.playerInfoBackend, Text(castDevice ?? backend?.label(context) ?? localized.unknown)),
                       if (stats != null) ...[
                         if (stats.codec case final codec?) (localized.playerInfoCodec, Text(codec)),
                         if (stats.hardware case final hw?)
@@ -118,7 +119,15 @@ class _VideoPlaybackInformation extends ConsumerWidget {
                       ),
                     ],
                   ),
-                  if (playbackState != null) _PlayerInformation(state: playbackState),
+                  // By itself: a device played on says where it is, and
+                  // nothing else here changes while it does.
+                  StreamBuilder(
+                    stream: player.stateStream,
+                    builder: (context, _) => switch (player.lastState) {
+                      final state? => _PlayerInformation(state: state),
+                      null => const SizedBox.shrink(),
+                    },
+                  ),
                   _Section(
                     localized.playerInfoPlayback,
                     rows: [

@@ -27,6 +27,9 @@ class _FakeRenderer {
   /// The television's own volume.
   int volume = 100;
 
+  /// How long it takes over setting it.
+  Duration holdVolume = Duration.zero;
+
   Future<void> start() async {
     _server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     _server.listen((request) async {
@@ -41,6 +44,7 @@ class _FakeRenderer {
       if (action == 'Stop') state = 'STOPPED';
       if (action == 'Play') state = 'PLAYING';
       if (action == 'SetVolume') {
+        await Future<void>.delayed(holdVolume);
         volume = int.parse(RegExp(r'<DesiredVolume>(\d+)</DesiredVolume>').firstMatch(text)!.group(1)!);
       }
       final reply = switch (action) {
@@ -69,9 +73,9 @@ void main() {
   late List<Duration?> starts;
   late int sessionEnds;
 
-  Future<void> connect({bool transcoding = true}) async {
+  Future<void> connect({bool transcoding = true, bool volume = false}) async {
     player = await DlnaPlayer.connect(
-      DlnaRenderer(id: 'tv', name: 'TV', avTransportControlUrl: tv.control),
+      DlnaRenderer(id: 'tv', name: 'TV', avTransportControlUrl: tv.control, renderingControlUrl: volume ? tv.control : null),
       streamBuilder: ({audioStreamIndex, subtitleStreamIndex, maxBitrate, startPosition, step = CastStreamStep.original, subtitlePicked = false}) async {
         starts.add(startPosition);
         return RemoteStream(
@@ -91,6 +95,20 @@ void main() {
     await tv.start();
     starts = [];
     sessionEnds = 0;
+  });
+
+  test('a drag of the volume sends one at a time, and the last level last', () async {
+    await connect(volume: true);
+    tv.holdVolume = const Duration(milliseconds: 40);
+    final first = player.setVolume(90);
+    await Future<void>.delayed(const Duration(milliseconds: 10));
+    for (var level = 85; level >= 40; level -= 5) {
+      await player.setVolume(level.toDouble());
+    }
+    await first;
+    expect(tv.actions.where((action) => action == 'SetVolume'), hasLength(2));
+    expect(tv.volume, 40);
+    expect(player.remoteVolumeLevel, 40);
   });
 
   tearDown(() async {
