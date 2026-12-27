@@ -19,6 +19,7 @@ import 'package:chudder/providers/arguments_provider.dart';
 import 'package:chudder/providers/settings/video_player_settings_provider.dart';
 import 'package:chudder/providers/video_player_provider.dart';
 import 'package:chudder/wrappers/media_control_wrapper.dart';
+import 'package:chudder/wrappers/players/cast/cast_phone_hold.dart';
 
 import 'syncplay_sim/sim_world.dart';
 
@@ -104,6 +105,24 @@ void main() {
       expect(phone.container.read(playbackRateProvider), 3);
     });
   });
+
+  for (final platform in TargetPlatform.values) {
+    final printed = platform == TargetPlatform.iOS || platform == TargetPlatform.macOS;
+    test('the skip lengths on the system\'s buttons: ${platform.name}', () {
+      final before = debugDefaultTargetPlatformOverride;
+      debugDefaultTargetPlatformOverride = platform;
+      addTearDown(() => debugDefaultTargetPlatformOverride = before);
+      final told = <(Duration, Duration)>[];
+      final labels = SkipLabels(
+        configure: (request) async => told.add((request.config.rewindInterval, request.config.fastForwardInterval)),
+      );
+      labels.show(back: const Duration(seconds: 10), forward: const Duration(seconds: 30));
+      expect(told, isEmpty, reason: 'what they say already');
+      labels.show(back: const Duration(seconds: 5), forward: const Duration(seconds: 20));
+      labels.show(back: const Duration(seconds: 5), forward: const Duration(seconds: 20));
+      expect(told, printed ? [(const Duration(seconds: 5), const Duration(seconds: 20))] : isEmpty);
+    });
+  }
 
   test("a headset's one button toggles", () {
     playing((async, phone, session, logged) {

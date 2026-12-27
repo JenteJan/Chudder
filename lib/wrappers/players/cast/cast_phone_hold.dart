@@ -9,16 +9,24 @@ import 'package:logging/logging.dart';
 
 final _log = Logger('Cast.hold');
 
+const defaultSkipBack = Duration(seconds: 10);
+const defaultSkipForward = Duration(seconds: 30);
+
 /// The media notification. With [keepOnPause] it stays in the foreground, and
-/// the app with it, while paused.
-AudioServiceConfig mediaNotificationConfig({bool keepOnPause = false}) => AudioServiceConfig(
+/// the app with it, while paused. [skipBack] and [skipForward] are the numbers
+/// an iPhone or a Mac puts on the skip buttons (see [SkipLabels]).
+AudioServiceConfig mediaNotificationConfig({
+  bool keepOnPause = false,
+  Duration skipBack = defaultSkipBack,
+  Duration skipForward = defaultSkipForward,
+}) => AudioServiceConfig(
       androidNotificationChannelId: 'uk.jentejan.chudder.channel.playback',
       androidNotificationChannelName: 'Video playback',
       androidNotificationIcon: 'drawable/ic_notification',
       androidNotificationOngoing: !keepOnPause,
       androidStopForegroundOnPause: !keepOnPause,
-      rewindInterval: const Duration(seconds: 10),
-      fastForwardInterval: const Duration(seconds: 15),
+      rewindInterval: skipBack,
+      fastForwardInterval: skipForward,
       androidNotificationChannelDescription: 'Playback',
       androidShowNotificationBadge: true,
     );
@@ -35,6 +43,32 @@ AudioServiceConfigMessage _message(AudioServiceConfig config) => AudioServiceCon
       androidNotificationChannelDescription: config.androidNotificationChannelDescription,
       androidShowNotificationBadge: config.androidShowNotificationBadge,
     );
+
+/// The seconds an iPhone's lock screen and a Mac's Now Playing print on their
+/// skip buttons: the person's own skip lengths, which is what a press does.
+///
+/// The system takes them as the buttons come up, so they are told before the
+/// session is, for each video. Elsewhere the buttons have no numbers, and on
+/// Linux the media session cannot be set up twice.
+class SkipLabels {
+  SkipLabels({Future<void> Function(ConfigureRequest)? configure})
+    : _configure = configure ?? ((request) => AudioServicePlatform.instance.configure(request));
+
+  final Future<void> Function(ConfigureRequest) _configure;
+  (Duration, Duration) _shown = (defaultSkipBack, defaultSkipForward);
+
+  void show({required Duration back, required Duration forward}) {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.iOS && defaultTargetPlatform != TargetPlatform.macOS) return;
+    if (_shown == (back, forward)) return;
+    _shown = (back, forward);
+    final config = mediaNotificationConfig(skipBack: back, skipForward: forward);
+    unawaited(
+      _configure(ConfigureRequest(config: _message(config))).catchError((Object error) {
+        _log.warning('Skip lengths not given to the media controls: $error');
+      }),
+    );
+  }
+}
 
 /// Keeps an Android phone at work for as long as it casts.
 ///

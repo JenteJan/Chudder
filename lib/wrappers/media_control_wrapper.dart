@@ -1879,11 +1879,19 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
   @override
   Future<void> rewind() => _skipBy(forward: false);
 
-  Future<void> _skipBy({required bool forward}) async {
+  ({Duration back, Duration forward}) get _skipLengths {
     final settings = ref.read(userProvider)?.userSettings;
-    final step = forward
-        ? (settings?.skipForwardDuration ?? const Duration(seconds: 30))
-        : (settings?.skipBackDuration ?? const Duration(seconds: 10));
+    return (
+      back: settings?.skipBackDuration ?? defaultSkipBack,
+      forward: settings?.skipForwardDuration ?? defaultSkipForward,
+    );
+  }
+
+  final _skipLabels = SkipLabels();
+
+  Future<void> _skipBy({required bool forward}) async {
+    final lengths = _skipLengths;
+    final step = forward ? lengths.forward : lengths.back;
     // A held fast-forward key repeats: a run of seeks, each step from where
     // the last one was heading.
     final target = seekBase + (forward ? step : -step);
@@ -2141,6 +2149,7 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
       for (final i in [playAt - 1, playAt, playAt + 1])
         if (i >= 0 && i < controls.length) i,
     ];
+    if (!isMusic && useSystemMediaSession) _skipLabels.show(back: _skipLengths.back, forward: _skipLengths.forward);
     playbackState.add(PlaybackState(
       playing: playing,
       updatePosition: currentPosition,
