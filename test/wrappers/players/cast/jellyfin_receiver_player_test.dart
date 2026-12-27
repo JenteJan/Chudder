@@ -75,7 +75,8 @@ String _report(String type,
         int runtime = 3600,
         String item = 'item-1',
         int? audio,
-        int? subtitle}) =>
+        int? subtitle,
+        String? session}) =>
     jsonEncode({
       'type': type,
       'data': {
@@ -85,6 +86,7 @@ String _report(String type,
           'PositionTicks': position * 10000000,
           'AudioStreamIndex': ?audio,
           'SubtitleStreamIndex': ?subtitle,
+          'PlaySessionId': ?session,
         },
         'NowPlayingItem': {'Id': item, 'RunTimeTicks': runtime * 10000000},
       },
@@ -980,6 +982,172 @@ void main() {
       tracks = [sub(3, title: 'Downloaded'), sub(4), sub(5, title: 'English')];
       await player.setSubtitleTrack(tracks[1], model);
       expect(transport.commands, restarts);
+    });
+  });
+
+  group('a change the receiver makes by itself', () {
+    SubStreamModel sub(int index, String codec) => SubStreamModel(
+          name: '$index',
+          id: '$index',
+          title: '$index',
+          displayTitle: '$index',
+          language: 'dut',
+          codec: codec,
+          isDefault: false,
+          isExternal: false,
+          index: index,
+        );
+    final text = sub(3, 'subrip');
+    final drawn = sub(5, 'pgssub');
+    final styled = sub(6, 'ass');
+    final off = SubStreamModel.no();
+    final model = _NoPlaybackModel();
+
+    void says(int position, {String type = 'playbackstart', int? subtitle, String session = 'b', int audio = 1}) =>
+        transport.receive(_report(type, position: position, audio: audio, subtitle: subtitle, session: session));
+
+    List<(String, Object?)> orders() => [
+          for (final message in transport.sent)
+            (message['command'] as String, (message['options'] as Map)['index']),
+        ];
+
+    void playing(FakeAsync async, {required int shown}) {
+      unawaited(player.leave());
+      player = _Player(
+        transport,
+        JellyfinCastContext(
+          serverAddress: 'https://server',
+          accessToken: 'token',
+          userId: 'user',
+          deviceId: 'device',
+          serverId: 'server',
+          serverVersion: '',
+          itemStub: _stub('item-1'),
+          startPosition: Duration.zero,
+          audioStreamIndex: 1,
+          subtitleStreamIndex: shown,
+        ),
+        onSessionEnded: () => sessionEnds++,
+      )..subtitleTracks = () => [text, drawn, styled];
+      unawaited(player.init(VideoPlayerSettingsModel()));
+      async.elapse(const Duration(seconds: 6));
+      unawaited(player.loadVideo('', true, startPosition: const Duration(seconds: 1500)));
+      async.elapse(const Duration(seconds: 1));
+      says(1500, subtitle: shown, session: 'a');
+      async.elapse(const Duration(seconds: 30));
+      transport.sent.clear();
+    }
+
+    void run(String what, void Function(FakeAsync async) body) => test(what, () {
+          fakeAsync((async) {
+            body(async);
+            unawaited(player.leave());
+            async.elapse(const Duration(seconds: 1));
+          });
+        });
+
+    run('on, in a film that began without: the text tracks are there, and it plays on', (async) {
+      playing(async, shown: -1);
+      unawaited(player.setSubtitleTrack(text, model));
+      async.elapse(const Duration(seconds: 1));
+      expect(orders(), [('SetSubtitleStreamIndex', 3)]);
+      expect(player.lastState.buffering, isFalse);
+    });
+
+    run('from text or none to one drawn into the picture', (async) {
+      for (final (shown, wanted) in [(3, drawn), (-1, drawn), (-1, styled)]) {
+        playing(async, shown: shown);
+        unawaited(player.setSubtitleTrack(wanted, model));
+        async.elapse(const Duration(seconds: 1));
+        expect(orders(), [('SetSubtitleStreamIndex', wanted.index)]);
+        expect(player.lastState.buffering, isTrue);
+      }
+    });
+
+    run('from one drawn into the picture to none, which stays off', (async) {
+      playing(async, shown: 5);
+      unawaited(player.setSubtitleTrack(off, model));
+      async.elapse(const Duration(seconds: 1));
+      expect(orders(), [('SetSubtitleStreamIndex', -1)]);
+      says(1530, subtitle: -1);
+      async.elapse(const Duration(seconds: 6));
+      expect(player.lastState.buffering, isFalse);
+      expect(orders().skip(1), [('SetSubtitleStreamIndex', -1), ('SetSubtitleStreamIndex', -1)]);
+    });
+
+    run('from one drawn into the picture to any other, with one stream', (async) {
+      for (final wanted in [text, styled]) {
+        playing(async, shown: 5);
+        unawaited(player.setSubtitleTrack(wanted, model));
+        async.elapse(const Duration(seconds: 1));
+        expect(orders(), [('SetSubtitleStreamIndex', wanted.index), ('SetAudioStreamIndex', 1)]);
+      }
+    });
+
+    run('another quality, with the sound there is', (async) {
+      playing(async, shown: -1);
+      unawaited(player.setMaxBitrate(4000000));
+      async.elapse(const Duration(seconds: 1));
+      expect(orders(), [('SetAudioStreamIndex', 1)]);
+      expect(transport.sent.single['maxBitrate'], 4000000);
+    });
+
+    run('the 0:00 of the new stream is not its place, and what the old one still says does not end the wait', (async) {
+      playing(async, shown: -1);
+      final at = player.lastState.position.inSeconds;
+      unawaited(player.setSubtitleTrack(drawn, model));
+      says(at + 1, type: 'playbackprogress', subtitle: -1, session: 'a');
+      async.elapse(const Duration(seconds: 1));
+      expect(player.lastState.buffering, isTrue);
+      says(0, type: 'playbackprogress', subtitle: 5);
+      async.elapse(const Duration(seconds: 1));
+      expect((player.lastState.position.inSeconds, player.lastState.buffering), (at, true));
+      says(at + 2, subtitle: 5);
+      async.elapse(const Duration(milliseconds: 100));
+      expect((player.lastState.position.inSeconds, player.lastState.buffering), (at + 2, false));
+    });
+
+    run('a second pick waits for the stream of the first', (async) {
+      playing(async, shown: -1);
+      unawaited(player.setSubtitleTrack(drawn, model));
+      async.elapse(const Duration(milliseconds: 300));
+      unawaited(player.setSubtitleTrack(off, model));
+      async.elapse(const Duration(milliseconds: 300));
+      expect(orders(), [('SetSubtitleStreamIndex', 5)]);
+      says(1540, subtitle: 5);
+      async.elapse(const Duration(milliseconds: 300));
+      expect(orders(), [('SetSubtitleStreamIndex', 5), ('SetSubtitleStreamIndex', -1)]);
+    });
+
+    run('without a new stream, with an error, or with other tracks it is handed over anew, once', (async) {
+      for (final failure in <void Function()>[
+        () => async.elapse(const Duration(seconds: 25)),
+        () => transport.receive(jsonEncode({'type': 'playbackerror', 'message': 'NoCompatibleStream'})),
+        () => says(1540, subtitle: 3),
+      ]) {
+        playing(async, shown: -1);
+        unawaited(player.setSubtitleTrack(drawn, model));
+        async.elapse(const Duration(seconds: 1));
+        failure();
+        async.elapse(const Duration(seconds: 5));
+        expect(transport.commands, ['SetSubtitleStreamIndex', 'Stop', 'PlayNow']);
+        final options = transport.sent.last['options'] as Map;
+        expect(options['subtitleStreamIndex'], 5);
+        expect((options['startPositionTicks'] as int) ~/ 10000000, closeTo(1530, 2));
+        unawaited(player.leave());
+      }
+    });
+
+    run('stopped here meanwhile, the stream that still comes is stopped too', (async) {
+      playing(async, shown: -1);
+      unawaited(player.setSubtitleTrack(drawn, model));
+      async.elapse(const Duration(milliseconds: 200));
+      unawaited(player.stop());
+      async.elapse(const Duration(seconds: 1));
+      transport.sent.clear();
+      says(1540, subtitle: 5);
+      async.elapse(const Duration(seconds: 1));
+      expect(transport.commands, ['Stop']);
     });
   });
 

@@ -1035,6 +1035,117 @@ void main() {
       e.seekTo(3000);
       e.settle();
     });
+    SimReceiver tvOf(CastEvening e) => e.device as SimReceiver;
+    for (final paused in [false, true]) {
+      _story(receiver, 'every change goes without its idle screen${paused ? ', paused too' : ''}', (e) {
+        e.pass(minute * 20);
+        e.settle();
+        if (paused) e.pressPause();
+        e.pass(seconds(20));
+        // With what each costs in streams: one drawn into the picture needs
+        // one to come and one to go, and text goes in the running one.
+        for (final (change, streams) in <(void Function(), int)>[
+          (() => e.pickSubtitle(3), 0),
+          (() => e.pickSubtitle(4), 0),
+          (() => e.pickSubtitle(imageSubtitle), 1),
+          (() => e.pickSubtitle(3), 1),
+          (() => e.pickSubtitle(-1), 0),
+          (() => e.pickSubtitle(imageSubtitle), 1),
+          (() => e.pickSubtitle(-1), 1),
+          (() => e.pickSubtitle(4), 0),
+          (() => e.pickAudio(otherAudio), 1),
+          (() => e.pickQuality(4000000), 1),
+        ]) {
+          final before = tvOf(e).changes;
+          final at = e.shown;
+          change();
+          e.settle();
+          expect(tvOf(e).changes - before, streams);
+          if (!paused) continue;
+          expect(e.shown, closeTo(at, 15));
+          // Not so long that its screensaver comes.
+          e.pressPlay();
+          e.pass(seconds(20));
+          e.pressPause();
+          e.pass(seconds(20));
+        }
+        expect(tvOf(e).idleScreens, 0);
+      });
+    }
+    for (final gap in [100, 900, 2500, 6000]) {
+      _story(receiver, 'of picks $gap ms apart the last ones count, without its idle screen', (e) {
+        e.pass(minute * 20);
+        e.pickSubtitle(imageSubtitle);
+        e.pass(ms(gap));
+        e.pickAudio(otherAudio);
+        e.pass(ms(gap));
+        e.pickSubtitle(3);
+        e.pass(ms(gap));
+        e.pickQuality(8000000);
+        e.pass(ms(gap));
+        e.pickSubtitle(-1);
+        e.settle();
+        expect(tvOf(e).idleScreens, 0);
+      });
+      _story(receiver, 'a seek $gap ms after a pick is not lost', (e) {
+        e.pass(minute * 20);
+        e.pickAudio(otherAudio);
+        e.pass(ms(gap));
+        e.seekTo(4000);
+        e.settle();
+        expect(e.shown, greaterThan(4000));
+        e.pickSubtitle(imageSubtitle);
+        e.pass(ms(gap));
+        e.seekTo(600);
+        e.pass(ms(300));
+        e.pressPause();
+        e.settle();
+        expect(e.shown, closeTo(600, 40));
+      });
+    }
+    _story(receiver, 'a change it does nothing with goes the old way, once', (e) {
+      e.pass(minute * 20);
+      e.settle();
+      tvOf(e).ignores = 1;
+      e.disturb(loads: 1);
+      final before = e.loads;
+      e.pickAudio(otherAudio);
+      e.settle();
+      expect((e.loads - before, tvOf(e).idleScreens), (1, 1));
+      e.pickSubtitle(imageSubtitle);
+      e.settle();
+      expect((e.loads - before, tvOf(e).idleScreens), (2, 1), reason: 'the next one goes by itself again');
+    });
+    _story(receiver, 'an old one, with its idle screen over the change, still shows the film', (e) {
+      tvOf(e).old = true;
+      e.pass(minute * 20);
+      e.disturb(loads: 1);
+      e.pickSubtitle(imageSubtitle);
+      e.settle();
+      e.pickSubtitle(3);
+      e.settle();
+      e.pickAudio(otherAudio);
+      e.settle();
+      expect(tvOf(e).changes, 1, reason: 'after the first it is not asked for that again');
+    });
+    _story(receiver, 'subtitles stay off in the next film it goes on to by itself', (e) {
+      tvOf(e).picksText = true;
+      for (var round = 0; round < 6 && e.film == 0; round++) {
+        e.seekTo(7130);
+        e.pass(minute * 3);
+      }
+      e.settle();
+      expect((e.film, e.tv.subtitleShown), (1, -1));
+    });
+    _story(receiver, 'stopped at the television during a change that had begun, the cast ends', (e) {
+      e.pass(minute * 20);
+      e.pickAudio(otherAudio);
+      e.pass(seconds(8));
+      e.mayEnd();
+      e.device.remoteStop();
+      e.pass(minute);
+      expect(e.connected, isFalse);
+    });
     _story(receiver, 'subtitles stay off when the quality changes', (e) {
       e.pass(seconds(1));
       e.pickQuality(4000000);

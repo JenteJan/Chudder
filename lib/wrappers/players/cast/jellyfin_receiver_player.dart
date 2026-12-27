@@ -568,8 +568,60 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements ServerItemPl
         (sent != null && !_reachedEnd() && time.clock.now().difference(sent) < const Duration(seconds: 10));
   }
 
+  /// A stop now can be that of the stream before the last change.
+  bool get _justChanged {
+    final changed = _changedAt;
+    return changed != null && !_reachedEnd() && time.clock.now().difference(changed) < const Duration(seconds: 10);
+  }
+
   void _restartStarted() {
     _restarting = false;
+  }
+
+  /// What the receiver last said is in its stream. Its own commands go by that,
+  /// not by what the app wants.
+  String? _session;
+  String? _streamItem;
+  bool _streamOn = false;
+  int? _streamAudio;
+  int _streamSubtitle = -1;
+
+  /// The change the receiver is making by itself, see [_changeStream].
+  _StreamChange? _change;
+
+  _StreamChange? get _changing =>
+      _restarting && !_closed && !_sessionEnded && _change?.run == _restarts ? _change : null;
+
+  /// When the last of those was done.
+  DateTime? _changedAt;
+
+  /// This receiver put its idle screen over the film for one (before 1.3.2).
+  bool _changesBadly = false;
+
+  /// A stop came just after a change, and where the film was in the first
+  /// report after it.
+  bool _stoppedAfterChange = false;
+  Duration? _afterStop;
+
+  /// Stopped here while the receiver was fetching another stream, which it then
+  /// starts all the same.
+  String? _stopWhenOther;
+
+  void _noteStream(ReceiverReport report, {required bool stopped}) {
+    if (stopped) {
+      _streamOn = false;
+      return;
+    }
+    final session = report.playSessionId;
+    if (session == null || report.itemId == null) return;
+    // It has the text tracks of a stream unless the server named no selection
+    // at all, and -1 is one.
+    if (session != _session) _textThere = report.subtitleStreamIndex != null;
+    _session = session;
+    _streamItem = report.itemId;
+    _streamOn = true;
+    _streamAudio = report.audioStreamIndex;
+    _streamSubtitle = report.subtitleStreamIndex ?? -1;
   }
 
   /// It says it plays from the moment it begins to load, and takes no pause
@@ -674,6 +726,8 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements ServerItemPl
         // It goes again, so the next error is a new one.
         if (session == _mediaBroken) _mediaBroken = null;
         _mediaSeen = true;
+        final began = session == null ? state == 'LOADING' || state == 'BUFFERING' : session != _mediaBefore;
+        if (began) _change?.began = true;
         if (session == null || session != _mediaBefore) _tookHold();
       }
       return;
@@ -689,6 +743,11 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements ServerItemPl
     // The stream being replaced, or nothing that is still wanted.
     if (_closed || _sessionEnded || _completedSignaled || _gaveUp || _playNowOptions == null) return;
     _stopReasonTimer?.cancel();
+    if (_changing != null) {
+      // The next one is the one more try it gets.
+      _sentAgain = true;
+      return _changeFailed('the new stream broke off');
+    }
     if (_restarting && !_restartSent) return confirmReceiverStopped();
     if (_itemPlayed && _reachedEnd(within: const Duration(seconds: 5))) return _signalCompleted();
     if (_still.silentForLong) return signalSessionEnded('it broke off long before this phone woke');
@@ -851,6 +910,7 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements ServerItemPl
     _starts.stop();
     _awaitingStart = false;
     _position.stop();
+    _stopWhenOther = _changing?.loaded == false ? _session : null;
     _playNowOptions = null;
     _sought = false;
     _seekStopTimer?.cancel();
@@ -873,6 +933,19 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements ServerItemPl
     // And like any start it plays, with whatever subtitle the television likes.
     _pauseOnceStarted = !_wantsPlay;
     _pauseSentAt = null;
+    // The stream being made begins where the receiver was: from there it goes
+    // on to this place, once it plays.
+    if (_changing case final change?) {
+      change
+        ..goTo = position
+        ..sought = false;
+      _noteOptions(position);
+      _position.set(position);
+      _holdStartAt(position);
+      lastState = lastState.update(position: position);
+      _stateController.add(lastState);
+      return;
+    }
     // Between the stop and the start of another stream: that one goes there.
     if (_restarting && !_restartSent) {
       _playNowOptions = {...?_playNowOptions, 'startPositionTicks': position.inMilliseconds * 10000};
@@ -916,14 +989,13 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements ServerItemPl
   /// numbers up, and the receiver would show another one than was picked.
   List<SubStreamModel>? _sentTracks;
 
-  /// Whether the running stream began with a text subtitle on. Only then are
-  /// the text tracks known to be in the receiver: it says that a track is on
-  /// even when it has none by that number.
-  bool _beganWithText = false;
+  /// Whether the text tracks are known to be in the receiver: it says that a
+  /// track is on even when it has none by that number.
+  bool _textThere = false;
 
   void _rememberTracks() {
     _sentTracks = [...?subtitleTracks?.call()];
-    _beganWithText = _besidePicture(_sentTracks, _subtitleStreamIndex);
+    _textThere = _besidePicture(_sentTracks, _subtitleStreamIndex);
   }
 
   /// Whether the receiver shows track [index] of [tracks] beside the picture.
@@ -944,10 +1016,22 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements ServerItemPl
     if (_awaitingStart || _restarting || _startingAt != null || _trackCheckItem != null) return false;
     final shown = _subtitleStreamIndex ?? -1;
     if (wanted.index == -1) return _besidePicture(_sentTracks ?? subtitleTracks?.call(), shown);
-    if (!_beganWithText || (shown != -1 && !_besidePicture(_sentTracks, shown))) return false;
+    if (!_textThere || (shown != -1 && !_besidePicture(_sentTracks, shown))) return false;
+    return _besidePicture(_sentTracks, wanted.index) && _sameTracks;
+  }
+
+  bool get _sameTracks {
     String told(SubStreamModel track) => '${track.index} ${track.codec} ${track.language} ${track.title}';
-    return _besidePicture(_sentTracks, wanted.index) &&
-        listEquals(_sentTracks?.map(told).toList(), subtitleTracks?.call()?.map(told).toList());
+    return listEquals(_sentTracks?.map(told).toList(), [...?subtitleTracks?.call()?.map(told)]);
+  }
+
+  /// Whether the receiver has track [index] drawn into the picture; null when
+  /// the track is not known.
+  bool? _drawnIn(int index) {
+    if (index == -1) return false;
+    final tracks = _sentTracks ?? subtitleTracks?.call();
+    if (!(tracks?.any((track) => track.index == index) ?? false)) return null;
+    return !_besidePicture(tracks, index);
   }
 
   Future<void> _switchTextSubtitle(int index) async {
@@ -957,15 +1041,202 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements ServerItemPl
     await sendCommand('SetSubtitleStreamIndex', {'index': index});
   }
 
-  // Any other track switch restarts playback via PlayNow at the current
-  // position rather than SetAudio/SetSubtitleStreamIndex — the receiver's
-  // in-place changeStream has a display race that flips it to the idle splash,
-  // and it leaves a burned-in subtitle on screen when switching away from one.
+  /// Changes what is in the stream while the film stays on: the receiver's own
+  /// commands have it ask for another stream and put that in place of the
+  /// running one, without its idle screen in between. Those before 1.3.2 did
+  /// show that; one that does, or that does not come with the stream, gets the
+  /// item anew instead ([_restartAtCurrentPosition]).
+  Future<void> _changeStream(String reason) async {
+    if (_completedSignaled) return;
+    // Goes into the stream after the one being made: see [_streamRuns].
+    if (_changing != null) return _noteOptions(lastState.position);
+    if (_startsAnew(_startingAt ?? lastState.position)) return;
+    if (!_canChangeStream) return _restartAtCurrentPosition(reason);
+    final at = lastState.position;
+    final seekedAt = _seekedAt;
+    final seeking = _startingAt != null ||
+        (seekedAt != null && time.clock.now().difference(seekedAt) < const Duration(seconds: 6));
+    _restarts++;
+    _pauseOnceStarted = !_wantsPlay;
+    _pauseSentAt = null;
+    _sought = false;
+    _seekStopTimer?.cancel();
+    _lateStopTimer?.cancel();
+    _restarting = true;
+    _sameItem = false;
+    _starts.stop();
+    // Off is said again once the new stream is there: said to one with a
+    // subtitle drawn in, it would ask for yet another.
+    _clearSubtitlesTimer?.cancel();
+    _clearSubtitlesOnStart = false;
+    _noteOptions(at);
+    _sentTracks ??= [...?subtitleTracks?.call()];
+    _change?.timer?.cancel();
+    final change = _change = _StreamChange(_restarts, goTo: seeking ? at : null);
+    change.timer = Timer.periodic(const Duration(seconds: 1), (_) => _changeTick(change));
+    _log.info('Changing the stream on "$deviceName" ($reason, at ${at.inSeconds}s)');
+    await _nextStream(change);
+  }
+
+  bool get _canChangeStream =>
+      !_changesBadly &&
+      !_awaitingStart &&
+      !_restarting &&
+      !_linkSuspended &&
+      !lastState.error &&
+      _streamOn &&
+      _streamItem == _itemStub['Id'] &&
+      _streamAudio != null &&
+      !_reachedEnd(within: const Duration(seconds: 15)) &&
+      // A subtitle downloaded since moved the numbers.
+      (_sentTracks == null || _sameTracks) &&
+      _drawnIn(_streamSubtitle) != null &&
+      _drawnIn(_subtitleStreamIndex ?? -1) != null;
+
+  /// What a PlayNow would carry now, for when one is needed after all. What the
+  /// receiver was given stays what it is.
+  void _noteOptions(Duration at) {
+    final (playlist, tracks, text) = (_receiverPlaylist, _sentTracks, _textThere);
+    _playNowOptions = _buildPlayNowOptions(at);
+    _receiverPlaylist = playlist;
+    _sentTracks = tracks;
+    _textThere = text;
+  }
+
+  /// Has the receiver ask for a stream with what is wanted now.
+  Future<void> _nextStream(_StreamChange change) async {
+    final audio = _audioStreamIndex ?? _streamAudio;
+    final subtitle = _subtitleStreamIndex ?? -1;
+    final drawn = _drawnIn(_streamSubtitle);
+    final draw = _drawnIn(subtitle);
+    if (drawn == null || draw == null || audio == null) return _changeFailed('a track it does not know');
+    final other = subtitle != _streamSubtitle;
+    // Its command for a subtitle makes a new stream only for these. From one
+    // drawn in to another subtitle it merely takes note of the number, and the
+    // command for the sound then has the stream made with that.
+    final alone = other && (drawn ? subtitle == -1 : draw);
+    change
+      ..session = _session
+      ..loaded = false
+      ..began = false
+      ..waited = 0
+      ..audio = alone ? _streamAudio ?? audio : audio
+      ..subtitle = subtitle
+      ..maxBitrate = _maxBitrate;
+    _restartSent = false;
+    _sentTwice = false;
+    _streamPlayed = false;
+    _mediaBefore = _mediaSession;
+    _mediaSeen = false;
+    _syncPositionTicker(false);
+    _position.set(lastState.position);
+    _holdStartAt(lastState.position);
+    lastState = lastState.update(buffering: true);
+    _stateController.add(lastState);
+    _pollMedia();
+    if (other) await sendCommand('SetSubtitleStreamIndex', {'index': subtitle});
+    if (!alone && identical(change, _changing)) await sendCommand('SetAudioStreamIndex', {'index': audio});
+  }
+
+  void _changeTick(_StreamChange change) {
+    if (!identical(change, _changing)) return change.timer?.cancel();
+    // Coming back, the link has the item sent anew.
+    if (_linkSuspended) return;
+    if (++change.waited < (!change.stopped && (change.loaded || change.began) ? 45 : 20)) return;
+    if (change.stopped) return signalSessionEnded('stopped while the stream was being changed');
+    _changeFailed(change.loaded ? 'the new stream does not start' : 'no new stream came');
+  }
+
+  void _changeFailed(String why) {
+    _change?.timer?.cancel();
+    _change = null;
+    _restarting = false;
+    unawaited(_restartAtCurrentPosition('$why, so the item goes out anew'));
+  }
+
+  /// Takes in what the receiver says while it changes the stream. False when
+  /// there is nothing more to it.
+  bool _noteChange(_StreamChange change, ReceiverReport report, {required bool stopped}) {
+    if (stopped) {
+      // Someone stops the television, or it is one that says so of the new
+      // stream and has its idle screen over that: known once the film plays.
+      change
+        ..stopped = true
+        ..waited = 0
+        ..covered = report.playSessionId != change.session;
+      return false;
+    }
+    if (report.itemId != _itemStub['Id'] || report.playSessionId == null) return true;
+    if (!change.loaded) {
+      if (report.playSessionId == change.session) return true;
+      change.loaded = _restartSent = true;
+      if ((_streamAudio ?? change.audio) != change.audio || !_subtitleHolds(change.subtitle)) {
+        _changeFailed('it came with other tracks');
+        return false;
+      }
+    }
+    final goTo = change.goTo;
+    final position = report.position;
+    if (goTo == null || position == null || !_runs(report)) return true;
+    change.goTo = null;
+    if ((position - goTo).abs() <= const Duration(seconds: 3)) return true;
+    change.sought = true;
+    _seekedAt = time.clock.now();
+    unawaited(sendCommand('Seek', {'position': goTo.inSeconds}));
+    return true;
+  }
+
+  /// One that still loads says that it is at the very start.
+  bool _runs(ReceiverReport report) =>
+      report.type == 'playbackstart' ||
+      report.type == 'playstatechange' ||
+      (report.position ?? Duration.zero) > Duration.zero;
+
+  /// One the television turned on by itself is only turned off again.
+  bool _subtitleHolds(int wanted) =>
+      wanted == _streamSubtitle || (wanted == -1 && _drawnIn(_streamSubtitle) == false);
+
+  /// The new stream plays. What was picked while it was being made comes next;
+  /// asked for sooner, the receiver would have made it from the tracks and the
+  /// place of the old one.
+  void _streamRuns(_StreamChange change) {
+    if (change.covered) {
+      _changesBadly = true;
+      return _changeFailed('its idle screen is over the film');
+    }
+    change.stopped = false;
+    final subtitle = _subtitleStreamIndex ?? -1;
+    final sameSound = (_audioStreamIndex ?? _streamAudio) == _streamAudio && change.maxBitrate == _maxBitrate;
+    final track = subtitleTracks?.call()?.where((track) => track.index == subtitle).firstOrNull;
+    _restarting = false;
+    final inPlace = track != null && _streamShows(track);
+    if (!sameSound || (!_subtitleHolds(subtitle) && !inPlace)) {
+      _restarting = true;
+      if (!_sameTracks) return _changeFailed('the tracks have other numbers now');
+      unawaited(_nextStream(change));
+      return;
+    }
+    change.timer?.cancel();
+    _change = null;
+    _changedAt = _itemSentAt = time.clock.now();
+    _stoppedAfterChange = false;
+    if (subtitle == -1) {
+      _clearAutoSubtitles();
+    } else if (subtitle != _streamSubtitle) {
+      unawaited(_switchTextSubtitle(subtitle));
+    }
+    onItemSent?.call();
+  }
+
+  /// Whether the stream just come can go to [wanted] as it is.
+  bool _streamShows(SubStreamModel wanted) =>
+      _textThere && _drawnIn(_streamSubtitle) == false && _besidePicture(_sentTracks, wanted.index) && _sameTracks;
+
   @override
   Future<int> setAudioTrack(AudioStreamModel? model, PlaybackModel playbackModel) async {
     if (model == null) return _audioStreamIndex ?? -1;
     _audioStreamIndex = model.index;
-    await _restartAtCurrentPosition('audio track ${model.index}');
+    await _changeStream('audio track ${model.index}');
     return model.index;
   }
 
@@ -978,7 +1249,7 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements ServerItemPl
     if (inPlace) {
       await _switchTextSubtitle(model.index);
     } else {
-      await _restartAtCurrentPosition('subtitle track ${model.index}');
+      await _changeStream('subtitle track ${model.index}');
     }
     return model.index;
   }
@@ -991,11 +1262,11 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements ServerItemPl
     _subtitleAppearance = receiverSubtitleAppearance(settings);
   }
 
-  /// Caps the receiver's stream quality (bits/s; null = auto) and restarts so it
-  /// takes effect.
+  /// Caps the receiver's stream quality (bits/s; null = auto), with a new
+  /// stream. Every command carries it, so the one for the sound does.
   Future<void> setMaxBitrate(int? bitrate) async {
     _maxBitrate = bitrate;
-    await _restartAtCurrentPosition('quality ${bitrate == null ? 'auto' : '${(bitrate / 1000000).round()}Mbps'}');
+    await _changeStream('quality ${bitrate == null ? 'auto' : '${(bitrate / 1000000).round()}Mbps'}');
   }
 
   /// Points the player at a new item: the user started different media
@@ -1012,6 +1283,7 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements ServerItemPl
     ImageProvider? image,
     List<Map<String, dynamic>> upcoming = const [],
   }) {
+    if (_changing != null && _itemStub['Id'] != itemStub['Id']) _restarting = false;
     _follower.pointedAt(_itemStub['Id'], itemStub['Id']);
     _advanceWatchdog?.cancel();
     _upcoming = upcoming;
@@ -1022,11 +1294,13 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements ServerItemPl
     _chosenSubtitle = subtitleStreamIndex;
     // Of an item the receiver began by itself nothing is known.
     _sentTracks = null;
-    _beganWithText = false;
+    _textThere = false;
     _maxBitrate = maxBitrate;
     _image = image;
   }
 
+  /// Stops the item and hands it over anew with what is wanted now. The
+  /// television shows its idle screen in between.
   Future<void> _restartAtCurrentPosition(String reason) async {
     // The film is over and the next one is on its way.
     if (_completedSignaled || _startsAnew(_startingAt ?? lastState.position)) return;
@@ -1066,7 +1340,7 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements ServerItemPl
   /// The receiver started the current item by itself and the app has worked
   /// out the tracks it would have played it with - remembered languages, no
   /// audio description unless chosen. Once the receiver says what it plays,
-  /// a difference is put right with one restart; the app's track list must
+  /// a difference is put right with one change; the app's track list must
   /// not say one thing while the TV plays another.
   @override
   void checkReceiverTracks() {
@@ -1084,13 +1358,17 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements ServerItemPl
     final wantedSubtitle = _wantedSubtitle ?? -1;
     final reportedSubtitle = _reportedSubtitle ?? -1;
     final subtitleWrong = _wantedSubtitle != null && wantedSubtitle != reportedSubtitle;
-    if (!audioWrong && !subtitleWrong) return;
+    if (!audioWrong && !subtitleWrong) {
+      // One the television turned on by itself is not in what the receiver says.
+      if (_wantedSubtitle == -1) _clearAutoSubtitles();
+      return;
+    }
     _log.info('Receiver picked audio $_reportedAudio / subtitle $_reportedSubtitle for the item it moved on to; '
         'the app plays it with $_wantedAudio / $_wantedSubtitle');
     _audioStreamIndex = _wantedAudio ?? _audioStreamIndex;
     _subtitleStreamIndex = _wantedSubtitle ?? _subtitleStreamIndex;
     _chosenSubtitle = _subtitleStreamIndex;
-    unawaited(_restartAtCurrentPosition('tracks the receiver picked by itself'));
+    unawaited(_changeStream('tracks the receiver picked by itself'));
   }
 
   void _armSubtitlesOff() {
@@ -1270,6 +1548,7 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements ServerItemPl
     _stopReasonTimer?.cancel();
     _seekStopTimer?.cancel();
     _endTimer?.cancel();
+    _change?.timer?.cancel();
     _follower.dispose();
     if (stopReceiver) await _stopAndWait(const Duration(seconds: 2));
     for (final sub in subs) {
@@ -1371,6 +1650,7 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements ServerItemPl
       // error that the item cannot be played. Either way nothing is coming,
       // so stop showing a spinner.
       if (report.type != 'error') {
+        if (_changing != null) return _changeFailed('${report.type} for the new stream');
         final wanted = _playNowOptions != null && !_completedSignaled && !_sessionEnded;
         if (wanted && (!_restarting || _restartSent) && _onceMore(_goesOnAt)) return;
         unawaited(
@@ -1426,6 +1706,20 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements ServerItemPl
       }
       _awaitingStart = false;
       _startWatchdog?.cancel();
+    }
+
+    _noteStream(report, stopped: stopped);
+    if (_changing case final change? when !identifyReply) {
+      if (!_noteChange(change, report, stopped: stopped)) return;
+    }
+    if (_stopWhenOther case final session?) {
+      if (_playNowOptions != null) {
+        _stopWhenOther = null;
+      } else if (!stopped && report.playSessionId != null && report.playSessionId != session) {
+        _stopWhenOther = null;
+        expectReceiverStop();
+        unawaited(sendCommand('Stop', {}));
+      }
     }
 
     final reportedItem = report.itemId;
@@ -1514,8 +1808,24 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements ServerItemPl
     // The stop of a stream that is being replaced is no pause: said to be one,
     // the button to pause did nothing until the new stream was there.
     final replaced = stopped && (_restarting || (_sought && _stopExpected && !_reachedEnd()));
-    final buffering = replaced || (!stopped && _stillLoading(report));
-    if (!stopped && _startingAt == null) _lateStopTimer?.cancel();
+    final change = _changing;
+    final buffering =
+        replaced || (!stopped && _stillLoading(report)) || (change != null && (!change.loaded || !_runs(report)));
+    if (!stopped && _startingAt == null) {
+      if (!_stoppedAfterChange) {
+        _lateStopTimer?.cancel();
+      } else if (report.position case final position?) {
+        // It says where it was for a moment after a real stop too. One that
+        // moves on or is paused has a film, with its idle screen over it.
+        if (report.playing == false || position - (_afterStop ??= position) > const Duration(seconds: 1)) {
+          _lateStopTimer?.cancel();
+          _stoppedAfterChange = false;
+          _changesBadly = true;
+          unawaited(_restartAtCurrentPosition('its idle screen is over the film'));
+          return;
+        }
+      }
+    }
     if (!stopped) _stopReasonTimer?.cancel();
     lastState = lastState.update(
       playing: replaced
@@ -1535,7 +1845,11 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements ServerItemPl
     _syncPositionTicker(!stopped && !buffering && _startingAt == null && lastState.playing);
     final started = !stopped && !identifyReply && !buffering && _startingAt == null && reportedItem == _itemStub['Id'];
     if (started) {
-      if (_restarting) _restartStarted();
+      if (change == null) {
+        if (_restarting) _restartStarted();
+      } else if (!change.sought || ((report.position ?? _sentTo) - _sentTo).abs() < const Duration(seconds: 12)) {
+        _streamRuns(change);
+      }
       _pauseIfOwed(report);
       final commanded = _commandedAt;
       // A new stream says it plays as it begins: nobody pressed play for that.
@@ -1570,7 +1884,9 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements ServerItemPl
       });
     }
     if (stopped && !_stopExpected && !_completedSignaled && !_sessionEnded) {
-      if (_changingStream) {
+      if (_changingStream || _justChanged) {
+        _stoppedAfterChange = _justChanged && !_restarting;
+        _afterStop = null;
         _awaitStartAfterStop();
       } else if (!_reachedEnd() && !_endedUnheard) {
         _awaitReasonOfStop();
@@ -1872,4 +2188,35 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements ServerItemPl
   /// Runs a 1s UI clock while playing, so the scrubber moves smoothly between
   /// the receiver's periodic reports.
   void _syncPositionTicker(bool playing) => _position.run(playing && !_closed);
+}
+
+/// A change of the stream that the receiver makes by itself.
+class _StreamChange {
+  _StreamChange(this.run, {this.goTo});
+
+  /// The count of restarts it belongs to: a later one takes its place.
+  final int run;
+  Timer? timer;
+
+  /// Seconds waited for the stream asked for last. Counted, as a phone that
+  /// slept has heard nothing meanwhile.
+  int waited = 0;
+
+  /// The stream that is to be replaced, and what the next is to carry.
+  String? session;
+  int audio = -1;
+  int subtitle = -1;
+  int? maxBitrate;
+
+  /// The device has begun on another stream, and the receiver has told of it.
+  bool began = false;
+  bool loaded = false;
+
+  /// The receiver said that it stopped, and that of the new stream.
+  bool stopped = false;
+  bool covered = false;
+
+  /// A place gone to meanwhile, or just before; and whether it was sent there.
+  Duration? goTo;
+  bool sought = false;
 }

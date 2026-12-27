@@ -206,6 +206,10 @@ class ReceiverReport {
   final int? audioStreamIndex;
   final int? subtitleStreamIndex;
 
+  /// Which stream this is about: every new one the receiver asks for has
+  /// another.
+  final String? playSessionId;
+
   /// Receiver device volume 0–100, so the phone's volume keys/slider can
   /// track it.
   final int? volumeLevel;
@@ -235,6 +239,7 @@ class ReceiverReport {
     this.itemId,
     this.audioStreamIndex,
     this.subtitleStreamIndex,
+    this.playSessionId,
     this.volumeLevel,
     this.message,
     this.mediaPlayerState,
@@ -266,6 +271,7 @@ ReceiverReport? parseReceiverMessage(String raw) {
   Duration? duration;
   int? audioStreamIndex;
   int? subtitleStreamIndex;
+  String? playSessionId;
   int? volumeLevel;
 
   if (body is Map) {
@@ -282,6 +288,8 @@ ReceiverReport? parseReceiverMessage(String raw) {
       if (audioIndex is int) audioStreamIndex = audioIndex;
       final subIndex = playState['SubtitleStreamIndex'];
       if (subIndex is int) subtitleStreamIndex = subIndex;
+      final session = playState['PlaySessionId'];
+      if (session is String && session.isNotEmpty) playSessionId = session;
       final volume = playState['VolumeLevel'];
       if (volume is num) volumeLevel = volume.round().clamp(0, 100);
     }
@@ -319,6 +327,7 @@ ReceiverReport? parseReceiverMessage(String raw) {
     itemId: itemId,
     audioStreamIndex: audioStreamIndex,
     subtitleStreamIndex: subtitleStreamIndex,
+    playSessionId: playSessionId,
     volumeLevel: volumeLevel,
     message: message is String && message.isNotEmpty ? message : null,
     mediaPlayerState: mediaPlayerState,

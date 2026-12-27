@@ -18,14 +18,17 @@ class ReceiverEngine extends TvEngine {
   ReceiverEngine(super.server, super.proxy, super.random, {required super.onChange, required super.onEnd});
 
   double at = 0;
-  int subtitle = -1;
+
+  /// The subtitle drawn into the picture, and the text track beside it.
+  int burnt = -1;
+  int text = -1;
 
   @override
   double? get filmAt => state == TvState.idle || state == TvState.loading ? null : at;
   @override
   double get clock => at;
   @override
-  int get subtitleShown => subtitle;
+  int get subtitleShown => burnt >= 0 ? burnt : text;
 }
 
 class SimReceiver extends SimDevice implements CastMessageTransport, AsksMediaStatus, RestartsReceiver {
@@ -52,6 +55,89 @@ class SimReceiver extends SimDevice implements CastMessageTransport, AsksMediaSt
   /// the receiver is silent.
   Duration infoTime = Duration.zero;
   bool _paused = false;
+
+  // What follows is as the receiver's source has it (maincontroller.ts and
+  // playbackManager.ts of 1.3.2).
+
+  /// The track its state has, which is not always what is to be seen.
+  int _subtitle = -1;
+  int _sessions = 0;
+  String get _session => 'session-$_sessions';
+
+  /// A new stream is on its way; the running one goes on until it is there.
+  bool _changing = false;
+  int _asked = 0;
+
+  /// Before 1.3.2 it said that it stopped when a new stream took the place of
+  /// the running one, and put its idle screen over it.
+  bool old = false;
+
+  /// Always turns on a text track of its own, and not only now and then.
+  bool picksText = false;
+
+  /// How many commands for another stream get lost in it.
+  int ignores = 0;
+
+  /// It was seen without a film: its idle screen, and the screensaver soon.
+  int idleScreens = 0;
+
+  /// The streams it made by itself in place of another.
+  int changes = 0;
+
+  /// With text tracks in the stream only when the server named a selection.
+  static const _textTracks = {3, 4};
+
+  void _changeStream({int? audio, int? subtitle}) {
+    final plan = tv.plan!;
+    if (ignores > 0) {
+      ignores--;
+      return;
+    }
+    _changing = true;
+    final asked = ++_asked;
+    final (film, at, sound, track, cap) = (
+      plan['film']! as int,
+      // What still loads says that it is at the start.
+      tv.state == TvState.loading ? 0.0 : tv.at,
+      audio ?? plan['audio']! as int,
+      subtitle ?? _subtitle,
+      _cap,
+    );
+    final wait = infoTime > Duration.zero ? infoTime : Duration(milliseconds: 200 + random.nextInt(1500));
+    _phone.zone.parent!.run(
+      () => Timer(wait, () {
+        // Restarted or on to something else.
+        if (asked != _asked || closed || _restarting || _theirs) return;
+        if (server.down) return _say('connectionerror');
+        loads++;
+        changes++;
+        _begin(film, at, audio: sound, subtitle: track, cap: cap);
+        _changing = false;
+        if (!old) return;
+        // Of the new one, as that is what its state describes by then.
+        _say('playbackstop', _state(placeless: true));
+        idleScreens++;
+        tv.covered = true;
+      }),
+    );
+  }
+
+  void _setSubtitle(int index) {
+    final drawn = _subtitle == imageSubtitle;
+    if (index == -1) {
+      if (drawn) return _changeStream(subtitle: -1);
+      _subtitle = tv.text = -1;
+    } else if (_textTracks.contains(index) || drawn) {
+      // It says that it is on, whether there is such a track or not.
+      if (_textTracks.contains(index)) tv.text = index;
+      _subtitle = index;
+    } else {
+      _changeStream(subtitle: index);
+    }
+  }
+
+  /// Every command brings the cap along.
+  int _cap = 0;
 
   /// How many of the streams it is given next the device refuses. Its receiver
   /// says nothing of that and goes on telling that it plays; only the media
@@ -180,7 +266,8 @@ class SimReceiver extends SimDevice implements CastMessageTransport, AsksMediaSt
         // While it loads it reports the start, whatever place it was given.
         'PositionTicks': placeless || tv.state == TvState.loading ? 0 : (tv.at * 10000000).round(),
         'AudioStreamIndex': plan['audio'],
-        'SubtitleStreamIndex': tv.subtitle,
+        'SubtitleStreamIndex': _subtitle,
+        'PlaySessionId': _session,
         'VolumeLevel': 40,
       },
       'NowPlayingItem': {'Id': 'film-$film'},
@@ -207,13 +294,26 @@ class SimReceiver extends SimDevice implements CastMessageTransport, AsksMediaSt
   }
 
   void _begin(int film, double at, {required int audio, required int subtitle, required int cap}) {
-    tv.plan = {'film': film, 'begin': 0.0, 'first': 0.0, 'audio': audio, 'cap': cap, 'burnt': -1};
+    final drawn = subtitle == imageSubtitle;
+    tv.plan = {
+      'film': film,
+      'begin': 0.0,
+      'first': 0.0,
+      'audio': audio,
+      'cap': cap,
+      'burnt': drawn ? subtitle : -1,
+    };
+    _sessions++;
+    _subtitle = subtitle;
     tv
       ..state = TvState.loading
       ..at = at
-      ..subtitle = subtitle;
-    // The television switches one on that has its language.
-    if (subtitle < 0 && random.nextInt(4) == 0) tv.subtitle = 3;
+      ..covered = tv.covered && !old
+      ..burnt = drawn ? subtitle : -1
+      ..text = drawn ? -1 : subtitle;
+    // The television switches one on that has its language, of which the
+    // receiver knows nothing.
+    if (subtitle < 0 && (picksText || random.nextInt(4) == 0)) tv.text = 3;
     _paused = false;
     _media++;
     _refused = false;
@@ -239,7 +339,7 @@ class SimReceiver extends SimDevice implements CastMessageTransport, AsksMediaSt
     _stood = tv.state == TvState.paused ? _stood + 1 : 0;
     if (_stood >= 600) tv.covered = true;
     if (tv.state == TvState.loading) {
-      if (tv.covered) return;
+      if (tv.covered && !old) return;
       if (--_secondsLeft > 0) return;
       if (refuses > 0) {
         refuses--;
@@ -264,6 +364,7 @@ class SimReceiver extends SimDevice implements CastMessageTransport, AsksMediaSt
 
   void _idle() {
     _tick?.cancel();
+    if (tv.plan != null) idleScreens++;
     tv
       ..state = TvState.idle
       ..plan = null;
@@ -314,6 +415,7 @@ class SimReceiver extends SimDevice implements CastMessageTransport, AsksMediaSt
   void _take(Map<String, Object?> message) {
     if (_theirs && message['command'] == 'PlayNow') trampled++;
     if (_deaf || _restarting || _theirs) return;
+    _cap = message['maxBitrate'] as int? ?? 0;
     final options = message['options']! as Map<String, Object?>;
     switch (message['command']) {
       case 'Identify':
@@ -321,6 +423,8 @@ class SimReceiver extends SimDevice implements CastMessageTransport, AsksMediaSt
         _say('playbackstop');
       case 'PlayNow':
         loads++;
+        _asked++;
+        _changing = false;
         _say('volumechange', {
           'PlayState': {'IsPaused': false, 'PositionTicks': 0, 'VolumeLevel': 40},
         });
@@ -346,14 +450,15 @@ class SimReceiver extends SimDevice implements CastMessageTransport, AsksMediaSt
       case 'Unpause':
         _pause(false);
       case 'Seek' when tv.plan != null:
+        // Of the running stream; the one on its way begins where it was to.
         final film = tv.plan!['film']! as int;
         final paused = _paused;
         final to = min((options['position']! as num).toDouble(), tv.film.length - 1.0);
-        if (random.nextBool()) {
+        if (!_changing && random.nextBool()) {
           // A conversion begins again there, the old one said to be stopped.
           final plan = tv.plan!;
           _say('playbackstop', _state(placeless: true));
-          _start(film, to, audio: plan['audio']! as int, subtitle: tv.subtitle, cap: plan['cap']! as int);
+          _start(film, to, audio: plan['audio']! as int, subtitle: _subtitle, cap: plan['cap']! as int);
         } else {
           tv.at = to;
           _paused = paused;
@@ -361,7 +466,11 @@ class SimReceiver extends SimDevice implements CastMessageTransport, AsksMediaSt
         }
       case 'SetSubtitleStreamIndex':
         if (tv.plan == null) return;
-        tv.subtitle = options['index']! as int;
+        _setSubtitle(options['index']! as int);
+        tell();
+      case 'SetAudioStreamIndex':
+        if (tv.plan == null) return;
+        _changeStream(audio: options['index']! as int);
         tell();
     }
   }

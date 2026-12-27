@@ -293,6 +293,7 @@ class CastEvening {
       );
       created
         ..knownDuration = _length
+        ..subtitleTracks = (() => [for (final index in const [3, 4, imageSubtitle]) _sub(index)])
         ..serverAnswers = _serverAnswers
         ..onReceiverChangedItem = _followed;
       player = created;
