@@ -11,11 +11,14 @@ import 'package:chudder/routes/page_transition.dart';
 import 'package:chudder/widgets/shared/ensure_visible.dart';
 import 'package:chudder/widgets/navigation_scaffold/components/navigation_body.dart' show debugTraceFocusMoves;
 import 'package:chudder/jellyfin/jellyfin_open_api.enums.swagger.dart' show PersonKind;
+import 'package:chudder/models/labels/label_contents.dart';
 import 'package:chudder/models/items/images_models.dart';
 import 'package:chudder/models/items/item_shared_models.dart';
 import 'package:chudder/models/items/watched_state.dart';
+import 'package:chudder/providers/labels/labels_provider.dart';
 import 'package:chudder/screens/details_screens/components/media_stream_information.dart';
 import 'package:chudder/screens/details_screens/person_detail_screen.dart';
+import 'package:chudder/screens/labels/label_actions.dart';
 import 'package:chudder/screens/shared/look_style.dart';
 import 'package:chudder/screens/shared/detail_scaffold.dart';
 import 'package:chudder/screens/shared/media/components/chip_button.dart';
@@ -220,6 +223,9 @@ class OverviewHeader extends ConsumerWidget {
   final List<Studio> studios;
   final Function(Studio value)? onStudioClicked;
   final List<GenreItems> genres;
+
+  /// Whose labels stand before the genres.
+  final LabelTarget? labelled;
   final Function(GenreItems value)? onGenreClicked;
   final MediaStreamHelper? mediaStreamHelper;
 
@@ -309,6 +315,7 @@ class OverviewHeader extends ConsumerWidget {
     this.officialRating,
     this.communityRating,
     this.genres = const [],
+    this.labelled,
     this.studios = const [],
     this.onStudioClicked,
     this.mediaStreamHelper,
@@ -340,6 +347,10 @@ class OverviewHeader extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final labels = switch (labelled) {
+      final target? => labelChips(context, ref.watch(labelsOfItemProvider(target.id))),
+      _ => const <Widget>[],
+    };
     final mainStyle = Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold);
     final subStyle = Theme.of(context).textTheme.bodyMedium?.copyWith(fontSize: 18);
 
@@ -613,7 +624,7 @@ class OverviewHeader extends ConsumerWidget {
             },
           ),
           ?ratings,
-          if (genres.isNotEmpty || studios.isNotEmpty || reserveGenres)
+          if (genres.isNotEmpty || studios.isNotEmpty || reserveGenres || labels.isNotEmpty)
             // One row that scrolls sideways rather than wrapping: a film with
             // four genres and two studios took three rows of chips before
             // the play button. Centred on a phone while they fit.
@@ -627,6 +638,7 @@ class OverviewHeader extends ConsumerWidget {
                   mainAxisAlignment: isPhone ? MainAxisAlignment.center : MainAxisAlignment.start,
                   crossAxisAlignment: CrossAxisAlignment.center,
                   children: [
+                    ...labels,
                     // Once each: a server that lists a genre twice (its own
                     // and a provider's spelling) drew two "Drama" chips.
                     ...{for (final genre in genres) genre.name.toLowerCase(): genre}.values

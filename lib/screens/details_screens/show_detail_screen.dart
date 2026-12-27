@@ -9,6 +9,7 @@ import 'package:intl/intl.dart';
 
 import 'package:chudder/models/settings/language_preferences_model.dart';
 import 'package:chudder/screens/video_player/components/remember_languages_prompt.dart';
+import 'package:chudder/models/labels/label_contents.dart';
 import 'package:chudder/providers/settings/client_settings_provider.dart';
 import 'package:chudder/providers/connectivity_provider.dart';
 import 'package:chudder/widgets/shared/offline_empty_state.dart';
@@ -31,6 +32,7 @@ import 'package:chudder/screens/details_screens/components/media_stream_informat
 import 'package:chudder/screens/details_screens/components/overview_header.dart';
 import 'package:chudder/screens/details_screens/components/ratings_row.dart';
 import 'package:chudder/screens/seerr/widgets/seerr_poster_row.dart';
+import 'package:chudder/screens/labels/label_actions.dart';
 import 'package:chudder/screens/shared/detail_scaffold.dart';
 import 'package:chudder/screens/shared/media/chapter_row.dart';
 import 'package:chudder/screens/shared/media/components/media_play_button.dart';
@@ -641,16 +643,24 @@ class _ShowDetailScreenState extends ConsumerState<ShowDetailScreen> {
                     // episode the page is on. There from the first frame and
                     // only live once there is more than one episode to mix,
                     // so it does not arrive into a row that has been read.
-                    centerButtons: SubtleIconButton(
-                      tooltip: detailsContext.localized.audioPlayerShuffle,
-                      icon: IconsaxPlusLinear.shuffle,
-                      onTap: allEpisodes.length < 2
-                          ? null
-                          : () async {
-                              await _playing(() => List<ItemBaseModel>.of(allEpisodes)
-                                  .playLibraryItems(detailsContext, ref, shuffle: true));
-                            },
+                    centerButtons: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      spacing: 8,
+                      children: [
+                        SubtleIconButton(
+                          tooltip: detailsContext.localized.audioPlayerShuffle,
+                          icon: IconsaxPlusLinear.shuffle,
+                          onTap: allEpisodes.length < 2
+                              ? null
+                              : () async {
+                                  await _playing(() => List<ItemBaseModel>.of(allEpisodes)
+                                      .playLibraryItems(detailsContext, ref, shuffle: true));
+                                },
+                        ),
+                        if (LabelTarget.of(details) case final target?) WatchLaterButton(target: target),
+                      ],
                     ),
+                    labelled: LabelTarget.of(details),
                     menuButton: SubtleIconButton(
                       tooltip: detailsContext.localized.moreOptions,
                       onTap: () => showItemActionsSheet(

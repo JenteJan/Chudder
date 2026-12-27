@@ -19,6 +19,7 @@ import 'package:chudder/models/recommended_model.dart';
 import 'package:chudder/models/views_model.dart';
 import 'package:chudder/providers/connectivity_provider.dart';
 import 'package:chudder/providers/dashboard_provider.dart';
+import 'package:chudder/providers/labels/label_items_provider.dart';
 import 'package:chudder/providers/user_provider.dart';
 import 'package:chudder/providers/views_provider.dart';
 
@@ -334,6 +335,7 @@ const _homeRows = [
   'nextUp',
   'continueWatching',
   'banner',
+  'labels',
 ];
 
 /// Reads and decodes a snapshot file, away from the screen's thread.
@@ -447,6 +449,12 @@ class HomeSnapshotStore {
     return File(p.join(folder.path, 'home-${snapshotFileName(owner)}.json'));
   }
 
+  /// What the label rows show, row by row.
+  List<ItemBaseModel> _labelled() => [
+    for (final id in ref.read(homeLabelsProvider).ids)
+      ...?ref.read(labelContentsProvider((id: id, row: true)))?.items,
+  ];
+
   /// What the server said about things that may be on Home.
   void remember(Iterable<BaseItemDto>? items) {
     if (items == null || _nowhere) return;
@@ -537,7 +545,7 @@ class HomeSnapshotStore {
     final layout = _Layout(
       (id) => fresh.containsKey(id) || _encoded.containsKey(id),
     );
-    final described = layout.describe(home, views);
+    final described = layout.describe(home, views, _labelled());
 
     final encoded = await encodeSnapshotItemsBetweenFrames(
       layout.used.where(fresh.containsKey),
@@ -624,7 +632,7 @@ class _Layout {
           ).toJson(),
   ];
 
-  Map<String, Object?> describe(HomeModel home, ViewsModel views) {
+  Map<String, Object?> describe(HomeModel home, ViewsModel views, List<ItemBaseModel> labelled) {
     // The libraries themselves first: without them there are no Latest rows
     // to put anything in. They do not count towards the things.
     final libraries = [
@@ -646,6 +654,8 @@ class _Layout {
         'resumeAudio': _take(home.resumeAudio),
         'resumeBooks': _take(home.resumeBooks),
         'nextUp': _take(home.nextUp),
+        // The label rows as one: which title is in which is the label's to say.
+        'labels': _take(labelled, labelled.length),
       },
       'views': allLibraries
           ? {

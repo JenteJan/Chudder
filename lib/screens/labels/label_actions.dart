@@ -1,0 +1,215 @@
+import 'package:flutter/material.dart';
+
+import 'package:auto_route/auto_route.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:iconsax_plus/iconsax_plus.dart';
+
+import 'package:chudder/models/item_base_model.dart';
+import 'package:chudder/models/labels/label_book.dart';
+import 'package:chudder/models/labels/label_contents.dart';
+import 'package:chudder/models/labels/media_label.dart';
+import 'package:chudder/providers/labels/label_items_provider.dart';
+import 'package:chudder/providers/labels/labels_provider.dart';
+import 'package:chudder/routes/auto_router.gr.dart';
+import 'package:chudder/screens/labels/label_picker.dart';
+import 'package:chudder/screens/labels/label_text.dart';
+import 'package:chudder/screens/shared/default_alert_dialog.dart';
+import 'package:chudder/screens/shared/fladder_notification_overlay.dart';
+import 'package:chudder/screens/shared/look_style.dart';
+import 'package:chudder/theme/button_look.dart';
+import 'package:chudder/util/action_site.dart';
+import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
+import 'package:chudder/util/localization_helper.dart';
+import 'package:chudder/widgets/shared/ensure_visible.dart';
+import 'package:chudder/widgets/shared/look_action_row.dart';
+import 'package:chudder/widgets/shared/look_button.dart';
+import 'package:chudder/widgets/shared/look_choice_chips.dart';
+import 'package:chudder/widgets/shared/look_tile.dart';
+
+/// The label whose titles are shown under here, for their menus to offer
+/// taking them out of it.
+class LabelScope extends InheritedWidget {
+  const LabelScope({required this.id, required super.child, super.key});
+
+  final String id;
+
+  static String? of(BuildContext context) => context.getInheritedWidgetOfExactType<LabelScope>()?.id;
+
+  @override
+  bool updateShouldNotify(LabelScope oldWidget) => oldWidget.id != id;
+}
+
+/// Puts [target] in [label] or takes it out, on this device at once and on
+/// the others a moment later. Returns what undoes it.
+VoidCallback setLabelled(ProviderContainer container, String label, LabelTarget target, {required bool inside}) {
+  final item = target.item ?? container.read(labelItemsProvider).items[target.id];
+  if (inside && item != null) container.read(labelItemsProvider.notifier).seed([item], refresh: true);
+  return container
+      .read(labelsProvider.notifier)
+      .setItems(
+        label,
+        [target.id],
+        inside: inside,
+        seen: {if (item?.userData.played ?? false) target.id},
+        titles: {
+          target.id: LabelTitle.of(
+            name: target.name,
+            year: item?.overview.productionYear,
+            series: target.ofShow || item?.type == FladderItemType.series,
+          ),
+        },
+      );
+}
+
+/// [setLabelled], and a word about it with the way back. A remote cannot
+/// reach a button in a toast; there the menu it came from does the same.
+void toggleLabel(BuildContext context, String label, LabelTarget target, {required bool inside}) {
+  final site = ActionSite.of(context);
+  final remote = AdaptiveLayout.inputDeviceOf(context) == InputDevice.dPad;
+  final name = site.container.read(labelsProvider).label(label)?.titleIn(site.l10n) ?? site.l10n.labelWatchLater;
+  final undo = setLabelled(site.container, label, target, inside: inside);
+  FladderSnack.show(
+    inside ? site.l10n.labelAddedTo(name) : site.l10n.labelRemovedFrom(name),
+    context: site.context,
+    tag: LabelScope,
+    actionLabel: remote ? null : (inside ? site.l10n.labelOthers : site.l10n.labelUndo),
+    onActionPressed: remote ? null : (inside ? () => showLabelPicker(site.context, target) : undo),
+  );
+}
+
+/// Deletes [label] and offers the way back; a remote is asked first, as it
+/// has no way to a toast's button. Says whether it is gone.
+Future<bool> deleteLabel(BuildContext context, MediaLabel label) async {
+  final site = ActionSite.of(context);
+  final name = label.titleIn(site.l10n);
+  final labels = site.container.read(labelsProvider.notifier);
+  final remote = AdaptiveLayout.inputDeviceOf(context) == InputDevice.dPad;
+  if (remote) {
+    var sure = false;
+    await showDefaultAlertDialog(
+      context,
+      site.l10n.labelDeleteTitle(name),
+      site.l10n.labelDeleteBody,
+      (dialog) {
+        sure = true;
+        Navigator.of(dialog).pop();
+      },
+      site.l10n.delete,
+      (dialog) => Navigator.of(dialog).pop(),
+      site.l10n.labelKeepIt,
+    );
+    if (!sure) return false;
+  }
+  labels.delete(label.id);
+  FladderSnack.show(
+    site.l10n.labelDeleted(name),
+    context: site.context,
+    tag: LabelScope,
+    actionLabel: remote ? null : site.l10n.labelUndo,
+    onActionPressed: remote ? null : () => labels.restore(label.id),
+  );
+  return true;
+}
+
+/// The labels in an item's menu: Watch later with its tick, the list of all
+/// of them, and - in a label's own row or page - the way out of that one.
+class LabelMenuRows extends ConsumerWidget {
+  const LabelMenuRows({required this.target, required this.opener, this.scope, super.key});
+
+  final LabelTarget target;
+
+  /// Where the menu was opened, which is still there once it has closed.
+  final BuildContext opener;
+
+  /// The label the item was found in.
+  final String? scope;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final labels = ref.watch(labelsOfItemProvider(target.id));
+    final later = labels.any((label) => label.isWatchLater);
+    final watchLater = ref.watch(labelsProvider.select((book) => book.label(kWatchLaterId)));
+    final others = labels.where((label) => !label.isWatchLater).toList();
+    final here = scope == null || scope == kWatchLaterId
+        ? null
+        : others.where((label) => label.id == scope).firstOrNull;
+    void close(VoidCallback then) {
+      Navigator.of(context).pop();
+      if (opener.mounted) then();
+    }
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (watchLater != null)
+          LookActionRow(
+            title: watchLater.title(context),
+            leading: Icon(later ? watchLater.boldIcon : watchLater.lineIcon),
+            autofocus: AdaptiveLayout.inputDeviceOf(context) == InputDevice.dPad,
+            subtitle: target.ofShow ? context.localized.labelForShow : null,
+            trailing: LookStateMark(kind: LookMarkKind.checkbox, value: later),
+            onTap: () => close(() => toggleLabel(opener, kWatchLaterId, target, inside: !later)),
+          ),
+        LookActionRow(
+          title: context.localized.labelsTitle,
+          leading: const Icon(IconsaxPlusLinear.tag),
+          subtitle: others.isEmpty ? null : others.map((label) => label.title(context)).join(', '),
+          chevron: true,
+          onTap: () => close(() => showLabelPicker(opener, target)),
+        ),
+        if (here != null)
+          LookActionRow(
+            title: context.localized.labelRemoveFrom(here.title(context)),
+            leading: const Icon(IconsaxPlusLinear.tag_cross),
+            onTap: () => close(() => toggleLabel(opener, here.id, target, inside: false)),
+          ),
+        const Divider(),
+      ],
+    );
+  }
+}
+
+/// Watch later on a film's or a show's own page, beside its play button.
+class WatchLaterButton extends ConsumerWidget {
+  const WatchLaterButton({required this.target, super.key});
+
+  final LabelTarget target;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final label = ref.watch(labelsProvider.select((book) => book.label(kWatchLaterId)));
+    if (label == null) return const SizedBox.shrink();
+    final on = ref.watch(labelsProvider.select((book) => book.contains(kWatchLaterId, target.id)));
+    return LookButton(
+      role: LookRole.secondary,
+      toggled: on,
+      tooltip: label.title(context),
+      height: lookActionHeight,
+      width: lookActionHeight,
+      padding: EdgeInsets.zero,
+      onFocusChanged: (focused) {
+        if (focused) context.ensureVisible(alignment: 1.0);
+      },
+      onTap: () => toggleLabel(context, kWatchLaterId, target, inside: !on),
+      onLongPress: () => showLabelPicker(context, target),
+      child: Icon(on ? label.boldIcon : label.lineIcon, size: lookActionIconSize),
+    );
+  }
+}
+
+/// [labels] as chips to their pages. Watch later is not among them: its
+/// button says it already.
+List<Widget> labelChips(BuildContext context, List<MediaLabel> labels) => [
+  for (final label in labels)
+    if (!label.isWatchLater)
+      LookChip(
+        key: ValueKey('label-${label.id}'),
+        icon: Icon(label.boldIcon),
+        label: Text(label.title(context)),
+        onFocusChanged: (focused) {
+          if (focused) context.ensureVisible();
+        },
+        onTap: () => context.router.push(LabelRoute(labelId: label.id)),
+      ),
+];

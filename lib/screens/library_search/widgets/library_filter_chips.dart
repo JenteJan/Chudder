@@ -270,7 +270,7 @@ class _LibraryFilterChipsState extends ConsumerState<LibraryFilterChips> {
         _HeldChip(label: Text(context.localized.studio(2))),
       if (librarySearchResults.filters.tags.isNotEmpty)
         CategoryChip<String>(
-          label: Text(context.localized.label(librarySearchResults.filters.tags.length)),
+          label: Text(context.localized.tag(librarySearchResults.filters.tags.length)),
           activeIcon: Icons.label_rounded,
           items: librarySearchResults.filters.tags,
           searchable: true,

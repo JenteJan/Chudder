@@ -2,7 +2,6 @@
 // silent, never taken out of a label because it did not know them, and shown
 // in the label's own order.
 
-import 'dart:async';
 
 import 'package:chopper/chopper.dart' as chopper;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -14,7 +13,6 @@ import 'package:chudder/models/account_model.dart';
 import 'package:chudder/models/credentials_model.dart';
 import 'package:chudder/models/item_base_model.dart';
 import 'package:chudder/models/items/item_shared_models.dart';
-import 'package:chudder/models/labels/label_book.dart';
 import 'package:chudder/models/labels/label_contents.dart';
 import 'package:chudder/models/labels/media_label.dart';
 import 'package:chudder/providers/api_provider.dart';
@@ -54,6 +52,7 @@ BaseItemDto film(String id, {String? name, bool played = false, int year = 2000,
 
 class _Service extends Fake implements JellyService {
   _Service(this.ref, this.library);
+  @override
   final Ref ref;
   final _Library library;
 
@@ -125,7 +124,7 @@ class _NoStorage implements LabelsStorage {
   Future<void> delete(String owner) async {}
 }
 
-late _Library library;
+late _Library library; // ignore: library_private_types_in_public_api
 late ProviderContainer container;
 
 LabelsNotifier get labels => container.read(labelsProvider.notifier);
@@ -165,7 +164,7 @@ void main() {
 
   test('every row on Home goes in one request, each title once', () async {
     library.add(0, 20);
-    final other = labels.create('Samen')!;
+    final other = labels.create('Samen');
     labels.setItems(kWatchLaterId, ['f1', 'f2', 'f3'], inside: true);
     labels.setItems(other, ['f2', 'f3', 'f4'], inside: true);
     container.listen(homeLabelsProvider, (_, _) {});
@@ -179,7 +178,7 @@ void main() {
 
   test('a tap changes the row of its label and no other', () async {
     library.add(0, 20);
-    final other = labels.create('Samen')!;
+    final other = labels.create('Samen');
     labels.setItems(kWatchLaterId, ['f1'], inside: true);
     labels.setItems(other, ['f2'], inside: true);
     var home = 0, mine = 0, theirs = 0;
@@ -231,7 +230,7 @@ void main() {
 
   test('watched leaves Watch later in the same moment, and stays in others', () async {
     library.add(0, 3);
-    final other = labels.create('Samen')!;
+    final other = labels.create('Samen');
     labels.setItems(kWatchLaterId, ['f0', 'f1'], inside: true);
     labels.setItems(other, ['f0', 'f1'], inside: true);
     container.listen(labelContentsProvider(whole(kWatchLaterId)), (_, _) {});

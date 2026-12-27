@@ -7,9 +7,11 @@ import 'package:iconsax_plus/iconsax_plus.dart';
 
 import 'package:chudder/models/item_base_model.dart';
 import 'package:chudder/models/items/item_shared_models.dart';
+import 'package:chudder/models/labels/label_contents.dart';
 import 'package:chudder/providers/item_membership_provider.dart';
 import 'package:chudder/providers/user_provider.dart';
 import 'package:chudder/screens/collections/add_to_collection.dart';
+import 'package:chudder/screens/labels/label_actions.dart';
 import 'package:chudder/screens/playlists/add_to_playlists.dart';
 import 'package:chudder/theme/button_look.dart';
 import 'package:chudder/util/favourite_prompt.dart';
@@ -68,6 +70,9 @@ Future<void> showItemActionsSheet(
     all.where((action) => !(action is ItemActionButton && _stateKinds.contains(action.kind))),
   );
 
+  final labelled = item.galleryItem ? null : LabelTarget.of(item);
+  final scope = LabelScope.of(context);
+
   // Only a button pressed in the sheet itself leaves the page behind stale;
   // the list's own entries reload it when they are done.
   final changed = <ItemActions>{};
@@ -92,6 +97,7 @@ Future<void> showItemActionsSheet(
               showPlaylist: showPlaylist,
             ),
           ),
+        if (labelled != null) LabelMenuRows(target: labelled, opener: context, scope: scope),
         ...rest.listTileItems(sheet, useIcons: true),
       ],
     ),

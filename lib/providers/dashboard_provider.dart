@@ -25,6 +25,7 @@ import 'package:chudder/providers/connectivity_provider.dart';
 import 'package:chudder/providers/hidden_series_provider.dart';
 import 'package:chudder/providers/home_snapshot_provider.dart';
 import 'package:chudder/providers/items/item_prefetch_provider.dart';
+import 'package:chudder/providers/labels/label_items_provider.dart';
 import 'package:chudder/providers/library_cache/library_cache.dart';
 import 'package:chudder/providers/sync_provider.dart';
 import 'package:chudder/providers/live_tv_provider.dart';
@@ -380,11 +381,13 @@ class DashboardNotifier extends StateNotifier<HomeModel> {
     final information = _ignoreFailure(ref.read(userProvider.notifier).updateInformation());
     final views = _ignoreFailure(ref.read(viewsProvider.notifier).fetchViews());
     final rows = fetchNextUpAndResume();
+    final labels = _ignoreFailure(ref.read(labelItemsProvider.notifier).refreshHome());
     // Not awaited. The genre and suggestion rows are the slowest thing on the
     // page and sit under everything else, so the refresh is done without them
     // and they arrive when they arrive.
     fetchBrowseRows().ignore();
     await information;
+    await labels;
     await views;
     await rows;
   }
@@ -441,6 +444,8 @@ class DashboardNotifier extends StateNotifier<HomeModel> {
       );
     }
     state = next;
+    // Shown as they were, and asked for again: what they say may have changed.
+    ref.read(labelItemsProvider.notifier).seed(row('labels'), refresh: true);
   }
 
   static Future<void> _ignoreFailure(Future<Object?> request) async {

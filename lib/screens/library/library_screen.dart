@@ -310,7 +310,14 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> with SingleTicker
                                   icon: const Icon(IconsaxPlusLinear.grid_2),
                                   child: Text(context.localized.showFullLibrary),
                                 ),
+                                const SizedBox(width: 8),
                               ],
+                              LookButton(
+                                role: LookRole.secondary,
+                                onTap: () => context.pushRoute(const LabelsRoute()),
+                                icon: const Icon(IconsaxPlusLinear.tag),
+                                child: Text(context.localized.labelsMine),
+                              ),
                               if (!offline && canScan) ...[
                                 const Padding(
                                   padding: EdgeInsets.symmetric(horizontal: 4.0),

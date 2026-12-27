@@ -180,6 +180,13 @@ class LabelBook {
         .toList();
   }
 
+  /// How many days a deleted label can still be put back.
+  int daysLeft(String label, DateTime now) {
+    final at = _int(records[label]?[LabelFields.deleted]?.value) ?? 0;
+    final until = DateTime.fromMillisecondsSinceEpoch(at).add(kLabelRestorePeriod);
+    return (until.difference(now).inMinutes / Duration.minutesPerDay).ceil().clamp(1, kLabelRestorePeriod.inDays);
+  }
+
   /// The label called [name], but for [except]: "kerst" and "Kérst" are one.
   /// [watchLater] is what that one is called in the app's language.
   MediaLabel? named(String name, {required String watchLater, String? except}) {

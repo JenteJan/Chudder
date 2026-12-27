@@ -146,17 +146,18 @@ class LabelContents {
     _ => const Duration(days: 999),
   };
 
-  /// The title to put at the top today: one of those not watched yet, with a
-  /// picture. Another one every day, the same one on every device.
-  ItemBaseModel? pick(DateTime now, {bool Function(ItemBaseModel item)? where}) {
+  /// The titles to put at the top today, the first one first: those not
+  /// watched yet, with a picture. Another order every day, the same one on
+  /// every device.
+  List<ItemBaseModel> picks(DateTime now) {
     final fit = [
       for (final item in items)
-        if ((item.images?.backDrop?.isNotEmpty ?? false) && (where?.call(item) ?? true)) item,
+        if (item.images?.backDrop?.isNotEmpty ?? false) item,
     ];
     final fresh = fit.where((item) => !item.userData.played).toList();
     final from = fresh.isNotEmpty ? fresh : fit;
-    if (from.isEmpty) return null;
-    return from.reduce((a, b) => _dailyPlace(a.id, now) <= _dailyPlace(b.id, now) ? a : b);
+    final place = {for (final item in from) item.id: _dailyPlace(item.id, now)};
+    return from..sort((a, b) => place[a.id]!.compareTo(place[b.id]!));
   }
 
   /// Where [id] comes on the day of [now], the same on every device.

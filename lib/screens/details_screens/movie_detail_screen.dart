@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:iconsax_plus/iconsax_plus.dart';
 
 import 'package:chudder/models/item_base_model.dart';
+import 'package:chudder/models/labels/label_contents.dart';
 import 'package:chudder/providers/items/movie_details_prefetch_provider.dart';
 import 'package:chudder/providers/items/shown_details_provider.dart';
 import 'package:chudder/providers/items/movies_details_provider.dart';
@@ -16,6 +17,7 @@ import 'package:chudder/screens/details_screens/components/item_toggle_buttons.d
 import 'package:chudder/screens/details_screens/components/overview_header.dart';
 import 'package:chudder/screens/details_screens/components/ratings_row.dart';
 import 'package:chudder/screens/seerr/widgets/seerr_poster_row.dart';
+import 'package:chudder/screens/labels/label_actions.dart';
 import 'package:chudder/screens/shared/detail_scaffold.dart';
 import 'package:chudder/screens/shared/media/chapter_row.dart';
 import 'package:chudder/screens/shared/media/components/media_play_button.dart';
@@ -206,6 +208,11 @@ class _ItemDetailScreenState extends ConsumerState<MovieDetailScreen> {
                           startPosition: restart ? Duration.zero : null,
                         );                      },
                     ),
+                    centerButtons: switch (LabelTarget.of(details)) {
+                      final target? => WatchLaterButton(target: target),
+                      _ => null,
+                    },
+                    labelled: LabelTarget.of(details),
                     menuButton: SubtleIconButton(
                       tooltip: detailsContext.localized.moreOptions,
                       // Not "show details": this is the page it opens.

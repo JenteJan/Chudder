@@ -164,9 +164,10 @@ class LabelItems extends Notifier<LabelItemsState> {
     await _flush();
   }
 
-  /// Every title now in a row on Home, asked for again.
+  /// Every title now in a row on Home, asked for again - and those the server
+  /// did not have, which may be back.
   Future<void> refreshHome() {
-    final ids = _onHome();
+    final ids = {..._onHome(), ...state.missing};
     return ids.isEmpty ? Future.value() : refresh(ids);
   }
 
@@ -186,8 +187,9 @@ class LabelItems extends Notifier<LabelItemsState> {
   }
 
   /// [items] are here already: the ones a label is given on a page that shows
-  /// them, last session's from Home's snapshot.
-  void seed(Iterable<ItemBaseModel> items) {
+  /// them, last session's from Home's snapshot. With [refresh] the server is
+  /// asked for them as well, without anybody waiting for it.
+  void seed(Iterable<ItemBaseModel> items, {bool refresh = false}) {
     final fresh = {
       for (final item in items)
         if (!state.items.containsKey(item.id)) item.id: item,
@@ -198,6 +200,14 @@ class LabelItems extends Notifier<LabelItemsState> {
       missing: state.missing.difference(fresh.keys.toSet()),
       failed: state.failed.difference(fresh.keys.toSet()),
     );
+    if (!refresh) return;
+    _queue.addAll(fresh.keys.where((id) => !_asked.contains(id)));
+    _plan();
+  }
+
+  /// [trim], if this is still there: for a page that is going.
+  void trimLater() {
+    if (ref.mounted) trim();
   }
 
   /// Lets go of titles nobody shows, once there are many: a page of a large

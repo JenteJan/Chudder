@@ -49,7 +49,7 @@ enum LabelSort {
 /// The icons a label is given, by the name they are kept under.
 const kLabelIcons = <String, (IconData line, IconData bold)>{
   'tag': (IconsaxPlusLinear.tag, IconsaxPlusBold.tag),
-  'clock_1': (IconsaxPlusLinear.clock_1, IconsaxPlusBold.clock_1),
+  'clock': (IconsaxPlusLinear.clock, IconsaxPlusBold.clock),
   'coffee': (IconsaxPlusLinear.coffee, IconsaxPlusBold.coffee),
   'people': (IconsaxPlusLinear.people, IconsaxPlusBold.people),
   'lovely': (IconsaxPlusLinear.lovely, IconsaxPlusBold.lovely),
@@ -91,7 +91,7 @@ class MediaLabel {
     return MediaLabel(
       id: id,
       name: name is String && name.isNotEmpty ? name : (later ? null : id),
-      icon: icon is String && kLabelIcons.containsKey(icon) ? icon : (later ? 'clock_1' : 'tag'),
+      icon: icon is String && kLabelIcons.containsKey(icon) ? icon : (later ? 'clock' : 'tag'),
       onHome: fields[LabelFields.onHome]?.value != false,
       watched: LabelWatched.of(fields[LabelFields.watched]?.value) ?? (later ? LabelWatched.hide : LabelWatched.keep),
       sort: LabelSort.of(fields[LabelFields.sort]?.value),

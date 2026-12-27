@@ -16,6 +16,7 @@ import 'package:chudder/models/library_search/library_search_options.dart';
 import 'package:chudder/models/recommended_model.dart';
 import 'package:chudder/models/settings/home_settings_model.dart';
 import 'package:chudder/models/view_model.dart';
+import 'package:chudder/providers/labels/label_items_provider.dart';
 import 'package:chudder/providers/cast_lately_provider.dart';
 import 'package:chudder/providers/dashboard_mode_provider.dart';
 import 'package:chudder/providers/settled_offline_provider.dart';
@@ -31,6 +32,7 @@ import 'package:chudder/screens/dashboard/home_banner_widget.dart';
 import 'package:chudder/screens/dashboard/home_refresh.dart';
 import 'package:chudder/screens/dashboard/music_dashboard_screen.dart';
 import 'package:chudder/screens/home_screen.dart';
+import 'package:chudder/screens/labels/label_row.dart';
 import 'package:chudder/screens/shared/media/poster_row.dart';
 import 'package:chudder/screens/shared/nested_scaffold.dart';
 import 'package:chudder/screens/shared/nested_sliver_appbar.dart';
@@ -189,17 +191,19 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
         for (final view in views) view.recentlyAdded,
       ])
         for (final item in items) item.id,
+      ...ref.read(labelItemsProvider).items.keys,
     ]);
   }
 
   /// The rows a change in the libraries can move - the Latest rows of the
-  /// libraries it is in, Continue and Next up - and not the rest of
+  /// libraries it is in, Continue, Next up and the labels - and not the rest of
   /// [_refreshHome]: the account, the banner and the genre and suggestion rows
   /// stay as they are.
   Future<void> _refreshForLibraryChange(LibraryChange change) async {
     await Future.wait([
       ref.read(viewsProvider.notifier).fetchLatestFor(change).then<void>((_) {}, onError: (_) {}),
       ref.read(dashboardProvider.notifier).fetchNextUpAndResume().then<void>((_) {}, onError: (_) {}),
+      ref.read(labelItemsProvider.notifier).refreshHome().then<void>((_) {}, onError: (_) {}),
     ]);
   }
 
@@ -327,7 +331,11 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
           _ => dashboardData.continueLoaded,
         };
     final showContinue = _holdOver || bannerSettled;
-    final showLatest = _holdOver || (bannerSettled && dashboardData.continueLoaded);
+    // A row of its own under those for each label with something in it. The
+    // rows below wait until it is known which those are.
+    final showLabels = _holdOver || (bannerSettled && dashboardData.continueLoaded);
+    final labels = ref.watch(homeLabelsProvider);
+    final showLatest = _holdOver || (showLabels && labels.settled);
     final showBrowse = _holdOver || (showLatest && (viewsLoaded || offline));
 
     // Only the rows of things to carry on with. Music and books keep their
@@ -460,6 +468,9 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                       label: context.localized.dashboardContinueWatching,
                       posters: combined,
                     ),
+                  if (showLabels)
+                    for (final id in labels.ids)
+                      LabelRow(key: ValueKey('row-label-$id'), id: id, contentPadding: padding),
                   // Under the rows to carry on with rather than over them: the
                   // channels and what is on them now are the slowest thing on
                   // the page, and arriving last at the top they pushed
@@ -572,6 +583,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                   homeCarouselItems.isEmpty &&
                   combined.isEmpty &&
                   allResume.isEmpty &&
+                  labels.ids.isEmpty &&
                   dashboardData.nextUp.isEmpty)
                 SliverFillRemaining(
                   hasScrollBody: false,
