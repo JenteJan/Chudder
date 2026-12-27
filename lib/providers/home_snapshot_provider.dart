@@ -20,6 +20,8 @@ import 'package:chudder/models/views_model.dart';
 import 'package:chudder/providers/connectivity_provider.dart';
 import 'package:chudder/providers/dashboard_provider.dart';
 import 'package:chudder/providers/labels/label_items_provider.dart';
+import 'package:chudder/providers/labels/labels_provider.dart';
+import 'package:chudder/providers/library_cache/library_cache.dart';
 import 'package:chudder/providers/user_provider.dart';
 import 'package:chudder/providers/views_provider.dart';
 
@@ -120,6 +122,7 @@ class HomeSnapshot with SnapshotItems {
     required this.views,
     required this.dashboardViews,
     required this.latest,
+    this.labelRows = const {},
   });
 
   final String owner;
@@ -144,6 +147,9 @@ class HomeSnapshot with SnapshotItems {
 
   /// Each library's Latest row.
   final Map<String, List<String>> latest;
+
+  /// The rows of the labels that fill themselves by filters, by label.
+  final Map<String, List<String>> labelRows;
 
   static HomeSnapshot? decode(String text, {String? owner}) {
     try {
@@ -195,6 +201,10 @@ class HomeSnapshot with SnapshotItems {
         dashboardViews: _ids(views['dashboard']),
         latest: {
           for (final entry in latest.entries) entry.key: _ids(entry.value),
+        },
+        labelRows: {
+          for (final entry in _map(home['labelRows']).entries)
+            entry.key: _ids(entry.value),
         },
       );
     } catch (_) {
@@ -450,10 +460,37 @@ class HomeSnapshotStore {
   }
 
   /// What the label rows show, row by row.
-  List<ItemBaseModel> _labelled() => [
+  Map<String, List<ItemBaseModel>> _labelled() => {
     for (final id in ref.read(homeLabelsProvider).ids)
-      ...?ref.read(labelContentsProvider((id: id, row: true)))?.items,
-  ];
+      id: ?ref.read(labelContentsProvider((id: id, row: true)))?.items,
+  };
+
+  /// The labels among [rows] that fill themselves by filters. Those come from
+  /// the libraries on the device: what is written of each title does as well.
+  Set<String> _filtered(
+    Map<String, List<ItemBaseModel>> rows,
+    Map<String, BaseItemDto> fresh,
+  ) {
+    final book = ref.read(labelsProvider);
+    final filtered = {
+      for (final id in rows.keys)
+        if (book.label(id)?.rule != null) id,
+    };
+    for (final id in filtered) {
+      for (final item in rows[id]!) {
+        if (fresh.containsKey(item.id) || _encoded.containsKey(item.id)) {
+          continue;
+        }
+        if (ref.read(libraryCacheProvider).entryFor(item.id) case (
+          final list,
+          _,
+        )) {
+          fresh[item.id] = list.dtosOf([item.id]).first;
+        }
+      }
+    }
+    return filtered;
+  }
 
   /// What the server said about things that may be on Home.
   void remember(Iterable<BaseItemDto>? items) {
@@ -545,7 +582,13 @@ class HomeSnapshotStore {
     final layout = _Layout(
       (id) => fresh.containsKey(id) || _encoded.containsKey(id),
     );
-    final described = layout.describe(home, views, _labelled());
+    final labelled = _labelled();
+    final described = layout.describe(
+      home,
+      views,
+      labelled,
+      _filtered(labelled, fresh),
+    );
 
     final encoded = await encodeSnapshotItemsBetweenFrames(
       layout.used.where(fresh.containsKey),
@@ -632,7 +675,12 @@ class _Layout {
           ).toJson(),
   ];
 
-  Map<String, Object?> describe(HomeModel home, ViewsModel views, List<ItemBaseModel> labelled) {
+  Map<String, Object?> describe(
+    HomeModel home,
+    ViewsModel views,
+    Map<String, List<ItemBaseModel>> labelled,
+    Set<String> filtered,
+  ) {
     // The libraries themselves first: without them there are no Latest rows
     // to put anything in. They do not count towards the things.
     final libraries = [
@@ -671,7 +719,13 @@ class _Layout {
     homePart['suggestions'] = _rows(home.suggestions);
     homePart['genres'] = _rows(home.genres);
     // The label rows as one: which title is in which is the label's to say.
-    homePart['labels'] = _take(labelled, labelled.length);
+    // Only of those with filters it is kept, as working that out takes a
+    // while.
+    final titles = labelled.values.expand((row) => row).toList();
+    homePart['labels'] = _take(titles, titles.length);
+    homePart['labelRows'] = {
+      for (final id in filtered) id: _take(labelled[id]!, labelled[id]!.length),
+    };
     return described;
   }
 }

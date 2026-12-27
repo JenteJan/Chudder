@@ -16,6 +16,7 @@ import 'package:chudder/providers/cultures_provider.dart';
 import 'package:chudder/providers/language_index_provider.dart';
 import 'package:chudder/providers/library_search_provider.dart';
 import 'package:chudder/providers/watched_languages_provider.dart';
+import 'package:chudder/screens/library_search/widgets/library_label_chip.dart';
 import 'package:chudder/screens/seerr/widgets/seerr_filter_dialogs.dart';
 import 'package:chudder/screens/shared/chips/category_chip.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
@@ -26,6 +27,7 @@ import 'package:chudder/util/map_bool_helper.dart';
 import 'package:chudder/widgets/navigation_scaffold/components/navigation_body.dart';
 import 'package:chudder/widgets/shared/anchored_popover.dart';
 import 'package:chudder/widgets/shared/button_group.dart';
+import 'package:chudder/widgets/shared/ensure_visible.dart';
 import 'package:chudder/widgets/shared/look_choice_chips.dart';
 import 'package:chudder/widgets/shared/look_icon_button.dart';
 
@@ -149,6 +151,12 @@ class _LibraryFilterChipsState extends ConsumerState<LibraryFilterChips> {
     ];
   }
 
+  /// Films and shows are what a label holds and what is given a score.
+  static bool _hasTitles(LibrarySearchModel results) =>
+      results.folderOverwrite.isNotEmpty ||
+      results.views.included.isEmpty ||
+      results.views.included.any((view) => _languageLibraries.contains(view.collectionType));
+
   @override
   Widget build(BuildContext context) {
     final uniqueKey = widget.key ?? UniqueKey();
@@ -184,6 +192,10 @@ class _LibraryFilterChipsState extends ConsumerState<LibraryFilterChips> {
           selected: librarySearchResults.searchKind,
           onChanged: libraryProvider.setSearchKind,
         ),
+      if (_hasTitles(librarySearchResults))
+        // Searching labels, the chip before this one is called the same.
+        if (librarySearchResults.searchKind != SearchKind.labels)
+          LibraryLabelChip(libraryProvider: libraryProvider, results: librarySearchResults),
       if (librarySearchResults.folderOverwrite.isEmpty)
         CategoryChip(
           label: Text(context.localized.library(2)),
@@ -248,6 +260,8 @@ class _LibraryFilterChipsState extends ConsumerState<LibraryFilterChips> {
           libraryProvider.setFavourites(newValue);
         },
       ),
+      if (_hasTitles(librarySearchResults))
+        LibraryScoreChip(libraryProvider: libraryProvider, filters: librarySearchResults.filters),
       if (librarySearchResults.filters.years.isNotEmpty)
         _YearChip(
           libraryProvider: libraryProvider,
@@ -338,9 +352,32 @@ class _LibraryFilterChipsState extends ConsumerState<LibraryFilterChips> {
       policy: GlobalFallbackTraversalPolicy(),
       // Each its own chip, apart: welded into one track the toggles and the
       // drop-downs were one strip of look-alike cells.
-      child: Row(spacing: 8, children: chips),
+      child: Row(
+        spacing: 8,
+        children: AdaptiveLayout.inputDeviceOf(context) == InputDevice.dPad
+            ? [for (final chip in chips) _ShownWhole(child: chip)]
+            : chips,
+      ),
     );
   }
+}
+
+/// A chip a remote is on, clear of the row's edges: scrolled only just into
+/// view, the edge cut its focus mark off.
+class _ShownWhole extends StatelessWidget {
+  const _ShownWhole({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Focus(
+    canRequestFocus: false,
+    skipTraversal: true,
+    onFocusChange: (focused) {
+      if (focused) context.ensureVisible(onlyNearest: true);
+    },
+    child: child,
+  );
 }
 
 /// The place of a filter chip whose list is still on its way from the

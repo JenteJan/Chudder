@@ -46,11 +46,11 @@ List<String> _ranked(List<_Pill> pills, String query) =>
 void main() {
   group('search for: the options a page offers', () {
     test('the Search tab with Seerr: every kind', () {
-      expect(searchKindsFor((people: true, studios: true, discover: true)), SearchKind.values);
+      expect(searchKindsFor((people: true, studios: true, labels: true, discover: true)), SearchKind.values);
     });
 
     test('no Seerr: no Discover', () {
-      expect(searchKindsFor((people: true, studios: true, discover: false)), [
+      expect(searchKindsFor((people: true, studios: true, labels: false, discover: false)), [
         SearchKind.all,
         SearchKind.titles,
         SearchKind.people,
@@ -59,7 +59,7 @@ void main() {
     });
 
     test('a library: no Studios row, so no Studios', () {
-      expect(searchKindsFor((people: true, studios: false, discover: true)), [
+      expect(searchKindsFor((people: true, studios: false, labels: false, discover: true)), [
         SearchKind.all,
         SearchKind.titles,
         SearchKind.people,
@@ -68,7 +68,7 @@ void main() {
     });
 
     test('a library with its kinds ticked: no People row either', () {
-      expect(searchKindsFor((people: false, studios: false, discover: false)), [SearchKind.all, SearchKind.titles]);
+      expect(searchKindsFor((people: false, studios: false, labels: false, discover: false)), [SearchKind.all, SearchKind.titles]);
     });
 
     test('only everything and titles ask for the titles', () {

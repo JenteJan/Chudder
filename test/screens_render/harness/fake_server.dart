@@ -892,7 +892,7 @@ class ScreenFakeApi implements JellyfinOpenApi {
         !sorts.contains(ItemSortBy.runtime) &&
         ![
           #ids, #searchTerm, #isFavorite, #isPlayed, #filters, #genres, #genreIds, #studioIds, #years, #tags, //
-          #officialRatings, #personIds,
+          #officialRatings, #personIds, #minCommunityRating, #minCriticRating, #studios,
         ].any(given);
   }
 
@@ -941,6 +941,14 @@ class ScreenFakeApi implements JellyfinOpenApi {
     if (studioIds != null && studioIds.isNotEmpty) {
       items = items.where((i) => i.studios?.any((s) => studioIds.contains(s.id)) ?? false).toList();
     }
+    final studios = a[#studios] as List<String>?;
+    if (studios != null && studios.isNotEmpty) {
+      items = items.where((i) => i.studios?.any((s) => studios.contains(s.name)) ?? false).toList();
+    }
+    final score = a[#minCommunityRating] as double?;
+    if (score != null) items = items.where((i) => (i.communityRating ?? 0) >= score).toList();
+    final critics = a[#minCriticRating] as double?;
+    if (critics != null) items = items.where((i) => (i.criticRating ?? 0) >= critics).toList();
     final ratings = a[#officialRatings] as List<String>?;
     if (ratings != null && ratings.isNotEmpty) {
       items = items.where((i) => ratings.contains(i.officialRating)).toList();

@@ -26,6 +26,7 @@ import 'package:chudder/providers/hidden_series_provider.dart';
 import 'package:chudder/providers/home_snapshot_provider.dart';
 import 'package:chudder/providers/items/item_prefetch_provider.dart';
 import 'package:chudder/providers/labels/label_items_provider.dart';
+import 'package:chudder/providers/labels/label_matches_provider.dart';
 import 'package:chudder/providers/library_cache/library_cache.dart';
 import 'package:chudder/providers/sync_provider.dart';
 import 'package:chudder/providers/live_tv_provider.dart';
@@ -405,7 +406,8 @@ class DashboardNotifier extends StateNotifier<HomeModel> {
     if (ref.read(connectivityStatusProvider) == ConnectionState.offline) return;
     final generation = _generation;
     _snapshot.restore().then((snapshot) {
-      if (snapshot == null || !mounted || generation != _generation) return;
+      if (!mounted) return;
+      if (snapshot == null || generation != _generation) return ref.read(labelRememberedProvider.notifier).set(const {});
       if (ref.read(connectivityStatusProvider) == ConnectionState.offline) return;
       // The libraries and their Latest rows, and the rows above them, in the
       // same frame: the page is drawn once, whole.
@@ -446,6 +448,7 @@ class DashboardNotifier extends StateNotifier<HomeModel> {
     state = next;
     // Shown as they were, and asked for again: what they say may have changed.
     ref.read(labelItemsProvider.notifier).seed(row('labels'), refresh: true);
+    ref.read(labelRememberedProvider.notifier).set(snapshot.labelRows);
   }
 
   static Future<void> _ignoreFailure(Future<Object?> request) async {

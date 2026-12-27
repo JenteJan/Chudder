@@ -53,7 +53,8 @@ extension LibrarySearchModelX on LibrarySearchModel {
   /// Whether a search is for people, studios or Discover rather than the
   /// titles: none of them are asked for then, nor anything only the titles
   /// need (see [SearchKind.showsTitles]).
-  bool get searchesOtherKind => searchKind.ownGrid && filters.searchQuery.trim().isNotEmpty;
+  bool get searchesOtherKind =>
+      searchKind.ownGrid && (searchKind.showsWithoutQuery || filters.searchQuery.trim().isNotEmpty);
 
   int get totalItemCount {
     if (libraryItemCounts.isEmpty) return posters.length;

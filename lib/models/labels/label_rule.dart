@@ -1,0 +1,241 @@
+import 'dart:convert';
+
+import 'package:flutter/foundation.dart';
+
+import 'package:chudder/models/item_base_model.dart';
+import 'package:chudder/providers/library_cache/library_entry.dart' show cleanSearchText;
+
+/// What a rule asks of what has been watched.
+enum LabelRuleWatched { unwatched, started, watched }
+
+/// The filters a label fills itself by: a title is in when all of them fit,
+/// and of the genres, studios, tags and age ratings one is enough.
+///
+/// Kept as it is stored, so what a later version adds to a rule survives a
+/// change made in this one. Two rules that say the same are equal.
+@immutable
+class LabelRule {
+  LabelRule([Map<String, Object?> json = const {}])
+    : json = Map.unmodifiable({
+        for (final key in json.keys.toList()..sort())
+          if (!_blank(json[key])) key: json[key],
+      });
+
+  /// The rule stored as [value]; null for none, or one that asks nothing.
+  static LabelRule? read(Object? value) {
+    if (value is! Map) return null;
+    final rule = LabelRule({for (final entry in value.entries) '${entry.key}': entry.value});
+    return rule.isEmpty ? null : rule;
+  }
+
+  final Map<String, Object?> json;
+
+  static const _kind = 'k';
+  static const _libraries = 'b';
+  static const _genres = 'g';
+  static const _tags = 't';
+  static const _studios = 's';
+  static const _ages = 'o';
+  static const _from = 'y';
+  static const _to = 'z';
+  static const _score = 'r';
+  static const _critics = 'c';
+  static const _minutes = 'l';
+  static const _watched = 'w';
+  static const _favourite = 'f';
+  static const _text = 'q';
+
+  /// What narrows. Only films, or only one library, is no choice yet.
+  static const _narrowing = {
+    _genres, _tags, _studios, _ages, _from, _to, _score, _critics, _minutes, _watched, _favourite, _text, //
+  };
+
+  static bool _blank(Object? value) =>
+      value == null || value == false || value == '' || (value is List && value.isEmpty);
+
+  /// Whether it asks nothing, and so would let everything in.
+  bool get isEmpty => json.keys.every((key) => key == _kind || key == _libraries);
+
+  /// Whether there is something in it this version knows. A rule only a later
+  /// version understands lets nothing in here, rather than everything.
+  bool get understood => json.keys.any(_narrowing.contains);
+
+  /// Shows alone, films alone, or null for both.
+  bool? get series => switch (json[_kind]) {
+    'series' => true,
+    'movie' => false,
+    _ => null,
+  };
+
+  /// The libraries it looks in, by id; none for all of them.
+  List<String> get libraries => _strings(_libraries);
+  List<String> get genres => _strings(_genres);
+  List<String> get tags => _strings(_tags);
+  List<String> get studios => _strings(_studios);
+  List<String> get ages => _strings(_ages);
+  int? get from => _int(_from);
+  int? get to => _int(_to);
+
+  /// The least the audience gives it, out of ten.
+  double? get score => _double(_score);
+
+  /// The least Rotten Tomatoes gives it, in percent.
+  double? get critics => _double(_critics);
+  int? get minutes => _int(_minutes);
+  LabelRuleWatched? get watched => LabelRuleWatched.values.asNameMap()[json[_watched]];
+  bool get favourite => json[_favourite] == true;
+  String get text => json[_text] is String ? json[_text]! as String : '';
+
+  List<String> _strings(String key) => switch (json[key]) {
+    final List<Object?> list => list.whereType<String>().toList(),
+    _ => const [],
+  };
+  int? _int(String key) => json[key] is num ? (json[key]! as num).round() : null;
+  double? _double(String key) => json[key] is num ? (json[key]! as num).toDouble() : null;
+
+  /// 8 and 8.0 are one number, also where they are written out.
+  static num? _whole(num? value) => value != null && value == value.roundToDouble() ? value.toInt() : value;
+
+  LabelRule _with(Map<String, Object?> changes) => LabelRule({...json, ...changes});
+
+  LabelRule withSeries(bool? series) => _with({_kind: series == null ? null : (series ? 'series' : 'movie')});
+  LabelRule withLibraries(Iterable<String> ids) => _with({_libraries: ids.toList()});
+  LabelRule withGenres(Iterable<String> genres) => _with({_genres: genres.toList()});
+  LabelRule withTags(Iterable<String> tags) => _with({_tags: tags.toList()});
+  LabelRule withStudios(Iterable<String> studios) => _with({_studios: studios.toList()});
+  LabelRule withAges(Iterable<String> ages) => _with({_ages: ages.toList()});
+  LabelRule withYears(int? from, int? to) => _with({_from: from, _to: to});
+  LabelRule withScore(num? score) => _with({_score: _whole(score)});
+  LabelRule withCritics(num? percent) => _with({_critics: _whole(percent)});
+  LabelRule withMinutes(int? minutes) => _with({_minutes: minutes});
+  LabelRule withWatched(LabelRuleWatched? watched) => _with({_watched: watched?.name});
+  LabelRule withFavourite(bool favourite) => _with({_favourite: favourite});
+  LabelRule withText(String text) => _with({_text: text.trim()});
+
+  /// Says of each title whether it is in. To be used for many: what the rule
+  /// asks is read once.
+  bool Function(LabelFact title) get matcher {
+    if (!understood) return (_) => false;
+    final cleaned = <String, String>{};
+    String clean(String name) => cleaned[name] ??= cleanSearchText(name);
+    final series = this.series, from = this.from, to = this.to, score = this.score, critics = this.critics;
+    final minutes = this.minutes, watched = this.watched, favourite = this.favourite;
+    final genres = this.genres.map(clean).toSet();
+    final tags = this.tags.map(clean).toSet();
+    final studios = this.studios.map((studio) => studio.toLowerCase()).toSet();
+    final ages = this.ages.toSet();
+    final text = clean(this.text);
+
+    bool matches(LabelFact title) {
+      if (series != null && title.series != series) return false;
+      if (favourite && !title.favourite) return false;
+      if (switch (watched) {
+        LabelRuleWatched.unwatched => title.played,
+        LabelRuleWatched.started => title.played || !title.started,
+        LabelRuleWatched.watched => !title.played,
+        null => false,
+      }) {
+        return false;
+      }
+      if (score != null && (title.score ?? -1) < score) return false;
+      if (critics != null && (title.critics ?? -1) < critics) return false;
+      final year = title.year;
+      if (from != null && (year == null || year < from)) return false;
+      if (to != null && (year == null || year > to)) return false;
+      if (minutes != null) {
+        final length = title.runTime;
+        if (length == null || length <= Duration.zero || length > Duration(minutes: minutes, seconds: 59)) return false;
+      }
+      if (ages.isNotEmpty && !ages.contains(title.age)) return false;
+      if (genres.isNotEmpty && !title.genres.any((genre) => genres.contains(clean(genre)))) return false;
+      if (studios.isNotEmpty && !title.studios.any((studio) => studios.contains(studio.toLowerCase()))) return false;
+      if (tags.isNotEmpty && !title.tags.any((tag) => tags.contains(clean(tag)))) return false;
+      if (text.isNotEmpty && !cleanSearchText(title.name).contains(text)) return false;
+      return true;
+    }
+
+    return matches;
+  }
+
+  late final String _key = jsonEncode(json);
+
+  @override
+  bool operator ==(Object other) => other is LabelRule && other._key == _key;
+
+  @override
+  int get hashCode => _key.hashCode;
+}
+
+/// A title as far as a label goes by it. The card it is shown as is made only
+/// once it is on screen: a rule can match thousands.
+@immutable
+class LabelFact {
+  const LabelFact({
+    required this.id,
+    required this.source,
+    required this.model,
+    required this.name,
+    required this.sortName,
+    this.series = false,
+    this.year,
+    this.runTime,
+    this.score,
+    this.critics,
+    this.age,
+    this.genres = const [],
+    this.studios = const [],
+    this.tags = const [],
+    this.favourite = false,
+    this.played = false,
+    this.started = false,
+    this.lastPlayed,
+    this.added,
+  });
+
+  factory LabelFact.of(ItemBaseModel item) {
+    final overview = item.overview, user = item.userData;
+    return LabelFact(
+      id: item.id,
+      source: item,
+      model: () => item,
+      name: item.name,
+      sortName: (overview.sortName ?? item.name).toLowerCase(),
+      series: item.type == FladderItemType.series,
+      year: overview.productionYear ?? overview.yearAired,
+      runTime: overview.runTime,
+      score: overview.communityRating,
+      critics: overview.criticRating,
+      age: overview.parentalRating,
+      genres: overview.genres,
+      studios: [for (final studio in overview.studios) studio.name],
+      tags: overview.tags,
+      favourite: user.isFavourite,
+      played: user.played,
+      started: user.progress > 0 || user.playbackPositionTicks > 0,
+      lastPlayed: user.lastPlayed,
+      added: overview.dateAdded,
+    );
+  }
+
+  final String id;
+
+  /// What it was read from: the same source is the same title, unchanged.
+  final Object source;
+  final ItemBaseModel Function() model;
+  final String name;
+  final String sortName;
+  final bool series;
+  final int? year;
+  final Duration? runTime;
+  final double? score;
+  final double? critics;
+  final String? age;
+  final List<String> genres;
+  final List<String> studios;
+  final List<String> tags;
+  final bool favourite;
+  final bool played;
+  final bool started;
+  final DateTime? lastPlayed;
+  final DateTime? added;
+}

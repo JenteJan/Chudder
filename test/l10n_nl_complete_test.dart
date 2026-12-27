@@ -12,6 +12,10 @@ import 'package:flutter_test/flutter_test.dart';
 /// placeholders.
 const _sameInDutch = {
   'labelsTitle',
+  'labelsFound',
+  'labelFilters',
+  'filterScore',
+  'filterCriticsScore',
   'audio',
   'bazarrApiKeyWhere',
   'buttonLookSpotlight',

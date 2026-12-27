@@ -413,6 +413,8 @@ class JellyService {
           final year = overview?.productionYear ?? overview?.yearAired;
           if (year == null || !years.contains(year)) return false;
         }
+        if (minCommunityRating != null && (overview?.communityRating ?? -1) < minCommunityRating) return false;
+        if (minCriticRating != null && (overview?.criticRating ?? -1) < minCriticRating) return false;
 
         return true;
       }).toList();
@@ -551,6 +553,8 @@ class JellyService {
     List<String>? officialRatings,
     List<int>? years,
     List<String>? studioIds,
+    double? minCommunityRating,
+    double? minCriticRating,
     bool? isMissing,
     bool? isFavorite,
     bool? collapseBoxSetItems,
@@ -574,6 +578,8 @@ class JellyService {
         tags: tags,
         years: years,
         studioIds: studioIds,
+        minCommunityRating: minCommunityRating,
+        minCriticRating: minCriticRating,
         sortBy: sortBy,
         sortOrder: sortOrder,
       );
@@ -592,6 +598,8 @@ class JellyService {
           officialRatings: officialRatings,
           years: years,
           studioIds: studioIds,
+          minCommunityRating: minCommunityRating,
+          minCriticRating: minCriticRating,
           isMissing: isMissing,
           isFavorite: isFavorite,
           collapseBoxSetItems: collapseBoxSetItems,

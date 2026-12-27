@@ -27,16 +27,21 @@ class SliverPosterGrid extends ConsumerWidget {
   final String? name;
   final List<ItemBaseModel> posters;
   final Function(VoidCallback action, ItemBaseModel item)? onPressed;
+
+  /// The kind most of them are, where that is known: finding out goes past
+  /// every one of [posters].
+  final FladderItemType? type;
   const SliverPosterGrid({
     this.name,
     required this.posters,
     this.onPressed,
+    this.type,
     super.key,
   });
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final type = posters.getMostCommonType;
+    final type = this.type ?? posters.getMostCommonType;
     final grid = SliverGrid.builder(
       gridDelegate: PosterGridDelegate(
         cellWidth: gridPosterCardWidth(context, ref, shape: type.aspectRatio),

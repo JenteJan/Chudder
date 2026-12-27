@@ -8,6 +8,7 @@ import 'package:chudder/models/item_base_model.dart';
 import 'package:chudder/models/labels/label_book.dart';
 import 'package:chudder/models/labels/label_contents.dart';
 import 'package:chudder/models/labels/media_label.dart';
+import 'package:chudder/providers/labels/label_matches_provider.dart';
 import 'package:chudder/providers/labels/label_items_provider.dart';
 import 'package:chudder/providers/labels/labels_provider.dart';
 import 'package:chudder/routes/auto_router.gr.dart';
@@ -41,25 +42,68 @@ class LabelScope extends InheritedWidget {
 
 /// Puts [target] in [label] or takes it out, on this device at once and on
 /// the others a moment later. Returns what undoes it.
-VoidCallback setLabelled(ProviderContainer container, String label, LabelTarget target, {required bool inside}) {
-  final item = target.item ?? container.read(labelItemsProvider).items[target.id];
-  if (inside && item != null) container.read(labelItemsProvider.notifier).seed([item], refresh: true);
-  if (inside && item == null) _putInWatched(container, label, target).ignore();
+VoidCallback setLabelled(ProviderContainer container, String label, LabelTarget target, {required bool inside}) =>
+    setAllLabelled(container, label, [target], inside: inside);
+
+/// [setLabelled] for several titles, as one change.
+VoidCallback setAllLabelled(
+  ProviderContainer container,
+  String label,
+  List<LabelTarget> targets, {
+  required bool inside,
+}) {
+  final known = container.read(labelItemsProvider).items;
+  final items = {for (final target in targets) target.id: ?(target.item ?? known[target.id])};
+  if (inside) {
+    container.read(labelItemsProvider.notifier).seed(items.values, refresh: true);
+    for (final target in targets) {
+      if (!items.containsKey(target.id)) _putInWatched(container, label, target).ignore();
+    }
+  }
   return container
       .read(labelsProvider.notifier)
       .setItems(
         label,
-        [target.id],
+        [for (final target in targets) target.id],
         inside: inside,
-        seen: {if (item?.userData.played ?? false) target.id},
+        cleared: inside ? const {} : _notLetIn(container, label, targets),
+        seen: {
+          for (final item in items.values)
+            if (item.userData.played) item.id,
+        },
         titles: {
-          target.id: LabelTitle.of(
-            name: target.name,
-            year: item?.overview.productionYear,
-            series: target.ofShow || item?.type == FladderItemType.series,
-          ),
+          for (final target in targets)
+            target.id: LabelTitle.of(
+              name: target.name,
+              year: items[target.id]?.overview.productionYear,
+              series: target.ofShow || items[target.id]?.type == FladderItemType.series,
+            ),
         },
       );
+}
+
+/// Those of [targets] the filters of [label] are known not to let in: they are
+/// in it by hand only.
+Set<String> _notLetIn(ProviderContainer container, String label, List<LabelTarget> targets) {
+  final about = container.read(labelsProvider).label(label);
+  final rule = about?.rule;
+  if (about == null || rule == null) return const {};
+  final query = labelMatchesProvider((rule: rule, sort: about.sort));
+  final matches = container.exists(query) ? container.read(query) : null;
+  final all = matches != null && !matches.loading && !matches.more && !matches.failed
+      ? {for (final title in matches.titles) title.id}
+      : null;
+  bool out(String item) {
+    if (all != null) return !all.contains(item);
+    final labels = labelsByRuleProvider(item);
+    final known = container.exists(labels) ? container.read(labels).value : null;
+    return known != null && !known.contains(label);
+  }
+
+  return {
+    for (final target in targets)
+      if (out(target.id)) target.id,
+  };
 }
 
 /// A show given a label from one of its episodes, which does not say whether
@@ -141,9 +185,9 @@ class LabelMenuRows extends ConsumerWidget {
     final later = labels.any((label) => label.isWatchLater);
     final watchLater = ref.watch(labelsProvider.select((book) => book.label(kWatchLaterId)));
     final others = labels.where((label) => !label.isWatchLater).toList();
-    final here = scope == null || scope == kWatchLaterId
-        ? null
-        : others.where((label) => label.id == scope).firstOrNull;
+    final found = scope == null || scope == kWatchLaterId ? null : ref.read(labelsProvider).label(scope!);
+    // One with filters says a moment later that this is in it.
+    final here = found == null || found.rule != null || others.any((label) => label.id == found.id) ? found : null;
     void close(VoidCallback then) {
       Navigator.of(context).pop();
       if (opener.mounted) then();

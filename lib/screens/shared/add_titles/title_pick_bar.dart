@@ -4,42 +4,41 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:iconsax_plus/iconsax_plus.dart';
 
 import 'package:chudder/models/item_base_model.dart';
-import 'package:chudder/providers/api_provider.dart';
+import 'package:chudder/models/title_goal.dart';
 import 'package:chudder/screens/shared/fladder_notification_overlay.dart';
 import 'package:chudder/theme/button_look.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/widgets/shared/look_button.dart';
 
 import 'package:chudder/widgets/shared/look_spinner.dart';
-/// The foot of the library while picking titles for a collection: how many
+/// The foot of the library while picking titles for a [goal]: how many
 /// are selected, and the button that puts them in and goes back to it.
-class CollectionPickBar extends ConsumerStatefulWidget {
-  const CollectionPickBar({required this.collection, required this.selected, required this.onClear, super.key});
+class TitlePickBar extends ConsumerStatefulWidget {
+  const TitlePickBar({required this.goal, required this.selected, required this.onClear, super.key});
 
-  final ItemBaseModel collection;
+  final TitleGoal goal;
   final List<ItemBaseModel> selected;
   final VoidCallback onClear;
 
   @override
-  ConsumerState<CollectionPickBar> createState() => _CollectionPickBarState();
+  ConsumerState<TitlePickBar> createState() => _TitlePickBarState();
 }
 
-class _CollectionPickBarState extends ConsumerState<CollectionPickBar> {
+class _TitlePickBarState extends ConsumerState<TitlePickBar> {
   bool _adding = false;
 
   Future<void> _add() async {
-    final ids = widget.selected.map((e) => e.id).toList();
-    if (ids.isEmpty || _adding) return;
+    final items = widget.selected;
+    if (items.isEmpty || _adding) return;
     setState(() => _adding = true);
-    final response =
-        await ref.read(jellyApiProvider).collectionsCollectionIdItemsPost(collectionId: widget.collection.id, ids: ids);
+    final wrong = await widget.goal.set(ProviderScope.containerOf(context, listen: false), items, inside: true);
     if (!mounted) return;
     setState(() => _adding = false);
-    if (!response.isSuccessful) {
-      FladderSnack.show('${context.localized.somethingWentWrong} - (${response.statusCode})', context: context);
+    if (wrong != null) {
+      FladderSnack.show(wrong, context: context);
       return;
     }
-    FladderSnack.show(context.localized.collectionAddedTitles(ids.length, widget.collection.name), context: context);
+    FladderSnack.show(context.localized.collectionAddedTitles(items.length, widget.goal.name), context: context);
     Navigator.of(context).maybePop();
   }
 
@@ -68,14 +67,14 @@ class _CollectionPickBarState extends ConsumerState<CollectionPickBar> {
                 child: Row(
                   spacing: 8,
                   children: [
-                    Icon(IconsaxPlusLinear.archive_add, color: scheme.primary),
+                    Icon(widget.goal.icon, color: scheme.primary),
                     Expanded(
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            widget.collection.name,
+                            widget.goal.name,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: theme.textTheme.titleSmall,

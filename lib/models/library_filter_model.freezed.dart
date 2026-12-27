@@ -19,7 +19,11 @@ mixin _$LibraryFilterModel implements DiagnosticableTreeMixin {
  String get searchQuery; Map<String, bool> get genres; Map<ItemFilter, bool> get itemFilters;@StudioEncoder() Map<Studio, bool> get studios; Map<String, bool> get tags; Map<int, bool> get years; Map<String, bool> get officialRatings;/// Languages by code, found by the app rather than the server: the one a
 /// title was made in, and those of its audio and subtitle tracks. See
 /// `languageIndexProvider`.
- Map<String, bool> get originalLanguages; Map<String, bool> get audioLanguages; Map<String, bool> get subtitleLanguages; Map<FladderItemType, bool> get types; SortingOptions get sortingOption; SortingOrder get sortOrder; bool? get favourites; bool get hideEmptyShows; bool? get recursive; GroupBy get groupBy; bool get isDefault;/// One letter, or `#` for titles starting with a digit or a symbol. Not
+ Map<String, bool> get originalLanguages; Map<String, bool> get audioLanguages; Map<String, bool> get subtitleLanguages;/// The account's own labels, by id: what is in one the app knows, not the
+/// server.
+ Map<String, bool> get labels;/// The least the audience gives a title, out of ten, and Rotten Tomatoes,
+/// in percent.
+ double? get minCommunityRating; double? get minCriticRating; Map<FladderItemType, bool> get types; SortingOptions get sortingOption; SortingOrder get sortOrder; bool? get favourites; bool get hideEmptyShows; bool? get recursive; GroupBy get groupBy; bool get isDefault;/// One letter, or `#` for titles starting with a digit or a symbol. Not
 /// saved with a filter: it is a way of getting somewhere, not a view.
  String? get nameStartsWith;
 /// Create a copy of LibraryFilterModel
@@ -36,7 +40,7 @@ void debugFillProperties(DiagnosticPropertiesBuilder properties) {
   final _this = this as LibraryFilterModel;
   properties
     ..add(DiagnosticsProperty('type', 'LibraryFilterModel'))
-    ..add(DiagnosticsProperty('searchQuery', _this.searchQuery))..add(DiagnosticsProperty('genres', _this.genres))..add(DiagnosticsProperty('itemFilters', _this.itemFilters))..add(DiagnosticsProperty('studios', _this.studios))..add(DiagnosticsProperty('tags', _this.tags))..add(DiagnosticsProperty('years', _this.years))..add(DiagnosticsProperty('officialRatings', _this.officialRatings))..add(DiagnosticsProperty('originalLanguages', _this.originalLanguages))..add(DiagnosticsProperty('audioLanguages', _this.audioLanguages))..add(DiagnosticsProperty('subtitleLanguages', _this.subtitleLanguages))..add(DiagnosticsProperty('types', _this.types))..add(DiagnosticsProperty('sortingOption', _this.sortingOption))..add(DiagnosticsProperty('sortOrder', _this.sortOrder))..add(DiagnosticsProperty('favourites', _this.favourites))..add(DiagnosticsProperty('hideEmptyShows', _this.hideEmptyShows))..add(DiagnosticsProperty('recursive', _this.recursive))..add(DiagnosticsProperty('groupBy', _this.groupBy))..add(DiagnosticsProperty('isDefault', _this.isDefault))..add(DiagnosticsProperty('nameStartsWith', _this.nameStartsWith));
+    ..add(DiagnosticsProperty('searchQuery', _this.searchQuery))..add(DiagnosticsProperty('genres', _this.genres))..add(DiagnosticsProperty('itemFilters', _this.itemFilters))..add(DiagnosticsProperty('studios', _this.studios))..add(DiagnosticsProperty('tags', _this.tags))..add(DiagnosticsProperty('years', _this.years))..add(DiagnosticsProperty('officialRatings', _this.officialRatings))..add(DiagnosticsProperty('originalLanguages', _this.originalLanguages))..add(DiagnosticsProperty('audioLanguages', _this.audioLanguages))..add(DiagnosticsProperty('subtitleLanguages', _this.subtitleLanguages))..add(DiagnosticsProperty('labels', _this.labels))..add(DiagnosticsProperty('minCommunityRating', _this.minCommunityRating))..add(DiagnosticsProperty('minCriticRating', _this.minCriticRating))..add(DiagnosticsProperty('types', _this.types))..add(DiagnosticsProperty('sortingOption', _this.sortingOption))..add(DiagnosticsProperty('sortOrder', _this.sortOrder))..add(DiagnosticsProperty('favourites', _this.favourites))..add(DiagnosticsProperty('hideEmptyShows', _this.hideEmptyShows))..add(DiagnosticsProperty('recursive', _this.recursive))..add(DiagnosticsProperty('groupBy', _this.groupBy))..add(DiagnosticsProperty('isDefault', _this.isDefault))..add(DiagnosticsProperty('nameStartsWith', _this.nameStartsWith));
 }
 
 
@@ -44,7 +48,7 @@ void debugFillProperties(DiagnosticPropertiesBuilder properties) {
 @override
 String toString({ DiagnosticLevel minLevel = DiagnosticLevel.info }) {
   final _this = this as LibraryFilterModel;
-  return 'LibraryFilterModel(searchQuery: ${_this.searchQuery}, genres: ${_this.genres}, itemFilters: ${_this.itemFilters}, studios: ${_this.studios}, tags: ${_this.tags}, years: ${_this.years}, officialRatings: ${_this.officialRatings}, originalLanguages: ${_this.originalLanguages}, audioLanguages: ${_this.audioLanguages}, subtitleLanguages: ${_this.subtitleLanguages}, types: ${_this.types}, sortingOption: ${_this.sortingOption}, sortOrder: ${_this.sortOrder}, favourites: ${_this.favourites}, hideEmptyShows: ${_this.hideEmptyShows}, recursive: ${_this.recursive}, groupBy: ${_this.groupBy}, isDefault: ${_this.isDefault}, nameStartsWith: ${_this.nameStartsWith})';
+  return 'LibraryFilterModel(searchQuery: ${_this.searchQuery}, genres: ${_this.genres}, itemFilters: ${_this.itemFilters}, studios: ${_this.studios}, tags: ${_this.tags}, years: ${_this.years}, officialRatings: ${_this.officialRatings}, originalLanguages: ${_this.originalLanguages}, audioLanguages: ${_this.audioLanguages}, subtitleLanguages: ${_this.subtitleLanguages}, labels: ${_this.labels}, minCommunityRating: ${_this.minCommunityRating}, minCriticRating: ${_this.minCriticRating}, types: ${_this.types}, sortingOption: ${_this.sortingOption}, sortOrder: ${_this.sortOrder}, favourites: ${_this.favourites}, hideEmptyShows: ${_this.hideEmptyShows}, recursive: ${_this.recursive}, groupBy: ${_this.groupBy}, isDefault: ${_this.isDefault}, nameStartsWith: ${_this.nameStartsWith})';
 }
 
 
@@ -55,7 +59,7 @@ abstract mixin class $LibraryFilterModelCopyWith<$Res>  {
   factory $LibraryFilterModelCopyWith(LibraryFilterModel value, $Res Function(LibraryFilterModel) _then) = _$LibraryFilterModelCopyWithImpl;
 @useResult
 $Res call({
- String searchQuery, Map<String, bool> genres, Map<ItemFilter, bool> itemFilters,@StudioEncoder() Map<Studio, bool> studios, Map<String, bool> tags, Map<int, bool> years, Map<String, bool> officialRatings, Map<String, bool> originalLanguages, Map<String, bool> audioLanguages, Map<String, bool> subtitleLanguages, Map<FladderItemType, bool> types, SortingOptions sortingOption, SortingOrder sortOrder, bool? favourites, bool hideEmptyShows, bool? recursive, GroupBy groupBy, bool isDefault, String? nameStartsWith
+ String searchQuery, Map<String, bool> genres, Map<ItemFilter, bool> itemFilters,@StudioEncoder() Map<Studio, bool> studios, Map<String, bool> tags, Map<int, bool> years, Map<String, bool> officialRatings, Map<String, bool> originalLanguages, Map<String, bool> audioLanguages, Map<String, bool> subtitleLanguages, Map<String, bool> labels, double? minCommunityRating, double? minCriticRating, Map<FladderItemType, bool> types, SortingOptions sortingOption, SortingOrder sortOrder, bool? favourites, bool hideEmptyShows, bool? recursive, GroupBy groupBy, bool isDefault, String? nameStartsWith
 });
 
 
@@ -72,7 +76,7 @@ class _$LibraryFilterModelCopyWithImpl<$Res>
 
 /// Create a copy of LibraryFilterModel
 /// with the given fields replaced by the non-null parameter values.
-@pragma('vm:prefer-inline') @override $Res call({Object? searchQuery = null,Object? genres = null,Object? itemFilters = null,Object? studios = null,Object? tags = null,Object? years = null,Object? officialRatings = null,Object? originalLanguages = null,Object? audioLanguages = null,Object? subtitleLanguages = null,Object? types = null,Object? sortingOption = null,Object? sortOrder = null,Object? favourites = freezed,Object? hideEmptyShows = null,Object? recursive = freezed,Object? groupBy = null,Object? isDefault = null,Object? nameStartsWith = freezed,}) {
+@pragma('vm:prefer-inline') @override $Res call({Object? searchQuery = null,Object? genres = null,Object? itemFilters = null,Object? studios = null,Object? tags = null,Object? years = null,Object? officialRatings = null,Object? originalLanguages = null,Object? audioLanguages = null,Object? subtitleLanguages = null,Object? labels = null,Object? minCommunityRating = freezed,Object? minCriticRating = freezed,Object? types = null,Object? sortingOption = null,Object? sortOrder = null,Object? favourites = freezed,Object? hideEmptyShows = null,Object? recursive = freezed,Object? groupBy = null,Object? isDefault = null,Object? nameStartsWith = freezed,}) {
   return _then(LibraryFilterModel(
 searchQuery: null == searchQuery ? _self.searchQuery : searchQuery // ignore: cast_nullable_to_non_nullable
 as String,genres: null == genres ? _self.genres : genres // ignore: cast_nullable_to_non_nullable
@@ -84,7 +88,10 @@ as Map<int, bool>,officialRatings: null == officialRatings ? _self.officialRatin
 as Map<String, bool>,originalLanguages: null == originalLanguages ? _self.originalLanguages : originalLanguages // ignore: cast_nullable_to_non_nullable
 as Map<String, bool>,audioLanguages: null == audioLanguages ? _self.audioLanguages : audioLanguages // ignore: cast_nullable_to_non_nullable
 as Map<String, bool>,subtitleLanguages: null == subtitleLanguages ? _self.subtitleLanguages : subtitleLanguages // ignore: cast_nullable_to_non_nullable
-as Map<String, bool>,types: null == types ? _self.types : types // ignore: cast_nullable_to_non_nullable
+as Map<String, bool>,labels: null == labels ? _self.labels : labels // ignore: cast_nullable_to_non_nullable
+as Map<String, bool>,minCommunityRating: freezed == minCommunityRating ? _self.minCommunityRating : minCommunityRating // ignore: cast_nullable_to_non_nullable
+as double?,minCriticRating: freezed == minCriticRating ? _self.minCriticRating : minCriticRating // ignore: cast_nullable_to_non_nullable
+as double?,types: null == types ? _self.types : types // ignore: cast_nullable_to_non_nullable
 as Map<FladderItemType, bool>,sortingOption: null == sortingOption ? _self.sortingOption : sortingOption // ignore: cast_nullable_to_non_nullable
 as SortingOptions,sortOrder: null == sortOrder ? _self.sortOrder : sortOrder // ignore: cast_nullable_to_non_nullable
 as SortingOrder,favourites: freezed == favourites ? _self.favourites : favourites // ignore: cast_nullable_to_non_nullable
@@ -178,10 +185,10 @@ return $default(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( String searchQuery,  Map<String, bool> genres,  Map<ItemFilter, bool> itemFilters, @StudioEncoder()  Map<Studio, bool> studios,  Map<String, bool> tags,  Map<int, bool> years,  Map<String, bool> officialRatings,  Map<String, bool> originalLanguages,  Map<String, bool> audioLanguages,  Map<String, bool> subtitleLanguages,  Map<FladderItemType, bool> types,  SortingOptions sortingOption,  SortingOrder sortOrder,  bool? favourites,  bool hideEmptyShows,  bool? recursive,  GroupBy groupBy,  bool isDefault,  String? nameStartsWith)?  $default,{required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( String searchQuery,  Map<String, bool> genres,  Map<ItemFilter, bool> itemFilters, @StudioEncoder()  Map<Studio, bool> studios,  Map<String, bool> tags,  Map<int, bool> years,  Map<String, bool> officialRatings,  Map<String, bool> originalLanguages,  Map<String, bool> audioLanguages,  Map<String, bool> subtitleLanguages,  Map<String, bool> labels,  double? minCommunityRating,  double? minCriticRating,  Map<FladderItemType, bool> types,  SortingOptions sortingOption,  SortingOrder sortOrder,  bool? favourites,  bool hideEmptyShows,  bool? recursive,  GroupBy groupBy,  bool isDefault,  String? nameStartsWith)?  $default,{required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case _LibraryFilterModel() when $default != null:
-return $default(_that.searchQuery,_that.genres,_that.itemFilters,_that.studios,_that.tags,_that.years,_that.officialRatings,_that.originalLanguages,_that.audioLanguages,_that.subtitleLanguages,_that.types,_that.sortingOption,_that.sortOrder,_that.favourites,_that.hideEmptyShows,_that.recursive,_that.groupBy,_that.isDefault,_that.nameStartsWith);case _:
+return $default(_that.searchQuery,_that.genres,_that.itemFilters,_that.studios,_that.tags,_that.years,_that.officialRatings,_that.originalLanguages,_that.audioLanguages,_that.subtitleLanguages,_that.labels,_that.minCommunityRating,_that.minCriticRating,_that.types,_that.sortingOption,_that.sortOrder,_that.favourites,_that.hideEmptyShows,_that.recursive,_that.groupBy,_that.isDefault,_that.nameStartsWith);case _:
   return orElse();
 
 }
@@ -199,10 +206,10 @@ return $default(_that.searchQuery,_that.genres,_that.itemFilters,_that.studios,_
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( String searchQuery,  Map<String, bool> genres,  Map<ItemFilter, bool> itemFilters, @StudioEncoder()  Map<Studio, bool> studios,  Map<String, bool> tags,  Map<int, bool> years,  Map<String, bool> officialRatings,  Map<String, bool> originalLanguages,  Map<String, bool> audioLanguages,  Map<String, bool> subtitleLanguages,  Map<FladderItemType, bool> types,  SortingOptions sortingOption,  SortingOrder sortOrder,  bool? favourites,  bool hideEmptyShows,  bool? recursive,  GroupBy groupBy,  bool isDefault,  String? nameStartsWith)  $default,) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( String searchQuery,  Map<String, bool> genres,  Map<ItemFilter, bool> itemFilters, @StudioEncoder()  Map<Studio, bool> studios,  Map<String, bool> tags,  Map<int, bool> years,  Map<String, bool> officialRatings,  Map<String, bool> originalLanguages,  Map<String, bool> audioLanguages,  Map<String, bool> subtitleLanguages,  Map<String, bool> labels,  double? minCommunityRating,  double? minCriticRating,  Map<FladderItemType, bool> types,  SortingOptions sortingOption,  SortingOrder sortOrder,  bool? favourites,  bool hideEmptyShows,  bool? recursive,  GroupBy groupBy,  bool isDefault,  String? nameStartsWith)  $default,) {final _that = this;
 switch (_that) {
 case _LibraryFilterModel():
-return $default(_that.searchQuery,_that.genres,_that.itemFilters,_that.studios,_that.tags,_that.years,_that.officialRatings,_that.originalLanguages,_that.audioLanguages,_that.subtitleLanguages,_that.types,_that.sortingOption,_that.sortOrder,_that.favourites,_that.hideEmptyShows,_that.recursive,_that.groupBy,_that.isDefault,_that.nameStartsWith);case _:
+return $default(_that.searchQuery,_that.genres,_that.itemFilters,_that.studios,_that.tags,_that.years,_that.officialRatings,_that.originalLanguages,_that.audioLanguages,_that.subtitleLanguages,_that.labels,_that.minCommunityRating,_that.minCriticRating,_that.types,_that.sortingOption,_that.sortOrder,_that.favourites,_that.hideEmptyShows,_that.recursive,_that.groupBy,_that.isDefault,_that.nameStartsWith);case _:
   throw StateError('Unexpected subclass');
 
 }
@@ -219,10 +226,10 @@ return $default(_that.searchQuery,_that.genres,_that.itemFilters,_that.studios,_
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( String searchQuery,  Map<String, bool> genres,  Map<ItemFilter, bool> itemFilters, @StudioEncoder()  Map<Studio, bool> studios,  Map<String, bool> tags,  Map<int, bool> years,  Map<String, bool> officialRatings,  Map<String, bool> originalLanguages,  Map<String, bool> audioLanguages,  Map<String, bool> subtitleLanguages,  Map<FladderItemType, bool> types,  SortingOptions sortingOption,  SortingOrder sortOrder,  bool? favourites,  bool hideEmptyShows,  bool? recursive,  GroupBy groupBy,  bool isDefault,  String? nameStartsWith)?  $default,) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( String searchQuery,  Map<String, bool> genres,  Map<ItemFilter, bool> itemFilters, @StudioEncoder()  Map<Studio, bool> studios,  Map<String, bool> tags,  Map<int, bool> years,  Map<String, bool> officialRatings,  Map<String, bool> originalLanguages,  Map<String, bool> audioLanguages,  Map<String, bool> subtitleLanguages,  Map<String, bool> labels,  double? minCommunityRating,  double? minCriticRating,  Map<FladderItemType, bool> types,  SortingOptions sortingOption,  SortingOrder sortOrder,  bool? favourites,  bool hideEmptyShows,  bool? recursive,  GroupBy groupBy,  bool isDefault,  String? nameStartsWith)?  $default,) {final _that = this;
 switch (_that) {
 case _LibraryFilterModel() when $default != null:
-return $default(_that.searchQuery,_that.genres,_that.itemFilters,_that.studios,_that.tags,_that.years,_that.officialRatings,_that.originalLanguages,_that.audioLanguages,_that.subtitleLanguages,_that.types,_that.sortingOption,_that.sortOrder,_that.favourites,_that.hideEmptyShows,_that.recursive,_that.groupBy,_that.isDefault,_that.nameStartsWith);case _:
+return $default(_that.searchQuery,_that.genres,_that.itemFilters,_that.studios,_that.tags,_that.years,_that.officialRatings,_that.originalLanguages,_that.audioLanguages,_that.subtitleLanguages,_that.labels,_that.minCommunityRating,_that.minCriticRating,_that.types,_that.sortingOption,_that.sortOrder,_that.favourites,_that.hideEmptyShows,_that.recursive,_that.groupBy,_that.isDefault,_that.nameStartsWith);case _:
   return null;
 
 }
@@ -234,7 +241,7 @@ return $default(_that.searchQuery,_that.genres,_that.itemFilters,_that.studios,_
 @JsonSerializable()
 
 class _LibraryFilterModel extends LibraryFilterModel with DiagnosticableTreeMixin {
-  const _LibraryFilterModel({this.searchQuery = "",  Map<String, bool> genres = const {},  Map<ItemFilter, bool> itemFilters = const {ItemFilter.isplayed : false, ItemFilter.isunplayed : false, ItemFilter.isresumable : false}, @StudioEncoder()  Map<Studio, bool> studios = const {},  Map<String, bool> tags = const {},  Map<int, bool> years = const {},  Map<String, bool> officialRatings = const {},  Map<String, bool> originalLanguages = const {},  Map<String, bool> audioLanguages = const {},  Map<String, bool> subtitleLanguages = const {},  Map<FladderItemType, bool> types = const {FladderItemType.audio : false, FladderItemType.boxset : false, FladderItemType.book : false, FladderItemType.collectionFolder : false, FladderItemType.episode : false, FladderItemType.folder : false, FladderItemType.movie : false, FladderItemType.musicAlbum : false, FladderItemType.musicVideo : false, FladderItemType.photo : false, FladderItemType.person : false, FladderItemType.photoAlbum : false, FladderItemType.series : false, FladderItemType.video : false}, this.sortingOption = SortingOptions.sortName, this.sortOrder = SortingOrder.ascending, this.favourites, this.hideEmptyShows = true, this.recursive = false, this.groupBy = GroupBy.none, this.isDefault = false, this.nameStartsWith}): _genres = genres,_itemFilters = itemFilters,_studios = studios,_tags = tags,_years = years,_officialRatings = officialRatings,_originalLanguages = originalLanguages,_audioLanguages = audioLanguages,_subtitleLanguages = subtitleLanguages,_types = types,super._();
+  const _LibraryFilterModel({this.searchQuery = "",  Map<String, bool> genres = const {},  Map<ItemFilter, bool> itemFilters = const {ItemFilter.isplayed : false, ItemFilter.isunplayed : false, ItemFilter.isresumable : false}, @StudioEncoder()  Map<Studio, bool> studios = const {},  Map<String, bool> tags = const {},  Map<int, bool> years = const {},  Map<String, bool> officialRatings = const {},  Map<String, bool> originalLanguages = const {},  Map<String, bool> audioLanguages = const {},  Map<String, bool> subtitleLanguages = const {},  Map<String, bool> labels = const {}, this.minCommunityRating, this.minCriticRating,  Map<FladderItemType, bool> types = const {FladderItemType.audio : false, FladderItemType.boxset : false, FladderItemType.book : false, FladderItemType.collectionFolder : false, FladderItemType.episode : false, FladderItemType.folder : false, FladderItemType.movie : false, FladderItemType.musicAlbum : false, FladderItemType.musicVideo : false, FladderItemType.photo : false, FladderItemType.person : false, FladderItemType.photoAlbum : false, FladderItemType.series : false, FladderItemType.video : false}, this.sortingOption = SortingOptions.sortName, this.sortOrder = SortingOrder.ascending, this.favourites, this.hideEmptyShows = true, this.recursive = false, this.groupBy = GroupBy.none, this.isDefault = false, this.nameStartsWith}): _genres = genres,_itemFilters = itemFilters,_studios = studios,_tags = tags,_years = years,_officialRatings = officialRatings,_originalLanguages = originalLanguages,_audioLanguages = audioLanguages,_subtitleLanguages = subtitleLanguages,_labels = labels,_types = types,super._();
   factory _LibraryFilterModel.fromJson(Map<String, dynamic> json) => _$LibraryFilterModelFromJson(json);
 
 @override@JsonKey() final  String searchQuery;
@@ -307,6 +314,21 @@ class _LibraryFilterModel extends LibraryFilterModel with DiagnosticableTreeMixi
   return EqualUnmodifiableMapView(_subtitleLanguages);
 }
 
+/// The account's own labels, by id: what is in one the app knows, not the
+/// server.
+ final  Map<String, bool> _labels;
+/// The account's own labels, by id: what is in one the app knows, not the
+/// server.
+@override@JsonKey() Map<String, bool> get labels {
+  if (_labels is EqualUnmodifiableMapView) return _labels;
+  // ignore: implicit_dynamic_type
+  return EqualUnmodifiableMapView(_labels);
+}
+
+/// The least the audience gives a title, out of ten, and Rotten Tomatoes,
+/// in percent.
+@override final  double? minCommunityRating;
+@override final  double? minCriticRating;
  final  Map<FladderItemType, bool> _types;
 @override@JsonKey() Map<FladderItemType, bool> get types {
   if (_types is EqualUnmodifiableMapView) return _types;
@@ -339,14 +361,14 @@ Map<String, dynamic> toJson() {
 void debugFillProperties(DiagnosticPropertiesBuilder properties) {
     properties
     ..add(DiagnosticsProperty('type', 'LibraryFilterModel'))
-    ..add(DiagnosticsProperty('searchQuery', searchQuery))..add(DiagnosticsProperty('genres', genres))..add(DiagnosticsProperty('itemFilters', itemFilters))..add(DiagnosticsProperty('studios', studios))..add(DiagnosticsProperty('tags', tags))..add(DiagnosticsProperty('years', years))..add(DiagnosticsProperty('officialRatings', officialRatings))..add(DiagnosticsProperty('originalLanguages', originalLanguages))..add(DiagnosticsProperty('audioLanguages', audioLanguages))..add(DiagnosticsProperty('subtitleLanguages', subtitleLanguages))..add(DiagnosticsProperty('types', types))..add(DiagnosticsProperty('sortingOption', sortingOption))..add(DiagnosticsProperty('sortOrder', sortOrder))..add(DiagnosticsProperty('favourites', favourites))..add(DiagnosticsProperty('hideEmptyShows', hideEmptyShows))..add(DiagnosticsProperty('recursive', recursive))..add(DiagnosticsProperty('groupBy', groupBy))..add(DiagnosticsProperty('isDefault', isDefault))..add(DiagnosticsProperty('nameStartsWith', nameStartsWith));
+    ..add(DiagnosticsProperty('searchQuery', searchQuery))..add(DiagnosticsProperty('genres', genres))..add(DiagnosticsProperty('itemFilters', itemFilters))..add(DiagnosticsProperty('studios', studios))..add(DiagnosticsProperty('tags', tags))..add(DiagnosticsProperty('years', years))..add(DiagnosticsProperty('officialRatings', officialRatings))..add(DiagnosticsProperty('originalLanguages', originalLanguages))..add(DiagnosticsProperty('audioLanguages', audioLanguages))..add(DiagnosticsProperty('subtitleLanguages', subtitleLanguages))..add(DiagnosticsProperty('labels', labels))..add(DiagnosticsProperty('minCommunityRating', minCommunityRating))..add(DiagnosticsProperty('minCriticRating', minCriticRating))..add(DiagnosticsProperty('types', types))..add(DiagnosticsProperty('sortingOption', sortingOption))..add(DiagnosticsProperty('sortOrder', sortOrder))..add(DiagnosticsProperty('favourites', favourites))..add(DiagnosticsProperty('hideEmptyShows', hideEmptyShows))..add(DiagnosticsProperty('recursive', recursive))..add(DiagnosticsProperty('groupBy', groupBy))..add(DiagnosticsProperty('isDefault', isDefault))..add(DiagnosticsProperty('nameStartsWith', nameStartsWith));
 }
 
 
 
 @override
 String toString({ DiagnosticLevel minLevel = DiagnosticLevel.info }) {
-    return 'LibraryFilterModel(searchQuery: $searchQuery, genres: $genres, itemFilters: $itemFilters, studios: $studios, tags: $tags, years: $years, officialRatings: $officialRatings, originalLanguages: $originalLanguages, audioLanguages: $audioLanguages, subtitleLanguages: $subtitleLanguages, types: $types, sortingOption: $sortingOption, sortOrder: $sortOrder, favourites: $favourites, hideEmptyShows: $hideEmptyShows, recursive: $recursive, groupBy: $groupBy, isDefault: $isDefault, nameStartsWith: $nameStartsWith)';
+    return 'LibraryFilterModel(searchQuery: $searchQuery, genres: $genres, itemFilters: $itemFilters, studios: $studios, tags: $tags, years: $years, officialRatings: $officialRatings, originalLanguages: $originalLanguages, audioLanguages: $audioLanguages, subtitleLanguages: $subtitleLanguages, labels: $labels, minCommunityRating: $minCommunityRating, minCriticRating: $minCriticRating, types: $types, sortingOption: $sortingOption, sortOrder: $sortOrder, favourites: $favourites, hideEmptyShows: $hideEmptyShows, recursive: $recursive, groupBy: $groupBy, isDefault: $isDefault, nameStartsWith: $nameStartsWith)';
 }
 
 
@@ -357,7 +379,7 @@ abstract mixin class _$LibraryFilterModelCopyWith<$Res> implements $LibraryFilte
   factory _$LibraryFilterModelCopyWith(_LibraryFilterModel value, $Res Function(_LibraryFilterModel) _then) = __$LibraryFilterModelCopyWithImpl;
 @override @useResult
 $Res call({
- String searchQuery, Map<String, bool> genres, Map<ItemFilter, bool> itemFilters,@StudioEncoder() Map<Studio, bool> studios, Map<String, bool> tags, Map<int, bool> years, Map<String, bool> officialRatings, Map<String, bool> originalLanguages, Map<String, bool> audioLanguages, Map<String, bool> subtitleLanguages, Map<FladderItemType, bool> types, SortingOptions sortingOption, SortingOrder sortOrder, bool? favourites, bool hideEmptyShows, bool? recursive, GroupBy groupBy, bool isDefault, String? nameStartsWith
+ String searchQuery, Map<String, bool> genres, Map<ItemFilter, bool> itemFilters,@StudioEncoder() Map<Studio, bool> studios, Map<String, bool> tags, Map<int, bool> years, Map<String, bool> officialRatings, Map<String, bool> originalLanguages, Map<String, bool> audioLanguages, Map<String, bool> subtitleLanguages, Map<String, bool> labels, double? minCommunityRating, double? minCriticRating, Map<FladderItemType, bool> types, SortingOptions sortingOption, SortingOrder sortOrder, bool? favourites, bool hideEmptyShows, bool? recursive, GroupBy groupBy, bool isDefault, String? nameStartsWith
 });
 
 
@@ -374,7 +396,7 @@ class __$LibraryFilterModelCopyWithImpl<$Res>
 
 /// Create a copy of LibraryFilterModel
 /// with the given fields replaced by the non-null parameter values.
-@override @pragma('vm:prefer-inline') $Res call({Object? searchQuery = null,Object? genres = null,Object? itemFilters = null,Object? studios = null,Object? tags = null,Object? years = null,Object? officialRatings = null,Object? originalLanguages = null,Object? audioLanguages = null,Object? subtitleLanguages = null,Object? types = null,Object? sortingOption = null,Object? sortOrder = null,Object? favourites = freezed,Object? hideEmptyShows = null,Object? recursive = freezed,Object? groupBy = null,Object? isDefault = null,Object? nameStartsWith = freezed,}) {
+@override @pragma('vm:prefer-inline') $Res call({Object? searchQuery = null,Object? genres = null,Object? itemFilters = null,Object? studios = null,Object? tags = null,Object? years = null,Object? officialRatings = null,Object? originalLanguages = null,Object? audioLanguages = null,Object? subtitleLanguages = null,Object? labels = null,Object? minCommunityRating = freezed,Object? minCriticRating = freezed,Object? types = null,Object? sortingOption = null,Object? sortOrder = null,Object? favourites = freezed,Object? hideEmptyShows = null,Object? recursive = freezed,Object? groupBy = null,Object? isDefault = null,Object? nameStartsWith = freezed,}) {
   return _then(_LibraryFilterModel(
 searchQuery: null == searchQuery ? _self.searchQuery : searchQuery // ignore: cast_nullable_to_non_nullable
 as String,genres: null == genres ? _self._genres : genres // ignore: cast_nullable_to_non_nullable
@@ -386,7 +408,10 @@ as Map<int, bool>,officialRatings: null == officialRatings ? _self._officialRati
 as Map<String, bool>,originalLanguages: null == originalLanguages ? _self._originalLanguages : originalLanguages // ignore: cast_nullable_to_non_nullable
 as Map<String, bool>,audioLanguages: null == audioLanguages ? _self._audioLanguages : audioLanguages // ignore: cast_nullable_to_non_nullable
 as Map<String, bool>,subtitleLanguages: null == subtitleLanguages ? _self._subtitleLanguages : subtitleLanguages // ignore: cast_nullable_to_non_nullable
-as Map<String, bool>,types: null == types ? _self._types : types // ignore: cast_nullable_to_non_nullable
+as Map<String, bool>,labels: null == labels ? _self._labels : labels // ignore: cast_nullable_to_non_nullable
+as Map<String, bool>,minCommunityRating: freezed == minCommunityRating ? _self.minCommunityRating : minCommunityRating // ignore: cast_nullable_to_non_nullable
+as double?,minCriticRating: freezed == minCriticRating ? _self.minCriticRating : minCriticRating // ignore: cast_nullable_to_non_nullable
+as double?,types: null == types ? _self._types : types // ignore: cast_nullable_to_non_nullable
 as Map<FladderItemType, bool>,sortingOption: null == sortingOption ? _self.sortingOption : sortingOption // ignore: cast_nullable_to_non_nullable
 as SortingOptions,sortOrder: null == sortOrder ? _self.sortOrder : sortOrder // ignore: cast_nullable_to_non_nullable
 as SortingOrder,favourites: freezed == favourites ? _self.favourites : favourites // ignore: cast_nullable_to_non_nullable

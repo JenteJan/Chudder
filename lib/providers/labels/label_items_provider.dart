@@ -10,10 +10,12 @@ import 'package:chudder/jellyfin/jellyfin_open_api.swagger.dart';
 import 'package:chudder/models/item_base_model.dart';
 import 'package:chudder/models/labels/label_book.dart';
 import 'package:chudder/models/labels/label_contents.dart';
+import 'package:chudder/models/labels/label_rule.dart';
 import 'package:chudder/models/labels/media_label.dart';
 import 'package:chudder/providers/api_provider.dart';
 import 'package:chudder/providers/connectivity_provider.dart';
 import 'package:chudder/providers/home_snapshot_provider.dart';
+import 'package:chudder/providers/labels/label_matches_provider.dart';
 import 'package:chudder/providers/labels/labels_provider.dart';
 import 'package:chudder/providers/settled_offline_provider.dart';
 import 'package:chudder/providers/user_data_updates_provider.dart';
@@ -32,13 +34,29 @@ final labelContentsProvider = Provider.autoDispose.family<LabelContents?, LabelV
   final label = ref.watch(labelsProvider.select((book) => book.label(view.id)));
   ref.watch(labelsProvider.select((book) => book.marks[view.id]));
   if (label == null) return null;
-  final contents = LabelContents.of(
-    ref.read(labelsProvider),
-    label,
-    ref.watch(labelItemsProvider),
-    clock.now(),
-    limit: view.row ? kLabelRowItems : null,
-  );
+  final limit = view.row ? kLabelRowItems : null;
+  final known = ref.watch(labelItemsProvider);
+  final book = ref.read(labelsProvider);
+  final rule = label.rule;
+  final LabelContents contents;
+  if (rule == null) {
+    contents = LabelContents.of(book, label, known, clock.now(), limit: limit);
+  } else {
+    var matches = ref.watch(labelMatchesProvider((rule: rule, sort: label.sort)));
+    if ((matches.loading || matches.failed) && matches.titles.isEmpty) {
+      // What it showed last time, until it is known what it shows now.
+      final last = [
+        for (final id in ref.read(labelRememberedProvider)?[label.id] ?? const <String>[]) ?known.items[id],
+      ];
+      matches = LabelMatches(
+        titles: last.map(LabelFact.of).toList(),
+        loading: matches.loading,
+        failed: matches.failed,
+        total: last.length,
+      );
+    }
+    contents = LabelContents.filtered(book, label, known, matches, clock.now(), limit: limit);
+  }
   if (contents.wanted.isNotEmpty) {
     // Not while providers are being worked out.
     Future.microtask(() {
@@ -73,7 +91,8 @@ class HomeLabelsNotifier extends Notifier<HomeLabels> {
         )).select((contents) => (contents?.items.isNotEmpty ?? false, contents?.loading ?? false)),
       );
       if (some) filled.add(label.id);
-      if (loading && !some) settled = false;
+      // One with filters is not waited for: it shows what it showed last time.
+      if (loading && !some && label.rule == null) settled = false;
     }
     // Once the rows under them are there they stay: a label that comes from
     // another device does not take them away again.
@@ -187,7 +206,13 @@ class LabelItems extends Notifier<LabelItemsState> {
   /// did not have, which may be back.
   Future<void> refreshHome() {
     final ids = {..._onHome(shown: true), ...state.missing};
-    return ids.isEmpty ? Future.value() : refresh(ids);
+    return Future.wait([
+      if (ids.isNotEmpty) refresh(ids),
+      for (final label in ref.read(labelsProvider).labels)
+        if (label.rule case final rule? when label.onHome)
+          if (labelMatchesProvider((rule: rule, sort: label.sort)) case final query when ref.exists(query))
+            ref.read(query.notifier).refreshRow(),
+    ]);
   }
 
   /// Every title a row on Home is worked out from - or, of the rows in an

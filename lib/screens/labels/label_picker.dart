@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'package:auto_route/auto_route.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show ProviderListenable;
 import 'package:iconsax_plus/iconsax_plus.dart';
 
 import 'package:chudder/models/labels/label_contents.dart';
@@ -24,14 +25,21 @@ import 'package:chudder/widgets/shared/look_section_label.dart';
 import 'package:chudder/widgets/shared/modal_bottom_sheet.dart';
 
 /// Which labels [target] has: a sheet on a phone, a dialog elsewhere.
-Future<void> showLabelPicker(BuildContext context, LabelTarget target) {
+Future<void> showLabelPicker(BuildContext context, LabelTarget target) => showLabelPickerFor(context, [target]);
+
+/// [showLabelPicker] for several titles at once: a label is ticked when all
+/// of them have it.
+Future<void> showLabelPickerFor(BuildContext context, List<LabelTarget> targets) {
+  if (targets.isEmpty) return Future.value();
+  final title = targets.length == 1 ? targets.single.name : context.localized.selectedCount(targets.length);
+  final ofShow = targets.length == 1 && targets.single.ofShow;
   if (AdaptiveLayout.viewSizeOf(context) < ViewSize.tablet) {
     return showLookModalBottomSheet(
       context: context,
       builder: (sheet) => LookSheet(
-        title: target.name,
-        subtitle: target.ofShow ? sheet.localized.labelForShow : null,
-        child: LabelPicker(target: target, opener: context),
+        title: title,
+        subtitle: ofShow ? sheet.localized.labelForShow : null,
+        child: LabelPicker(targets: targets, opener: context),
       ),
     );
   }
@@ -43,8 +51,8 @@ Future<void> showLabelPicker(BuildContext context, LabelTarget target) {
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text(target.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: LookPanel.titleStyle(dialog)),
-            if (target.ofShow)
+            Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: LookPanel.titleStyle(dialog)),
+            if (ofShow)
               Text(
                 dialog.localized.labelForShow,
                 style: Theme.of(
@@ -54,7 +62,7 @@ Future<void> showLabelPicker(BuildContext context, LabelTarget target) {
           ],
         ),
         actions: [LookDialogAction(label: dialog.localized.close, onTap: () => Navigator.of(dialog).pop())],
-        child: LabelPicker(target: target, opener: context),
+        child: LabelPicker(targets: targets, opener: context),
       ),
     ),
   );
@@ -62,9 +70,9 @@ Future<void> showLabelPicker(BuildContext context, LabelTarget target) {
 
 /// One field to find a label or make one, over all of them.
 class LabelPicker extends ConsumerStatefulWidget {
-  const LabelPicker({required this.target, required this.opener, super.key});
+  const LabelPicker({required this.targets, required this.opener, super.key});
 
-  final LabelTarget target;
+  final List<LabelTarget> targets;
 
   /// What opened this, to open a label's page from.
   final BuildContext opener;
@@ -78,7 +86,12 @@ class _LabelPickerState extends ConsumerState<LabelPicker> {
 
   /// On top: those it had when this opened, and those made here since. A row
   /// does not move when it is ticked.
-  late final Set<String> _onTop = ref.read(labelsProvider).labelsOf(widget.target.id).toSet();
+  late final Set<String> _onTop = _has(ref.read);
+
+  /// The labels all of them have, by hand or by their filters.
+  Set<String> _has(List<MediaLabel> Function(ProviderListenable<List<MediaLabel>>) labels) => widget.targets
+      .map((target) => {for (final label in labels(labelsOfItemProvider(target.id))) label.id})
+      .reduce((all, some) => all.intersection(some));
 
   @override
   void dispose() {
@@ -87,7 +100,7 @@ class _LabelPickerState extends ConsumerState<LabelPicker> {
   }
 
   void _set(String label, bool inside) =>
-      setLabelled(ProviderScope.containerOf(context, listen: false), label, widget.target, inside: inside);
+      setAllLabelled(ProviderScope.containerOf(context, listen: false), label, widget.targets, inside: inside);
 
   void _create(String name, {String icon = 'tag'}) {
     final id = ref.read(labelsProvider.notifier).create(name, icon: icon);
@@ -128,7 +141,7 @@ class _LabelPickerState extends ConsumerState<LabelPicker> {
   @override
   Widget build(BuildContext context) {
     final book = ref.watch(labelsProvider);
-    final has = book.labelsOf(widget.target.id).toSet();
+    final has = _has(ref.watch);
     final text = _query.text;
     final typed = foldLabelName(text).isNotEmpty;
     final found = _found(text);

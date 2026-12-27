@@ -60,6 +60,13 @@ _LibraryFilterModel _$LibraryFilterModelFromJson(Map<String, dynamic> json) =>
             (k, e) => MapEntry(k, e as bool),
           ) ??
           const {},
+      labels:
+          (json['labels'] as Map<String, dynamic>?)?.map(
+            (k, e) => MapEntry(k, e as bool),
+          ) ??
+          const {},
+      minCommunityRating: (json['minCommunityRating'] as num?)?.toDouble(),
+      minCriticRating: (json['minCriticRating'] as num?)?.toDouble(),
       types:
           (json['types'] as Map<String, dynamic>?)?.map(
             (k, e) =>
@@ -111,6 +118,9 @@ Map<String, dynamic> _$LibraryFilterModelToJson(_LibraryFilterModel instance) =>
       'originalLanguages': instance.originalLanguages,
       'audioLanguages': instance.audioLanguages,
       'subtitleLanguages': instance.subtitleLanguages,
+      'labels': instance.labels,
+      'minCommunityRating': instance.minCommunityRating,
+      'minCriticRating': instance.minCriticRating,
       'types': instance.types.map(
         (k, e) => MapEntry(_$FladderItemTypeEnumMap[k]!, e),
       ),

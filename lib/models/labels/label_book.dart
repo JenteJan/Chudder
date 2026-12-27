@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'package:collection/collection.dart';
 
+import 'package:chudder/models/labels/label_rule.dart';
 import 'package:chudder/models/labels/media_label.dart';
 
 /// How long a deleted label can be put back.
@@ -73,6 +74,9 @@ class LabelMark {
   /// Put in when it had been watched already: it stays in view until it is
   /// watched again.
   static const insideAgain = 2;
+
+  /// Neither put in nor taken out any more: the label's filters decide.
+  static const cleared = 3;
 
   final int at;
   final int state;
@@ -206,7 +210,11 @@ class LabelBook {
       });
   }
 
-  LabelMark? mark(String label, String item) => marks[label]?[item];
+  /// What was done by hand with [item] in [label], if anything.
+  LabelMark? mark(String label, String item) => switch (marks[label]?[item]) {
+    final mark? when mark.state != LabelMark.cleared => mark,
+    _ => null,
+  };
 
   bool contains(String label, String item) => mark(label, item)?.isIn ?? false;
 
@@ -349,31 +357,40 @@ class LabelBook {
       if (label.name == null) continue;
       final keep = first.putIfAbsent(foldLabelName(label.name!), () => label.id);
       if (keep == label.id) continue;
-      book = book.withFields(label.id, {
-        LabelFields.deleted: now.millisecondsSinceEpoch,
-        LabelFields.mergedInto: keep,
-      }, now);
+      book = book._joined(label.id, keep, now);
     }
     return book._forwarded();
   }
 
   /// Makes [from] a part of [into].
-  LabelBook merging(String from, String into, DateTime now) => withFields(from, {
-    LabelFields.deleted: now.millisecondsSinceEpoch,
-    LabelFields.mergedInto: into,
-  }, now)._forwarded();
+  LabelBook merging(String from, String into, DateTime now) => _joined(from, into, now)._forwarded();
+
+  /// [from] deleted in favour of [into], which fills itself by its filters
+  /// from now on when it had none of its own.
+  LabelBook _joined(String from, String into, DateTime now) {
+    final rule = records[from]?[LabelFields.rule]?.value;
+    final book = withFields(from, {LabelFields.deleted: now.millisecondsSinceEpoch, LabelFields.mergedInto: into}, now);
+    if (rule == null || into == kWatchLaterId || records[into]?[LabelFields.rule]?.value != null) return book;
+    return book.withFields(into, {LabelFields.rule: rule}, now);
+  }
 
   /// What was put in a label that has become part of another goes to that
   /// one, also from a device that had not heard of it yet.
   ///
   /// What was in either is in both together: a removal from one of them counts
-  /// only when it was made since. Removals go first and the labels by their
-  /// ids, so every device comes to the same.
+  /// only when it was made since - or when the filters that would put it back
+  /// came along. Removals go first and the labels by their ids, so every device
+  /// comes to the same.
   LabelBook _forwarded() {
     final parts = [
       for (final id in records.keys.sorted((a, b) => a.compareTo(b)))
         if (marks[id] case final entries? when _target(id) != id)
-          (into: _target(id), entries: entries, since: records[id]![LabelFields.mergedInto]!.at),
+          (
+            into: _target(id),
+            entries: entries,
+            since: records[id]![LabelFields.mergedInto]!.at,
+            filters: _sameRule(id, _target(id)),
+          ),
     ];
     if (parts.isEmpty) return this;
     final changed = <String, Map<String, LabelMark>>{};
@@ -384,7 +401,9 @@ class LabelBook {
 
     for (final part in parts) {
       part.entries.forEach((item, mark) {
-        if (!mark.isIn && mark.at > part.since) put(part.into, item, mark);
+        if (mark.state != LabelMark.removed) return;
+        final unknown = part.filters && marks[part.into]?[item] == null;
+        if (mark.at > part.since || unknown) put(part.into, item, mark);
       });
     }
     for (final part in parts) {
@@ -396,6 +415,11 @@ class LabelBook {
       });
     }
     return changed.isEmpty ? this : _with(marks: {...marks, ...changed});
+  }
+
+  bool _sameRule(String a, String b) {
+    final rule = LabelRule.read(records[a]?[LabelFields.rule]?.value);
+    return rule != null && rule == LabelRule.read(records[b]?[LabelFields.rule]?.value);
   }
 
   /// Two labels each put into the other, on two devices that did not know:
@@ -449,12 +473,17 @@ class LabelBook {
       }
     });
     this.marks.forEach((id, entries) {
+      // What was taken out of a label with filters stays out: they would put
+      // it back.
       if (!marks.containsKey(id)) return;
-      if (!entries.values.any((mark) => mark.state == LabelMark.removed && mark.at < memory)) return;
+      final filled = this.records[id]?[LabelFields.rule]?.value != null;
+      bool old(LabelMark mark) =>
+          mark.at < memory && (mark.state == LabelMark.cleared || (!filled && mark.state == LabelMark.removed));
+      if (!entries.values.any(old)) return;
       changed = true;
       marks[id] = {
         for (final entry in entries.entries)
-          if (entry.value.state != LabelMark.removed || entry.value.at >= memory) entry.key: entry.value,
+          if (!old(entry.value)) entry.key: entry.value,
       };
     });
     final used = {for (final entries in marks.values) ...entries.keys};

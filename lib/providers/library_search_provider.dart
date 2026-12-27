@@ -31,6 +31,7 @@ import 'package:chudder/models/library_search/library_sort.dart';
 import 'package:chudder/models/library_search/search_kind.dart';
 import 'package:chudder/models/playback/playback_model.dart';
 import 'package:chudder/models/view_model.dart';
+import 'package:chudder/providers/labels/label_matches_provider.dart';
 import 'package:chudder/providers/language_index_provider.dart';
 import 'package:chudder/providers/library_changes_provider.dart';
 import 'package:chudder/providers/api_provider.dart';
@@ -71,7 +72,7 @@ final librarySearchProvider =
 /// The paging key a Random library pages under: one shuffled list, however
 /// many libraries or folders it was made from.
 const _randomPagingKey = '__random__';
-const _languagePagingKey = '__languages__';
+const _herePagingKey = '__languages__';
 
 /// How many titles of a library Play and shuffle wait for.
 const _libraryPlayFirst = 20;
@@ -268,7 +269,7 @@ class LibrarySearchNotifier extends StateNotifier<LibrarySearchModel> {
   /// Every item a language filter keeps, in the page's order: the server
   /// cannot filter by language, so the ids it matches are narrowed here and
   /// paged through like a Random order.
-  List<String>? _languageOrder;
+  List<String>? _hereOrder;
 
   /// The pages of several libraries or folders being merged into one order,
   /// with what each has sent but is not shown yet: see handleSourcesLoading
@@ -281,11 +282,17 @@ class LibrarySearchNotifier extends StateNotifier<LibrarySearchModel> {
         subtitles: filters.subtitleLanguages.included.toSet(),
       );
 
-  /// The ids of [items], once each, narrowed to what the language filters
-  /// keep (those of [filters], the page's unless given) - after reading the languages of any of them not known yet. Only
+  /// The ids of [items], once each, narrowed to what the labels and the
+  /// language filters keep (those of [filters], the page's unless given) -
+  /// after reading the languages of any of them not known yet. Only
   /// these are read, not the whole server.
-  Future<List<String>> _keepLanguages(Iterable<LanguageWanted> items, {LibraryFilterModel? filters}) async {
-    final unique = {for (final item in items) item.id: item}.values.toList();
+  Future<List<String>> _keepHere(Iterable<LanguageWanted> items, {LibraryFilterModel? filters}) async {
+    var unique = {for (final item in items) item.id: item}.values.toList();
+    final labels = (filters ?? state.filters).labels.included;
+    if (labels.isNotEmpty) {
+      final inside = await titlesInLabels(ref, labels);
+      if (inside != null) unique = unique.where((item) => inside.contains(item.id)).toList();
+    }
     final query = _languageQuery(filters ?? state.filters);
     if (query.isEmpty) return unique.map((item) => item.id).toList();
     await ref.read(languageIndexProvider.notifier).ensure(unique);
@@ -307,7 +314,7 @@ class LibrarySearchNotifier extends StateNotifier<LibrarySearchModel> {
     final Object key = searchTab
         ? state.posters
         : (
-            state.filters.copyWith(originalLanguages: const {}, audioLanguages: const {}, subtitleLanguages: const {}),
+            state.filters.asServer,
             state.folderOverwrite.included.map((folder) => folder.id).join(','),
             state.views.included.map((view) => view.id).join(','),
           );
@@ -354,7 +361,7 @@ class LibrarySearchNotifier extends StateNotifier<LibrarySearchModel> {
     // up) is not this refresh's.
     if (!live) _liveRefreshPending = false;
     _randomOrder = null;
-    _languageOrder = null;
+    _hereOrder = null;
     state = state.resetLazyLoad();
 
     // The views round-trip is only needed once: after initialization the
@@ -931,7 +938,7 @@ class LibrarySearchNotifier extends StateNotifier<LibrarySearchModel> {
       if (isEmpty || order == null) {
         final summaries = await _loadScopeSummaries(fromDevice: true);
         if (generation != _generation) return;
-        order = (await _keepLanguages(summaries.map(_summaryWanted)))..shuffle();
+        order = (await _keepHere(summaries.map(_summaryWanted)))..shuffle();
         if (generation != _generation) return;
         _randomOrder = order;
         // No page of this order is the library's own, so nothing else brings
@@ -955,21 +962,21 @@ class LibrarySearchNotifier extends StateNotifier<LibrarySearchModel> {
 
     /// A page of what the language filters keep, in the order the server
     /// sorts the libraries or folders in.
-    Future<void> handleLanguageLoading() async {
-      var order = _languageOrder;
+    Future<void> handleHereLoading() async {
+      var order = _hereOrder;
       if (isEmpty || order == null) {
         final summaries = await _loadScopeSummaries();
         if (generation != _generation) return;
-        order = await _keepLanguages(summaries.map(_summaryWanted));
+        order = await _keepHere(summaries.map(_summaryWanted));
         if (generation != _generation) return;
-        _languageOrder = order;
+        _hereOrder = order;
       }
-      final from = newLastIndices[_languagePagingKey] ?? 0;
+      final from = newLastIndices[_herePagingKey] ?? 0;
       final ids = order.skip(from).take(pageSizeNow > 0 ? pageSizeNow : order.length).toList();
       final items = await _loadByIds(ids);
       if (generation != _generation) return;
-      newLastIndices[_languagePagingKey] = from + ids.length;
-      newLibraryItemCounts[_languagePagingKey] = order.length;
+      newLastIndices[_herePagingKey] = from + ids.length;
+      newLibraryItemCounts[_herePagingKey] = order.length;
       state = state.copyWith(
         posters: isEmpty ? items : [...state.posters, ...items],
         lastIndices: newLastIndices,
@@ -984,12 +991,13 @@ class LibrarySearchNotifier extends StateNotifier<LibrarySearchModel> {
     try {
       final random = state.filters.sortingOption == SortingOptions.random &&
           (state.folderOverwrite.isNotEmpty || state.views.hasEnabled);
-      final languages =
-          state.filters.hasLanguageFilters && (state.folderOverwrite.isNotEmpty || state.views.hasEnabled);
+      final here =
+          state.filters.hasLabelFilters ||
+          (state.filters.filtersHere && (state.folderOverwrite.isNotEmpty || state.views.hasEnabled));
       if (random) {
         await handleRandomLoading();
-      } else if (languages) {
-        await handleLanguageLoading();
+      } else if (here) {
+        await handleHereLoading();
       } else if (state.folderOverwrite.isNotEmpty) {
         await handleFolderLoading();
       } else if (!state.views.hasEnabled) {
@@ -999,8 +1007,8 @@ class LibrarySearchNotifier extends StateNotifier<LibrarySearchModel> {
           final response = await _loadLibrary(recursive: true);
           var found = response?.items ?? const <ItemBaseModel>[];
           // The search tab's one page: narrowed by language as it comes.
-          if (state.filters.hasLanguageFilters) {
-            final keep = (await _keepLanguages(found.map(_languageWanted))).toSet();
+          if (state.filters.filtersHere) {
+            final keep = (await _keepHere(found.map(_languageWanted))).toSet();
             found = found.where((item) => keep.contains(item.id)).toList();
           }
           if (generation != _generation) return;
@@ -1221,6 +1229,8 @@ class LibrarySearchNotifier extends StateNotifier<LibrarySearchModel> {
       recursive: searchString?.isNotEmpty == true ? true : recursive ?? filters.recursive,
       officialRatings: query.officialRatings,
       years: query.years,
+      minCommunityRating: query.minCommunityRating,
+      minCriticRating: query.minCriticRating,
       isMissing: false,
       limit: (limit ?? 0) > 0 ? limit : null,
       startIndex: (limit ?? 0) > 0 ? startIndex : null,
@@ -1246,6 +1256,8 @@ class LibrarySearchNotifier extends StateNotifier<LibrarySearchModel> {
     List<String> tags,
     List<String> officialRatings,
     List<int> years,
+    double? minCommunityRating,
+    double? minCriticRating,
     bool? collapseBoxSetItems,
     List<String> studioIds,
     List<ItemSortBy> sortBy,
@@ -1260,6 +1272,8 @@ class LibrarySearchNotifier extends StateNotifier<LibrarySearchModel> {
       tags: filters.tags.included,
       officialRatings: filters.officialRatings.included,
       years: filters.years.included,
+      minCommunityRating: filters.minCommunityRating,
+      minCriticRating: filters.minCriticRating,
       // Collections ticked: the server shows each collection in place of the
       // films it holds, which is the only way it lists collections among
       // films at all - asked not to fold them, it leaves the collections out.
@@ -1281,6 +1295,8 @@ class LibrarySearchNotifier extends StateNotifier<LibrarySearchModel> {
   /// can, rather than be downloaded for its ids. For what does not mind being
   /// a sync behind.
   Future<List<ItemSummary>> _loadScopeSummaries({bool fromDevice = false}) async {
+    // The Search tab, with a label ticked: everything there is in it.
+    if (state.folderOverwrite.isEmpty && !state.views.hasEnabled) return _loadLibrarySummaries();
     final results = state.folderOverwrite.isNotEmpty
         ? await Future.wait(state.folderOverwrite.included.map((folder) => _loadLibrarySummaries(parentId: folder.id)))
         : await Future.wait(state.views.included.map(
@@ -1297,10 +1313,7 @@ class LibrarySearchNotifier extends StateNotifier<LibrarySearchModel> {
   Future<List<ItemSummary>?> _keptSummaries(ViewModel view) async {
     final filters = state.filters;
     if (filters.favourites != null || filters.itemFilters.included.isNotEmpty) return null;
-    final query = LocalLibraryQuery(filters.copyWith(
-      originalLanguages: const {},
-      audioLanguages: const {},
-      subtitleLanguages: const {},
+    final query = LocalLibraryQuery(filters.asServer.copyWith(
       // Any order will do for a shuffle.
       sortingOption: filters.sortingOption == SortingOptions.random ? SortingOptions.sortName : filters.sortingOption,
     ));
@@ -1312,8 +1325,9 @@ class LibrarySearchNotifier extends StateNotifier<LibrarySearchModel> {
     ];
   }
 
-  /// [_loadLibrary]'s filters, for every match under [parentId].
-  Future<List<ItemSummary>> _loadLibrarySummaries({required String parentId}) {
+  /// [_loadLibrary]'s filters, for every match under [parentId], or every
+  /// film and show there is.
+  Future<List<ItemSummary>> _loadLibrarySummaries({String? parentId}) {
     final searchString = state.filters.searchQuery.isNotEmpty ? state.filters.searchQuery : null;
     final letter = state.filters.nameStartsWith;
     final query = _filterQuery();
@@ -1324,9 +1338,11 @@ class LibrarySearchNotifier extends StateNotifier<LibrarySearchModel> {
       nameLessThan: letter == '#' ? 'A' : null,
       genres: query.genres,
       tags: query.tags,
-      recursive: searchString?.isNotEmpty == true ? true : state.filters.recursive,
+      recursive: parentId == null || searchString?.isNotEmpty == true ? true : state.filters.recursive,
       officialRatings: query.officialRatings,
       years: query.years,
+      minCommunityRating: query.minCommunityRating,
+      minCriticRating: query.minCriticRating,
       isMissing: false,
       collapseBoxSetItems: query.collapseBoxSetItems,
       studioIds: query.studioIds,
@@ -1334,7 +1350,9 @@ class LibrarySearchNotifier extends StateNotifier<LibrarySearchModel> {
       sortOrder: query.sortOrder,
       isFavorite: query.isFavorite,
       filters: query.filters,
-      includeItemTypes: query.includeItemTypes,
+      includeItemTypes: parentId == null && query.includeItemTypes.isEmpty
+          ? const [BaseItemKind.movie, BaseItemKind.series]
+          : query.includeItemTypes,
     );
   }
 
@@ -1444,6 +1462,9 @@ class LibrarySearchNotifier extends StateNotifier<LibrarySearchModel> {
           subtitleLanguages: subtitles ?? state.filters.subtitleLanguages,
         ),
       );
+  void setLabels(Map<String, bool> labels) => state = state.copyWith(filters: state.filters.copyWith(labels: labels));
+  void setScores({required double? audience, required double? critics}) => state =
+      state.copyWith(filters: state.filters.copyWith(minCommunityRating: audience, minCriticRating: critics));
   void setYears(Map<int, bool> years) => state = state.copyWith(filters: state.filters.copyWith(years: years));
   void setFilters(Map<ItemFilter, bool> filters) =>
       state = state.copyWith(filters: state.filters.copyWith(itemFilters: filters));
@@ -1640,7 +1661,7 @@ class LibrarySearchNotifier extends StateNotifier<LibrarySearchModel> {
     if (pageSize > 0 && state.posters.length > pageSize) return;
     _generation++;
     _randomOrder = null;
-    _languageOrder = null;
+    _hereOrder = null;
     state = state.resetLazyLoad();
     await loadMore(init: true);
   }
@@ -1715,8 +1736,8 @@ class LibrarySearchNotifier extends StateNotifier<LibrarySearchModel> {
     LibrarySearchModel? from,
   }) async {
     final state = from ?? this.state;
-    final languages = state.filters.hasLanguageFilters;
-    if (languages) limit = null;
+    final here = state.filters.filtersHere;
+    if (here) limit = null;
     List<ItemBaseModel> itemsToPlay = [];
     var all = true;
     bool isAll(ServerQueryResult? result) => limit == null || (result?.items.length ?? 0) < limit;
@@ -1775,8 +1796,8 @@ class LibrarySearchNotifier extends StateNotifier<LibrarySearchModel> {
       }
     }
 
-    if (languages) {
-      final keep = (await _keepLanguages(itemsToPlay.map(_languageWanted), filters: state.filters)).toSet();
+    if (here) {
+      final keep = (await _keepHere(itemsToPlay.map(_languageWanted), filters: state.filters)).toSet();
       itemsToPlay = itemsToPlay.where((item) => keep.contains(item.id)).toList();
     }
 

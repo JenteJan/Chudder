@@ -69,7 +69,7 @@ class SuggestionSearchBar extends ConsumerStatefulWidget {
     this.onSubmited,
     this.onKeyboardUpToPage,
     this.fillColor,
-    this.scope = (people: false, studios: false, discover: false),
+    this.scope = (people: false, studios: false, labels: false, discover: false),
     super.key,
   });
 
@@ -220,7 +220,7 @@ class _SearchBarState extends ConsumerState<SuggestionSearchBar> {
         if (scope.studios) pills.addAll(extras.studios.map(item));
       }
     }
-    if (kind.ownGrid) {
+    if (kind.ownGrid && kind != SearchKind.labels) {
       final results = await _kindResults((kind: kind, query: search));
       pills.addAll([
         ...results.people.map(person),

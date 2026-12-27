@@ -9,13 +9,17 @@ import 'package:chudder/models/item_base_model.dart';
 import 'package:chudder/models/labels/label_contents.dart';
 import 'package:chudder/models/labels/media_label.dart';
 import 'package:chudder/providers/labels/label_items_provider.dart';
+import 'package:chudder/providers/labels/label_matches_provider.dart';
 import 'package:chudder/providers/labels/labels_provider.dart';
 import 'package:chudder/providers/settled_offline_provider.dart';
 import 'package:chudder/routes/auto_router.gr.dart';
 import 'package:chudder/screens/details_screens/components/overview_header.dart';
 import 'package:chudder/screens/labels/label_actions.dart';
 import 'package:chudder/screens/labels/label_editor.dart';
+import 'package:chudder/screens/labels/label_rule_editor.dart';
 import 'package:chudder/screens/labels/label_text.dart';
+import 'package:chudder/screens/shared/add_titles/add_titles_dialog.dart';
+import 'package:chudder/models/title_goal.dart';
 import 'package:chudder/screens/shared/detail_scaffold.dart';
 import 'package:chudder/screens/shared/fladder_notification_overlay.dart';
 import 'package:chudder/screens/shared/look_style.dart';
@@ -30,6 +34,7 @@ import 'package:chudder/widgets/shared/enum_selection.dart';
 import 'package:chudder/widgets/shared/item_actions.dart';
 import 'package:chudder/widgets/shared/look_button.dart';
 import 'package:chudder/widgets/shared/look_choice_chips.dart';
+import 'package:chudder/widgets/shared/look_spinner.dart';
 import 'package:chudder/widgets/shared/scroll_when_short.dart';
 import 'package:chudder/widgets/shared/subtle_icon_button.dart';
 
@@ -68,10 +73,18 @@ class _LabelScreenState extends ConsumerState<LabelScreen> {
     ref.read(labelsProvider.notifier).sync().ignore();
     _pool.retry();
     final contents = ref.read(labelContentsProvider(_view));
+    final label = contents?.label;
+    if (label?.rule case final rule?) {
+      await ref.read(labelMatchesProvider((rule: rule, sort: label!.sort)).notifier).refresh();
+      if (!mounted) return;
+    }
+    // Of one with filters only what was put in by hand is held there.
+    final held = label?.rule == null ? null : ref.read(labelItemsProvider).items;
     // What is on the first screens; the rest hears of changes as they are made.
     await _pool.refresh([
-      ...?contents?.items.take(100).map((item) => item.id),
-      ...?contents?.watched.take(100).map((item) => item.id),
+      if (contents != null)
+        for (final titles in [contents.items, contents.watched])
+          ...LabelTitles.idsOf(titles).where((id) => held?.containsKey(id) ?? true).take(100),
       ...ref.read(labelItemsProvider).missing,
     ]);
   }
@@ -104,13 +117,27 @@ class _LabelScreenState extends ConsumerState<LabelScreen> {
     final label = contents.label;
     final picks = contents.picks(clock.now());
     final pick = picks.where((item) => item.id == _pick).firstOrNull ?? picks.firstOrNull;
-    final both =
-        contents.items.any((item) => item.type == FladderItemType.series) &&
-        contents.items.any((item) => item.type != FladderItemType.series);
+    final both = contents.mixed;
     final series = both ? _series : null;
-    final shown = series == null
-        ? contents.items
-        : contents.items.where((item) => (item.type == FladderItemType.series) == series).toList();
+    final shown = series == null ? contents.items : LabelTitles.ofKind(contents.items, series: series);
+    final empty = !contents.loading && !contents.failed && contents.items.isEmpty && contents.watched.isEmpty;
+    final actions = [
+      LookButton(
+        role: empty ? LookRole.primary : LookRole.secondary,
+        autofocus: empty && AdaptiveLayout.inputDeviceOf(context) == InputDevice.dPad,
+        icon: const Icon(IconsaxPlusLinear.add),
+        onTap: () => _addTitles(context, contents),
+        child: Text(context.localized.labelAddTitles),
+      ),
+      if (!label.isWatchLater)
+        LookButton(
+          role: LookRole.secondary,
+          toggled: label.rule != null,
+          icon: Icon(label.rule == null ? IconsaxPlusLinear.filter : IconsaxPlusBold.filter),
+          onTap: () => showLabelFilters(context, label),
+          child: Text(context.localized.labelFilters),
+        ),
+    ];
 
     return LabelScope(
       id: label.id,
@@ -122,11 +149,15 @@ class _LabelScreenState extends ConsumerState<LabelScreen> {
         actions: (context) => _menu(context, contents),
         content: (context, padding) => _Head(
           contents: contents,
+          // With nothing in it they stand where the titles would.
+          actions: empty ? const [] : actions,
           pick: pick,
           padding: padding,
           series: series,
           kinds: both,
-          count: shown.length,
+          count: contents.loading || (contents.more && series == null)
+              ? contents.marked - contents.watched.length
+              : shown.length,
           onSeries: (value) => setState(() => _series = value),
           onOther: picks.length < 2
               ? null
@@ -141,10 +172,16 @@ class _LabelScreenState extends ConsumerState<LabelScreen> {
           if (shown.isNotEmpty)
             SliverPadding(
               padding: padding,
-              sliver: SliverPosterGrid(posters: shown),
+              sliver: SliverPosterGrid(posters: shown, type: FladderItemType.movie),
+            ),
+          if (contents.more && !contents.loading && !contents.failed)
+            // Built once the end of the grid comes near.
+            SliverList.builder(
+              itemCount: 1,
+              itemBuilder: (context, _) => _More(contents: contents, onMore: () => _more(label)),
             ),
           SliverToBoxAdapter(
-            child: _Foot(contents: contents, padding: padding, onRetry: _pool.retry),
+            child: _Foot(contents: contents, padding: padding, actions: actions, onRetry: () => _retry(label)),
           ),
           if (contents.watched.isNotEmpty) ...[
             SliverToBoxAdapter(
@@ -159,7 +196,7 @@ class _LabelScreenState extends ConsumerState<LabelScreen> {
             if (_showWatched)
               SliverPadding(
                 padding: padding,
-                sliver: SliverPosterGrid(posters: contents.watched),
+                sliver: SliverPosterGrid(posters: contents.watched, type: FladderItemType.movie),
               ),
           ],
           const SliverToBoxAdapter(child: SizedBox(height: 48)),
@@ -168,10 +205,42 @@ class _LabelScreenState extends ConsumerState<LabelScreen> {
     );
   }
 
+  void _retry(MediaLabel label) {
+    _pool.retry();
+    if (label.rule case final rule?) {
+      ref.read(labelMatchesProvider((rule: rule, sort: label.sort)).notifier).refresh().ignore();
+    }
+  }
+
+  void _more(MediaLabel label) {
+    if (label.rule case final rule?) {
+      ref.read(labelMatchesProvider((rule: rule, sort: label.sort)).notifier).more().ignore();
+    }
+  }
+
+  Future<void> _addTitles(BuildContext context, LabelContents contents) {
+    final label = contents.label;
+    return showAddTitles(
+      context,
+      goal: TitleGoal(
+        id: label.id,
+        name: label.title(context),
+        icon: label.lineIcon,
+        suggested: context.localized.labelSuggested(label.title(context)),
+        set: (container, items, {required inside}) async {
+          setAllLabelled(container, label.id, items.map(LabelTarget.of).nonNulls.toList(), inside: inside);
+          return null;
+        },
+      ),
+      members: contents.items.take(5).toList().reversed.toList(),
+      inside: [...LabelTitles.idsOf(contents.items), ...LabelTitles.idsOf(contents.watched)],
+    );
+  }
+
   void _takeOutWatched(BuildContext context, LabelContents contents) {
     final undo = ref
         .read(labelsProvider.notifier)
-        .setItems(contents.label.id, contents.watched.map((item) => item.id).toList(), inside: false);
+        .setItems(contents.label.id, LabelTitles.idsOf(contents.watched), inside: false);
     final remote = AdaptiveLayout.inputDeviceOf(context) == InputDevice.dPad;
     FladderSnack.show(
       context.localized.labelRemovedFrom(contents.label.title(context)),
@@ -194,6 +263,17 @@ class _LabelScreenState extends ConsumerState<LabelScreen> {
   List<ItemAction> _menu(BuildContext context, LabelContents contents) {
     final label = contents.label;
     return [
+      ItemActionButton(
+        icon: const Icon(IconsaxPlusLinear.add),
+        label: Text(context.localized.labelAddTitles),
+        action: () => _addTitles(this.context, contents),
+      ),
+      if (!label.isWatchLater)
+        ItemActionButton(
+          icon: const Icon(IconsaxPlusLinear.filter),
+          label: Text(context.localized.labelFilters),
+          action: () => showLabelFilters(this.context, label),
+        ),
       ItemActionButton(
         icon: const Icon(IconsaxPlusLinear.edit_2),
         label: Text(context.localized.labelEdit),
@@ -220,6 +300,7 @@ class _LabelScreenState extends ConsumerState<LabelScreen> {
 class _Head extends StatelessWidget {
   const _Head({
     required this.contents,
+    required this.actions,
     required this.pick,
     required this.padding,
     required this.kinds,
@@ -232,6 +313,7 @@ class _Head extends StatelessWidget {
   });
 
   final LabelContents contents;
+  final List<Widget> actions;
   final ItemBaseModel? pick;
   final EdgeInsets padding;
   final bool kinds;
@@ -272,6 +354,17 @@ class _Head extends StatelessWidget {
               SubtleIconButton(icon: IconsaxPlusLinear.edit_2, tooltip: context.localized.labelEdit, onTap: onEdit),
             ],
           ),
+          if (label.rule case final rule?)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Text(
+                rule.describe(context.localized),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+              ),
+            ),
+          if (actions.isNotEmpty) ...[const SizedBox(height: 12), Wrap(spacing: 8, runSpacing: 8, children: actions)],
           if (pick != null) ...[DetailArtworkGap(share: phone ? 0.35 : 0.12), _Pick(item: pick, onOther: onOther)],
           const SizedBox(height: 20),
           if (contents.marked > 0)
@@ -283,10 +376,7 @@ class _Head extends StatelessWidget {
                 children: [
                   Padding(
                     padding: const EdgeInsetsDirectional.only(end: 4),
-                    child: Text(
-                      context.localized.labelTitleCount(contents.loading ? contents.marked : count),
-                      style: theme.textTheme.titleSmall,
-                    ),
+                    child: Text(context.localized.labelTitleCount(count), style: theme.textTheme.titleSmall),
                   ),
                   if (kinds)
                     for (final shows in const [false, true])
@@ -377,10 +467,13 @@ class _Pick extends ConsumerWidget {
 /// What is said under the grid, or in its place: still coming, not come, or
 /// nothing in it - and then how to put something in.
 class _Foot extends ConsumerWidget {
-  const _Foot({required this.contents, required this.padding, required this.onRetry});
+  const _Foot({required this.contents, required this.padding, required this.actions, required this.onRetry});
 
   final LabelContents contents;
   final EdgeInsets padding;
+
+  /// How to put something in, when nothing is.
+  final List<Widget> actions;
   final VoidCallback onRetry;
 
   @override
@@ -405,12 +498,33 @@ class _Foot extends ConsumerWidget {
     }
     return EmptyState(
       icon: icon,
-      title: l10n.labelEmpty(contents.label.title(context)),
+      title: contents.label.rule == null ? l10n.labelEmpty(contents.label.title(context)) : l10n.labelNoneMatch,
+      footer: Wrap(alignment: WrapAlignment.center, spacing: 8, runSpacing: 8, children: actions),
       hint: switch (AdaptiveLayout.inputDeviceOf(context)) {
         InputDevice.touch => l10n.labelEmptyTouch,
         InputDevice.pointer => l10n.labelEmptyMouse,
         InputDevice.dPad => l10n.labelEmptyRemote,
       },
+    );
+  }
+}
+
+/// The end of what is here of a label the server has more of: asks for that
+/// as it comes into view.
+class _More extends StatelessWidget {
+  const _More({required this.contents, required this.onMore});
+
+  final LabelContents contents;
+  final VoidCallback onMore;
+
+  @override
+  Widget build(BuildContext context) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (context.mounted) onMore();
+    });
+    return const Padding(
+      padding: EdgeInsets.all(24),
+      child: Center(child: LookSpinner()),
     );
   }
 }

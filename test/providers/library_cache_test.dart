@@ -21,12 +21,17 @@ import 'package:chudder/models/account_model.dart';
 import 'package:chudder/models/credentials_model.dart';
 import 'package:chudder/models/item_base_model.dart';
 import 'package:chudder/models/items/item_shared_models.dart';
+import 'package:chudder/models/labels/label_rule.dart';
+import 'package:chudder/models/labels/media_label.dart';
 import 'package:chudder/models/library_filter_model.dart';
 import 'package:chudder/models/library_search/library_search_options.dart';
 import 'package:chudder/models/view_model.dart';
 import 'package:chudder/providers/api_provider.dart';
 import 'package:chudder/providers/connectivity_provider.dart';
 import 'package:chudder/providers/home_snapshot_provider.dart';
+import 'package:chudder/providers/labels/label_matches_provider.dart';
+import 'package:chudder/providers/labels/labels_provider.dart';
+import 'package:chudder/providers/labels/labels_storage.dart';
 import 'package:chudder/providers/library_cache/library_cache.dart';
 import 'package:chudder/providers/library_cache/library_cache_database.dart';
 import 'package:chudder/providers/library_cache/library_cache_jobs.dart';
@@ -178,6 +183,33 @@ class _Api extends JellyApi {
 /// An `/Items` answer of [items] as the server sends it, in bytes.
 Uint8List _body(List<Map<String, dynamic>> items) =>
     utf8.encode(jsonEncode({'Items': items, 'TotalRecordCount': items.length, 'StartIndex': 0}));
+
+ViewModel _view(String id) => ViewModel(
+  name: id,
+  id: id,
+  serverId: 'server',
+  dateCreated: DateTime(2020),
+  canDelete: false,
+  canDownload: false,
+  parentId: '',
+  collectionType: CollectionType.movies,
+  playAccess: PlayAccess.full,
+  recentlyAdded: const [],
+  childCount: 0,
+  imageData: null,
+  path: null,
+);
+
+class _NoLabels implements LabelsRemote, LabelsStorage {
+  @override
+  Future<Map<String, Object?>?> read([String? owner]) async => null;
+  @override
+  Future<bool> write(Object stored, [Object? more]) async => false;
+  @override
+  Future<void> delete(String owner) async {}
+  @override
+  Future<void> setAside(String owner) async {}
+}
 
 LibraryCacheDatabase _database(File file) => LibraryCacheDatabase(NativeDatabase(file));
 
@@ -837,6 +869,51 @@ void main() {
       server.pages.clear();
       await openApp();
       expect(server.pages, isEmpty);
+    });
+
+    test('a label with filters reads the libraries on the device, and hears a mark in one of them', () async {
+      final owner = homeSnapshotOwner(_alex)!;
+      await keep(db, owner, 'films', 1500);
+      final server = _FilmServer([for (var i = 0; i < 1500; i++) _film(i)]);
+      final labelled = ProviderContainer(
+        retry: (_, _) => null,
+        overrides: [
+          sharedPreferencesProvider.overrideWithValue(container.read(sharedPreferencesProvider)),
+          userProvider.overrideWith(_Accounts.new),
+          connectivityStatusProvider.overrideWith(_Online.new),
+          jellyfinWebSocketControllerProvider.overrideWith(_NoSocket.new),
+          libraryCacheDatabaseProvider.overrideWithValue(db),
+          jellyApiProvider.overrideWith(() => _Api(server)),
+          labelLibrariesProvider.overrideWithValue([_view('films')]),
+          labelsRemoteProvider.overrideWithValue(_NoLabels()),
+          labelsStorageProvider.overrideWithValue(_NoLabels()),
+        ],
+      );
+      addTearDown(labelled.dispose);
+      final query = labelMatchesProvider((
+        rule: LabelRule().withGenres(['Drama']).withWatched(LabelRuleWatched.unwatched).withCritics(80),
+        sort: LabelSort.added,
+      ));
+      labelled.listen(query, (_, _) {});
+      final found = await labelled.read(query.notifier).whole();
+      // Every fifth is a drama, and all of those are watched.
+      expect(found.titles, isEmpty);
+      expect(found.failed, isFalse);
+
+      final id = _film(5)['Id'] as String;
+      labelled.read(userDataUpdatesProvider.notifier).note(id, const UserData(played: false));
+      await Future<void>.delayed(const Duration(milliseconds: 400));
+      expect([for (final title in labelled.read(query).titles) title.id], [id]);
+      expect(labelled.read(query).titles.single.model().name, contains('Length 5'));
+      expect(server.pages, isEmpty, reason: 'the server is not asked for the titles');
+
+      // The label a title is in by its filters.
+      final label = labelled.read(labelsProvider.notifier).create('Drama', rule: LabelRule().withGenres(['Drama']));
+      labelled.listen(labelsByRuleProvider(id), (_, _) {});
+      expect(await labelled.read(labelsByRuleProvider(id).future), {label});
+      labelled.listen(labelsByRuleProvider(_film(6)['Id'] as String), (_, _) {});
+      expect(await labelled.read(labelsByRuleProvider(_film(6)['Id'] as String).future), isEmpty);
+      await labelled.read(libraryCacheProvider).idle;
     });
 
     test('offline nothing is read', () async {

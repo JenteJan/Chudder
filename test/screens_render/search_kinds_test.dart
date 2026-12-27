@@ -162,7 +162,7 @@ void main() {
               .map((e) => (e.widget as Text).data)
               .join(),
       ],
-      ['Everything', 'Titles', 'People', 'Studios', 'Discover'],
+      ['Everything', 'Titles', 'People', 'Studios', 'Labels', 'Discover'],
     );
     await r.tester.tap(find.descendant(of: popover, matching: find.text('People')));
     await r.settle(rounds: 6);

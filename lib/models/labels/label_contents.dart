@@ -1,3 +1,5 @@
+import 'dart:collection';
+
 import 'package:flutter/foundation.dart';
 
 import 'package:chudder/models/item_base_model.dart';
@@ -5,6 +7,7 @@ import 'package:chudder/models/items/episode_model.dart';
 import 'package:chudder/models/items/item_shared_models.dart';
 import 'package:chudder/models/items/season_model.dart';
 import 'package:chudder/models/labels/label_book.dart';
+import 'package:chudder/models/labels/label_rule.dart';
 import 'package:chudder/models/labels/media_label.dart';
 import 'package:chudder/models/local_media/local_media_entry.dart';
 
@@ -43,6 +46,80 @@ class LabelItemsState {
   bool knows(String id) => items.containsKey(id) || missing.contains(id);
 }
 
+/// The titles a label's filters let in, as far as they are known.
+@immutable
+class LabelMatches {
+  const LabelMatches({
+    this.titles = const [],
+    this.loading = false,
+    this.failed = false,
+    this.more = false,
+    this.total = 0,
+  });
+
+  final List<LabelFact> titles;
+  final bool loading;
+  final bool failed;
+
+  /// There are more on the server than [titles].
+  final bool more;
+
+  /// How many there are, here or not.
+  final int total;
+
+  @override
+  bool operator ==(Object other) =>
+      other is LabelMatches &&
+      other.loading == loading &&
+      other.failed == failed &&
+      other.more == more &&
+      other.total == total &&
+      LabelTitles.same(other.titles, titles);
+
+  @override
+  int get hashCode => Object.hash(loading, failed, more, total, titles.length);
+}
+
+/// Titles as a list of cards to show, each card made when it is asked for.
+class LabelTitles extends ListBase<ItemBaseModel> {
+  LabelTitles(this.facts);
+
+  final List<LabelFact> facts;
+
+  @override
+  int get length => facts.length;
+  @override
+  set length(int value) => throw UnsupportedError('read only');
+  @override
+  ItemBaseModel operator [](int index) => facts[index].model();
+  @override
+  void operator []=(int index, ItemBaseModel value) => throw UnsupportedError('read only');
+
+  /// Whether [a] and [b] are the same titles, none of them changed.
+  static bool same(List<LabelFact> a, List<LabelFact> b) {
+    if (identical(a, b)) return true;
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (!identical(a[i].source, b[i].source)) return false;
+    }
+    return true;
+  }
+
+  static List<String> idsOf(List<ItemBaseModel> items) =>
+      items is LabelTitles ? [for (final fact in items.facts) fact.id] : [for (final item in items) item.id];
+
+  /// The shows of [items], or the films.
+  static List<ItemBaseModel> ofKind(List<ItemBaseModel> items, {required bool series}) => items is LabelTitles
+      ? LabelTitles([
+          for (final fact in items.facts)
+            if (fact.series == series) fact,
+        ])
+      : [
+          for (final item in items)
+            if ((item.type == FladderItemType.series) == series) item,
+        ];
+}
+
 /// A label as it is shown: its titles in its own order, without the watched
 /// ones when it hides those.
 @immutable
@@ -55,6 +132,7 @@ class LabelContents {
     this.failed = false,
     this.more = false,
     this.marked = 0,
+    this.matching = false,
   });
 
   final MediaLabel label;
@@ -75,23 +153,130 @@ class LabelContents {
   /// How many titles it was given, in view or not.
   final int marked;
 
-  bool get complete => wanted.isEmpty && !failed;
-  bool get loading => wanted.isNotEmpty;
+  /// What its filters let in is still being looked up.
+  final bool matching;
+
+  bool get complete => !loading && !failed;
+  bool get loading => wanted.isNotEmpty || matching;
+
+  /// Whether there are both films and shows in it.
+  bool get mixed {
+    final items = this.items;
+    bool some(bool series) => items is LabelTitles
+        ? items.facts.any((fact) => fact.series == series)
+        : items.any((item) => (item.type == FladderItemType.series) == series);
+    return some(true) && some(false);
+  }
+
+  /// The contents of a [label] with filters: what those let in, but for what
+  /// was taken out by hand, and what was put in by hand.
+  ///
+  /// Everything is put in order from what is known of each title; the cards
+  /// themselves are made as they are shown.
+  factory LabelContents.filtered(
+    LabelBook book,
+    MediaLabel label,
+    LabelItemsState known,
+    LabelMatches matches,
+    DateTime now, {
+    int? limit,
+  }) {
+    final marks = book.marks[label.id] ?? const <String, LabelMark>{};
+    const matched = LabelMark(0, LabelMark.inside);
+    final shown = <(LabelFact, int)>[], watched = <(LabelFact, int)>[];
+    var out = 0;
+    void put(LabelFact fact, LabelMark mark, int at) {
+      final played = UserData(played: fact.played, lastPlayed: fact.lastPlayed);
+      (hides(label, mark, played) ? watched : shown).add((fact, at));
+    }
+
+    final byHand = <String, LabelFact>{};
+    for (final fact in matches.titles) {
+      final mark = marks[fact.id];
+      if (mark == null || mark.state == LabelMark.cleared) {
+        put(fact, matched, fact.added?.millisecondsSinceEpoch ?? 0);
+      } else if (mark.isIn) {
+        byHand[fact.id] = fact;
+      } else {
+        out++;
+      }
+    }
+    final wanted = <String>[];
+    var failed = matches.failed, more = matches.more;
+    // A row looks at no more of what was put in by hand than it can show.
+    final all = book.contents(label.id);
+    final (entries, cut) = _forRow(all, label, now, limit);
+    if (entries.length < all.length) more = true;
+    final before = shown.length;
+    var missing = 0;
+    for (final MapEntry(key: id, value: mark) in entries) {
+      final enough = missing >= kLabelRowRequest ? kLabelRowRequestMost : kLabelRowRequest;
+      if (cut != null && (shown.length - before >= cut || wanted.length >= enough)) {
+        more = true;
+        break;
+      }
+      final item = known.items[id];
+      final fact = item == null ? byHand[id] : LabelFact.of(item);
+      if (fact != null) {
+        put(fact, mark, mark.at);
+      } else if (known.failed.contains(id)) {
+        failed = true;
+      } else if (known.missing.contains(id)) {
+        missing++;
+      } else {
+        wanted.add(id);
+      }
+    }
+    final items = _inOrder(shown, label.sort, now);
+    final long = limit != null && items.length > limit;
+    return LabelContents(
+      label: label,
+      items: LabelTitles(long ? items.sublist(0, limit) : items),
+      watched: LabelTitles(_inOrder(watched, label.sort, now)),
+      wanted: wanted,
+      failed: failed,
+      more: more || long,
+      marked: matches.total - out + all.length - byHand.length,
+      matching: matches.loading,
+    );
+  }
+
+  static List<LabelFact> _inOrder(List<(LabelFact, int)> titles, LabelSort sort, DateTime now) {
+    int byName(LabelFact a, LabelFact b) => a.sortName.compareTo(b.sortName);
+    int Function(LabelFact a, LabelFact b) then(int Function(LabelFact a, LabelFact b) first) => (a, b) {
+      final order = first(a, b);
+      return order != 0 ? order : byName(a, b);
+    };
+    if (sort == LabelSort.added) {
+      titles.sort((a, b) {
+        final newest = b.$2.compareTo(a.$2);
+        return newest != 0 ? newest : byName(a.$1, b.$1);
+      });
+      return [for (final (fact, _) in titles) fact];
+    }
+    final facts = [for (final (fact, _) in titles) fact];
+    if (sort == LabelSort.daily) {
+      final place = {for (final fact in facts) fact.id: _dailyPlace(fact.id, now)};
+      return facts..sort((a, b) => place[a.id]!.compareTo(place[b.id]!));
+    }
+    Duration length(LabelFact fact) => switch (fact.runTime) {
+      final runTime? when runTime > Duration.zero => runTime,
+      _ => const Duration(days: 999),
+    };
+    // What a title does not say goes last.
+    return facts..sort(switch (sort) {
+      LabelSort.newest => then((a, b) => (b.year ?? 0).compareTo(a.year ?? 0)),
+      LabelSort.shortest => then((a, b) => length(a).compareTo(length(b))),
+      LabelSort.rating => then((a, b) => (b.score ?? -1).compareTo(a.score ?? -1)),
+      _ => byName,
+    });
+  }
 
   /// The contents of [label] in [book], as far as [known] has them. With a
   /// [limit] only as much is looked at, and asked for, as a row needs.
   factory LabelContents.of(LabelBook book, MediaLabel label, LabelItemsState known, DateTime now, {int? limit}) {
     final all = book.contents(label.id);
-    var entries = all;
-    // By when it was put in, and by the day, is known beforehand what comes
-    // first.
-    final cut = label.sort == LabelSort.added || label.sort == LabelSort.daily ? limit : null;
-    if (cut != null && label.sort == LabelSort.daily) {
-      final place = {for (final entry in all) entry.key: _dailyPlace(entry.key, now)};
-      entries = [...all]..sort((a, b) => place[a.key]!.compareTo(place[b.key]!));
-    } else if (limit != null && cut == null && all.length > kLabelRowSorted) {
-      entries = all.sublist(0, kLabelRowSorted);
-    }
+    final (entries, cut) = _forRow(all, label, now, limit);
     final shown = <ItemBaseModel>[], watched = <ItemBaseModel>[], wanted = <String>[];
     var failed = false, more = entries.length < all.length, missing = 0;
     for (final MapEntry(key: id, value: mark) in entries) {
@@ -128,6 +313,25 @@ class LabelContents {
       more: more || long,
       marked: all.length,
     );
+  }
+
+  /// What of [all] a row of [limit] titles is worked out from, and after how
+  /// many shown it has enough.
+  static (List<MapEntry<String, LabelMark>>, int?) _forRow(
+    List<MapEntry<String, LabelMark>> all,
+    MediaLabel label,
+    DateTime now,
+    int? limit,
+  ) {
+    if (limit == null) return (all, null);
+    // By when it was put in, and by the day, is known beforehand what comes
+    // first.
+    if (label.sort == LabelSort.added) return (all, limit);
+    if (label.sort == LabelSort.daily) {
+      final place = {for (final entry in all) entry.key: _dailyPlace(entry.key, now)};
+      return ([...all]..sort((a, b) => place[a.key]!.compareTo(place[b.key]!)), limit);
+    }
+    return (all.length > kLabelRowSorted ? all.sublist(0, kLabelRowSorted) : all, null);
   }
 
   /// Whether something watched is out of view in [label]. Put in after it had
@@ -170,10 +374,25 @@ class LabelContents {
     _ => const Duration(days: 999),
   };
 
+  static const _picks = 24;
+
   /// The titles to put at the top today, the first one first: those not
   /// watched yet, with a picture. Another order every day, the same one on
   /// every device.
   List<ItemBaseModel> picks(DateTime now) {
+    final items = this.items;
+    if (items is LabelTitles) {
+      // Of thousands only as many as anybody asks for are looked at.
+      final fresh = items.facts.where((fact) => !fact.played).toList();
+      final from = fresh.isNotEmpty ? fresh : [...items.facts];
+      final place = {for (final fact in from) fact.id: _dailyPlace(fact.id, now)};
+      from.sort((a, b) => place[a.id]!.compareTo(place[b.id]!));
+      return from
+          .take(_picks)
+          .map((fact) => fact.model())
+          .where((item) => item.images?.backDrop?.isNotEmpty ?? false)
+          .toList();
+    }
     final fit = [
       for (final item in items)
         if (item.images?.backDrop?.isNotEmpty ?? false) item,
@@ -204,12 +423,14 @@ class LabelContents {
       other.failed == failed &&
       other.more == more &&
       other.marked == marked &&
+      other.matching == matching &&
       _identical(other.items, items) &&
       _identical(other.watched, watched) &&
       listEquals(other.wanted, wanted);
 
   /// Two of one title are equal, also when one of them has been watched since.
   static bool _identical(List<ItemBaseModel> a, List<ItemBaseModel> b) {
+    if (a is LabelTitles && b is LabelTitles) return LabelTitles.same(a.facts, b.facts);
     if (a.length != b.length) return false;
     for (var i = 0; i < a.length; i++) {
       if (!identical(a[i], b[i])) return false;
@@ -218,7 +439,7 @@ class LabelContents {
   }
 
   @override
-  int get hashCode => Object.hash(label, failed, more, marked, items.length, watched.length, wanted.length);
+  int get hashCode => Object.hash(label, failed, more, marked, matching, items.length, watched.length, wanted.length);
 }
 
 /// What gets the label when something is given one: an episode's or a

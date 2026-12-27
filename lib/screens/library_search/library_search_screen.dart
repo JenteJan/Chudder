@@ -82,7 +82,11 @@ import 'package:chudder/widgets/shared/bottom_menu_bar.dart';
 import 'package:chudder/widgets/shared/fladder_scrollbar.dart';
 import 'package:chudder/widgets/shared/hide_on_scroll.dart';
 import 'package:chudder/widgets/shared/item_actions.dart';
-import 'package:chudder/screens/collections/collection_pick_bar.dart';
+import 'package:chudder/models/labels/label_contents.dart';
+import 'package:chudder/screens/labels/label_picker.dart';
+import 'package:chudder/screens/library_search/widgets/search_labels.dart';
+import 'package:chudder/models/title_goal.dart';
+import 'package:chudder/screens/shared/add_titles/title_pick_bar.dart';
 import 'package:chudder/widgets/shared/look_icon_button.dart';
 import 'package:chudder/widgets/shared/look_menu_button.dart';
 import 'package:chudder/widgets/shared/look_panel.dart';
@@ -112,9 +116,9 @@ class LibrarySearchScreen extends ConsumerStatefulWidget {
   final bool? recursive;
   final bool? isDefault;
 
-  /// Opened from a collection's "add titles": the library to pick from, with
-  /// every filter, and a bar that adds what is selected to this collection.
-  final ItemBaseModel? pickForCollection;
+  /// Opened from a collection's or a label's "add titles": the library to pick
+  /// from, with every filter, and a bar that adds what is selected to it.
+  final TitleGoal? pickFor;
 
   /// Opened by pressing a search - the library's search pill on the Library
   /// tab: the field takes the selection once the page is there.
@@ -133,7 +137,7 @@ class LibrarySearchScreen extends ConsumerStatefulWidget {
     @QueryParam("years") this.years,
     @QueryParam("recursive") this.recursive,
     @QueryParam("isDefault") this.isDefault,
-    this.pickForCollection,
+    this.pickFor,
     this.focusSearch = false,
     super.key,
   });
@@ -224,8 +228,8 @@ class _LibrarySearchScreenState extends ConsumerState<LibrarySearchScreen> {
     WidgetsBinding.instance.addPostFrameCallback((value) {
       if (widget.focusSearch) _focusFieldOnceArrived();
       initLibrary();
-      // Picking for a collection is selecting from the start.
-      if (widget.pickForCollection != null && !ref.read(providerKey).selecteMode) {
+      // Picking titles for something is selecting from the start.
+      if (widget.pickFor != null && !ref.read(providerKey).selecteMode) {
         libraryProvider.toggleSelectMode();
       }
     });
@@ -369,6 +373,7 @@ class _LibrarySearchScreenState extends ConsumerState<LibrarySearchScreen> {
     final SearchKindScope searchScope = (
       people: librarySearchResults.filters.types.included.isEmpty,
       studios: isEmptySearchScreen,
+      labels: isEmptySearchScreen,
       discover: ref.watch(userProvider.select((user) => user?.seerrCredentials?.isConfigured ?? false)),
     );
     final searchKinds = searchKindsFor(searchScope);
@@ -380,7 +385,7 @@ class _LibrarySearchScreenState extends ConsumerState<LibrarySearchScreen> {
       });
     }
     final searchKind = searchKinds.contains(librarySearchResults.searchKind) ? librarySearchResults.searchKind : SearchKind.all;
-    final kindGrid = searchKind.ownGrid && searchQuery.trim().isNotEmpty;
+    final kindGrid = searchKind.ownGrid && (searchKind.showsWithoutQuery || searchQuery.trim().isNotEmpty);
 
     final adaptiveLayout = AdaptiveLayout.of(context);
     final isPhone = adaptiveLayout.viewSize == ViewSize.phone;
@@ -442,6 +447,11 @@ class _LibrarySearchScreenState extends ConsumerState<LibrarySearchScreen> {
         label: Text(context.localized.filter(2)),
         action: () => showSavedFilters(context, uniqueKey),
         icon: const Icon(IconsaxPlusLinear.filter_edit),
+      ),
+      ItemActionButton(
+        label: Text(context.localized.labelsMine),
+        action: () => context.pushRoute(const LabelsRoute()),
+        icon: const Icon(IconsaxPlusLinear.tag),
       ),
       if (ref.watch(userProvider.select((user) => user?.seerrCredentials?.isConfigured ?? false)))
         ItemActionButton(
@@ -668,6 +678,20 @@ class _LibrarySearchScreenState extends ConsumerState<LibrarySearchScreen> {
             label: Text(context.localized.markAsUnwatched),
             icon: const Icon(IconsaxPlusLinear.eye_slash),
           ),
+          ItemActionButton(
+            action: hasSelection
+                ? () => showLabelPickerFor(
+                      context,
+                      // Of the episodes of a show, the show once.
+                      {
+                        for (final target in librarySearchResults.selectedPosters.map(LabelTarget.of).nonNulls)
+                          target.id: target,
+                      }.values.toList(),
+                    )
+                : null,
+            label: Text(context.localized.labelsTitle),
+            icon: const Icon(IconsaxPlusLinear.tag),
+          ),
           if (librarySearchResults.folderOverwrite.included.firstOrNull is BoxSetModel && canManageCollections(ref))
             ItemActionButton(
                 action: hasSelection
@@ -814,8 +838,8 @@ class _LibrarySearchScreenState extends ConsumerState<LibrarySearchScreen> {
       viewPadding: (viewPadding) => viewPadding.copyWith(top: viewPadding.top + adaptiveLayout.topBarHeight),
       child: PopScope(
         key: uniqueKey,
-        // Picking for a collection, the selection is the page: back leaves.
-        canPop: !librarySearchResults.selecteMode || widget.pickForCollection != null,
+        // Picking titles for something, the selection is the page: back leaves.
+        canPop: !librarySearchResults.selecteMode || widget.pickFor != null,
         onPopInvokedWithResult: (didPop, result) {
           if (didPop) return;
           if (librarySearchResults.selecteMode) {
@@ -835,9 +859,9 @@ class _LibrarySearchScreenState extends ConsumerState<LibrarySearchScreen> {
               extendBody: true,
               backgroundColor: Colors.transparent,
               extendBodyBehindAppBar: true,
-              bottomNavigationBar: widget.pickForCollection != null
-                  ? CollectionPickBar(
-                      collection: widget.pickForCollection!,
+              bottomNavigationBar: widget.pickFor != null
+                  ? TitlePickBar(
+                      goal: widget.pickFor!,
                       selected: librarySearchResults.selectedPosters,
                       onClear: () => libraryProvider.selectAll(false),
                     )
@@ -982,6 +1006,13 @@ class _LibrarySearchScreenState extends ConsumerState<LibrarySearchScreen> {
                                         sliver: SliverSearchKindGrid(
                                           search: (kind: searchKind, query: searchQuery),
                                         ),
+                                      ),
+                                    // Labels called what is typed, above the
+                                    // titles; with nothing typed on the Search
+                                    // tab, all of them.
+                                    if (searchKind == SearchKind.all && isEmptySearchScreen && widget.pickFor == null)
+                                      SliverToBoxAdapter(
+                                        child: SearchLabelChips(query: searchQuery, padding: sectionPadding),
                                       ),
                                     if (!kindGrid && postersList.isNotEmpty)
                                       SliverPadding(
@@ -1144,7 +1175,7 @@ class LibraryAppBar extends ConsumerStatefulWidget {
     required this.librarySearchResults,
     this.quickActions = const [],
     required this.isEmptySearchScreen,
-    this.searchScope = (people: false, studios: false, discover: false),
+    this.searchScope = (people: false, studios: false, labels: false, discover: false),
     this.searchKinds = const [],
     this.fieldFocus,
     this.onKeyboardUpToPage,

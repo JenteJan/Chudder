@@ -45,6 +45,8 @@ class LocalLibraryQuery {
       filters.years.included.isEmpty &&
       filters.tags.included.isEmpty &&
       filters.officialRatings.included.isEmpty &&
+      filters.minCommunityRating == null &&
+      filters.minCriticRating == null &&
       !const {SortingOptions.communityRating, SortingOptions.runTime}.contains(filters.sortingOption);
 
   /// Whether a library kept with every thing of [keptTypes], which does
@@ -53,7 +55,7 @@ class LocalLibraryQuery {
   /// [foldedKept]: whether which collections, and for which films, is kept.
   bool answerable({required Set<String> keptTypes, required bool? folds, bool foldedKept = false}) {
     if (filters.sortingOption == SortingOptions.random) return false;
-    if (filters.hasLanguageFilters) return false;
+    if (filters.filtersHere) return false;
     // Kept whole, every level down: a folder's own children are not.
     if (filters.recursive != true) return false;
     final wanted = types.difference(const {'BoxSet'});
@@ -121,6 +123,7 @@ class LocalLibraryQuery {
     final ratings = filters.officialRatings.included.toSet();
     final itemFilters = filters.itemFilters.included.toSet();
     final favourite = filters.favourites;
+    final score = filters.minCommunityRating, critics = filters.minCriticRating;
     final search = filters.searchQuery.trim();
     final cleanTerm = cleanSearchText(search);
     final lowerTerm = search.toLowerCase();
@@ -140,6 +143,8 @@ class LocalLibraryQuery {
       if (tags.isNotEmpty && !entry.tags.any((tag) => tags.contains(clean(tag)))) return false;
       if (years.isNotEmpty && !years.contains(entry.year)) return false;
       if (ratings.isNotEmpty && !ratings.contains(entry.officialRating)) return false;
+      if (score != null && (entry.communityRating ?? -1) < score) return false;
+      if (critics != null && (entry.criticRating ?? -1) < critics) return false;
       if (search.isNotEmpty &&
           !entry.cleanName.contains(cleanTerm) &&
           !(entry.originalTitle?.toLowerCase().contains(lowerTerm) ?? false)) {

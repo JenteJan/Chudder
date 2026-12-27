@@ -3,6 +3,7 @@ import 'package:flutter/widgets.dart';
 import 'package:iconsax_plus/iconsax_plus.dart';
 
 import 'package:chudder/models/labels/label_book.dart';
+import 'package:chudder/models/labels/label_rule.dart';
 
 /// The one label everybody has. It cannot be deleted, and is called what the
 /// app's language calls it until it is given a name.
@@ -21,6 +22,7 @@ abstract final class LabelFields {
   static const created = 'c';
   static const deleted = 'x';
   static const mergedInto = 'm';
+  static const rule = 'f';
 }
 
 /// What a label does with something once it has been watched.
@@ -80,6 +82,7 @@ class MediaLabel {
     this.watched = LabelWatched.keep,
     this.sort = LabelSort.added,
     this.created = 0,
+    this.rule,
   });
 
   /// [fields] as a label; what is missing or unknown to this version is what
@@ -97,6 +100,7 @@ class MediaLabel {
       watched: LabelWatched.of(fields[LabelFields.watched]?.value) ?? (later ? LabelWatched.hide : LabelWatched.keep),
       sort: LabelSort.of(fields[LabelFields.sort]?.value),
       created: created is int ? created : 0,
+      rule: later ? null : LabelRule.read(fields[LabelFields.rule]?.value),
     );
   }
 
@@ -109,6 +113,10 @@ class MediaLabel {
   final LabelWatched watched;
   final LabelSort sort;
   final int created;
+
+  /// The filters it fills itself by; null when everything in it was put there
+  /// by hand.
+  final LabelRule? rule;
 
   bool get isWatchLater => id == kWatchLaterId;
 
@@ -124,10 +132,11 @@ class MediaLabel {
       other.onHome == onHome &&
       other.watched == watched &&
       other.sort == sort &&
-      other.created == created;
+      other.created == created &&
+      other.rule == rule;
 
   @override
-  int get hashCode => Object.hash(id, name, icon, onHome, watched, sort, created);
+  int get hashCode => Object.hash(id, name, icon, onHome, watched, sort, created, rule);
 }
 
 /// A label's name with the spaces round it gone and those in it single, no

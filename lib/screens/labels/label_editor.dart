@@ -3,9 +3,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:iconsax_plus/iconsax_plus.dart';
 
+import 'package:chudder/models/labels/label_rule.dart';
 import 'package:chudder/models/labels/media_label.dart';
 import 'package:chudder/providers/labels/labels_provider.dart';
 import 'package:chudder/screens/labels/label_actions.dart';
+import 'package:chudder/screens/labels/label_rule_editor.dart';
 import 'package:chudder/screens/labels/label_text.dart';
 import 'package:chudder/screens/shared/adaptive_dialog.dart';
 import 'package:chudder/screens/shared/default_alert_dialog.dart';
@@ -23,10 +25,21 @@ import 'package:chudder/widgets/shared/look_section_label.dart';
 import 'package:chudder/widgets/shared/look_tile.dart';
 import 'package:chudder/widgets/shared/modal_bottom_sheet.dart';
 
-/// Makes a label, starting from [name] and [icon] when those were suggested.
-/// Returns its id, or null when nothing was made.
-Future<String?> showNewLabel(BuildContext context, {String name = '', String icon = 'tag'}) async {
-  final draft = _Draft(name: name, icon: icon);
+/// Makes a label, starting from [name] and [icon] when those were suggested,
+/// and filling itself by [rule] when that is given; [note] is something to
+/// know about it. Returns its id, or null when nothing was made.
+Future<String?> showNewLabel(
+  BuildContext context, {
+  String name = '',
+  String icon = 'tag',
+  LabelRule? rule,
+  LabelSort sort = LabelSort.added,
+  String? note,
+}) async {
+  final draft = _Draft(name: name, icon: icon)
+    ..rule = rule
+    ..sort = sort
+    ..note = note;
   await _show(context, draft, title: context.localized.labelNew);
   return draft.made;
 }
@@ -54,6 +67,9 @@ class _Draft {
   String icon;
   bool onHome = true;
   bool hideWatched = false;
+  LabelRule? rule;
+  LabelSort sort = LabelSort.added;
+  String? note;
 
   String? made;
   bool gone = false;
@@ -113,9 +129,19 @@ class _LabelEditorState extends ConsumerState<_LabelEditor> {
       icon: draft.icon,
       onHome: draft.onHome,
       watched: draft.hideWatched ? LabelWatched.hide : LabelWatched.keep,
+      rule: draft.rule,
+      sort: draft.sort,
     );
     Navigator.of(context).pop();
   }
+
+  void _filters(MediaLabel? label) => label != null
+      ? showLabelFilters(context, label)
+      : showLabelRule(
+          context,
+          rule: draft.rule,
+          onChanged: (rule) => setState(() => draft.rule = rule.isEmpty ? null : rule),
+        );
 
   /// Everything goes to the label that has the name already.
   void _merge(MediaLabel into) {
@@ -135,6 +161,7 @@ class _LabelEditorState extends ConsumerState<_LabelEditor> {
     final taken = book.named(draft.name, watchLater: l10n.labelWatchLater, except: id);
     final icon = label?.icon ?? draft.icon;
     final onHome = label?.onHome ?? draft.onHome;
+    final rule = label == null ? draft.rule : label.rule;
     final hides = label == null ? draft.hideWatched : label.watched == LabelWatched.hide;
     final device = AdaptiveLayout.inputDeviceOf(context);
     final fresh = id == null;
@@ -165,11 +192,30 @@ class _LabelEditorState extends ConsumerState<_LabelEditor> {
                   },
                 ),
               ),
-              if (!fresh && taken != null && id != kWatchLaterId)
+              // Two sets of filters do not make one.
+              if (!fresh && taken != null && id != kWatchLaterId && (rule == null || taken.rule == null))
                 LookActionRow(
                   title: l10n.labelMergeInto(taken.title(context)),
                   leading: const Icon(IconsaxPlusLinear.tag),
                   onTap: () => _merge(taken),
+                ),
+              if (id != kWatchLaterId)
+                LookActionRow(
+                  title: l10n.labelFilters,
+                  subtitle: rule?.describe(l10n) ?? l10n.labelFiltersNone,
+                  leading: Icon(rule == null ? IconsaxPlusLinear.filter : IconsaxPlusBold.filter),
+                  chevron: true,
+                  onTap: () => _filters(label),
+                ),
+              if (draft.note case final note?)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
+                  child: Text(
+                    note,
+                    style: Theme.of(
+                      context,
+                    ).textTheme.bodySmall?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
+                  ),
                 ),
               LookSectionLabel(l10n.labelIcon),
               Padding(

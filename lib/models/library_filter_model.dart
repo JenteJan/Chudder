@@ -39,6 +39,15 @@ abstract class LibraryFilterModel with _$LibraryFilterModel {
     @Default({}) Map<String, bool> originalLanguages,
     @Default({}) Map<String, bool> audioLanguages,
     @Default({}) Map<String, bool> subtitleLanguages,
+
+    /// The account's own labels, by id: what is in one the app knows, not the
+    /// server.
+    @Default({}) Map<String, bool> labels,
+
+    /// The least the audience gives a title, out of ten, and Rotten Tomatoes,
+    /// in percent.
+    double? minCommunityRating,
+    double? minCriticRating,
     @Default({
       FladderItemType.audio: false,
       FladderItemType.boxset: false,
@@ -79,7 +88,7 @@ abstract class LibraryFilterModel with _$LibraryFilterModel {
   bool get hasActiveFilters =>
       narrows ||
       types.containsValue(true) ||
-      hasLanguageFilters ||
+      filtersHere ||
       _withoutOptions(this) != _withoutOptions(const LibraryFilterModel());
 
   /// Whether the server is to leave titles out, rather than only put them in
@@ -90,6 +99,8 @@ abstract class LibraryFilterModel with _$LibraryFilterModel {
     return searchQuery.isNotEmpty ||
         favourites == true ||
         nameStartsWith != null ||
+        minCommunityRating != null ||
+        minCriticRating != null ||
         anyOn(genres) ||
         anyOn(tags) ||
         anyOn(officialRatings) ||
@@ -108,6 +119,7 @@ abstract class LibraryFilterModel with _$LibraryFilterModel {
         originalLanguages: const {},
         audioLanguages: const {},
         subtitleLanguages: const {},
+        labels: const {},
         years: const {},
         studios: const {},
         itemFilters: const {},
@@ -120,6 +132,21 @@ abstract class LibraryFilterModel with _$LibraryFilterModel {
       audioLanguages.values.contains(true) ||
       subtitleLanguages.values.contains(true);
 
+  /// Whether a label is asked for.
+  bool get hasLabelFilters => labels.values.contains(true);
+
+  /// Whether something is asked for that the server knows nothing of: every
+  /// title the rest matches is fetched by id then, and narrowed here.
+  bool get filtersHere => hasLanguageFilters || hasLabelFilters;
+
+  /// This filter as far as the server goes.
+  LibraryFilterModel get asServer => copyWith(
+        originalLanguages: const {},
+        audioLanguages: const {},
+        subtitleLanguages: const {},
+        labels: const {},
+      );
+
   /// Every option as it is in [this], on or off, changed by [change].
   LibraryFilterModel _mapOptions(Map<T, bool> Function<T>(Map<T, bool> options) change) => copyWith(
         genres: change(genres),
@@ -131,6 +158,7 @@ abstract class LibraryFilterModel with _$LibraryFilterModel {
         originalLanguages: change(originalLanguages),
         audioLanguages: change(audioLanguages),
         subtitleLanguages: change(subtitleLanguages),
+        labels: change(labels),
         types: change(types),
       );
 
@@ -159,6 +187,9 @@ abstract class LibraryFilterModel with _$LibraryFilterModel {
       originalLanguages: {...originalLanguages, ...model.originalLanguages},
       audioLanguages: {...audioLanguages, ...model.audioLanguages},
       subtitleLanguages: {...subtitleLanguages, ...model.subtitleLanguages},
+      labels: {...labels, ...model.labels},
+      minCommunityRating: model.minCommunityRating,
+      minCriticRating: model.minCriticRating,
       types: types.replaceMap(model.types),
       sortingOption: model.sortingOption,
       sortOrder: model.sortOrder,
@@ -183,6 +214,9 @@ abstract class LibraryFilterModel with _$LibraryFilterModel {
         listEquals(other.originalLanguages.included, originalLanguages.included) &&
         listEquals(other.audioLanguages.included, audioLanguages.included) &&
         listEquals(other.subtitleLanguages.included, subtitleLanguages.included) &&
+        listEquals(other.labels.included, labels.included) &&
+        other.minCommunityRating == minCommunityRating &&
+        other.minCriticRating == minCriticRating &&
         listEquals(other.types.included, types.included) &&
         listEquals(other.itemFilters.included, itemFilters.included) &&
         other.sortingOption == sortingOption &&
@@ -206,6 +240,9 @@ abstract class LibraryFilterModel with _$LibraryFilterModel {
         originalLanguages.hashCode ^
         audioLanguages.hashCode ^
         subtitleLanguages.hashCode ^
+        labels.hashCode ^
+        minCommunityRating.hashCode ^
+        minCriticRating.hashCode ^
         types.hashCode ^
         sortingOption.hashCode ^
         sortOrder.hashCode ^
@@ -223,6 +260,7 @@ abstract class LibraryFilterModel with _$LibraryFilterModel {
         originalLanguages: originalLanguages.setAll(false),
         audioLanguages: audioLanguages.setAll(false),
         subtitleLanguages: subtitleLanguages.setAll(false),
+        labels: labels.setAll(false),
         years: years.setAll(false),
         studios: studios.setAll(false),
         itemFilters: itemFilters.setAll(false),

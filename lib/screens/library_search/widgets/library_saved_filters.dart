@@ -1,11 +1,14 @@
 import 'package:flutter/material.dart';
 
+import 'package:auto_route/auto_route.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:iconsax_plus/iconsax_plus.dart';
 
 import 'package:chudder/models/library_filter_model.dart';
 import 'package:chudder/models/library_filters_model.dart';
 import 'package:chudder/providers/library_search_provider.dart';
+import 'package:chudder/routes/auto_router.gr.dart';
+import 'package:chudder/screens/library_search/widgets/library_label_chip.dart';
 import 'package:chudder/screens/shared/default_alert_dialog.dart';
 import 'package:chudder/screens/shared/outlined_text_field.dart';
 import 'package:chudder/theme/button_look.dart';
@@ -25,8 +28,9 @@ Future<void> showSavedFilters(
   return showAnchoredDialog(
     context: context,
     width: 420,
-    builder: (context) => LibrarySavedFiltersDialogue(
+    builder: (_) => LibrarySavedFiltersDialogue(
       providerKey: providerKey,
+      opener: context,
     ),
   );
 }
@@ -34,10 +38,20 @@ Future<void> showSavedFilters(
 class LibrarySavedFiltersDialogue extends ConsumerWidget {
   final Key providerKey;
 
+  /// The page this was opened from, to go on from once this has closed.
+  final BuildContext? opener;
+
   const LibrarySavedFiltersDialogue({
     super.key,
     required this.providerKey,
+    this.opener,
   });
+
+  void _leave(BuildContext context, void Function(BuildContext page) then) {
+    final page = opener;
+    Navigator.of(context).pop();
+    if (page != null && page.mounted) then(page);
+  }
 
   bool _isCurrentFilter(LibraryFilterModel filter, LibraryFilterModel currentFilters) {
     return filter == currentFilters;
@@ -100,6 +114,15 @@ class LibrarySavedFiltersDialogue extends ConsumerWidget {
             action: isCurrentFilter ? null : () => provider.updateFilter(filter),
             icon: const Icon(IconsaxPlusBold.refresh),
           ),
+          if (folderOverwrite.isEmpty)
+            ItemActionButton(
+              label: Text(context.localized.labelFromFilter),
+              action: () => _leave(
+                context,
+                (page) => makeLabelOfFilters(page, filters: filter.filter, shown: filter.ids, name: filter.name),
+              ),
+              icon: const Icon(IconsaxPlusLinear.tag),
+            ),
           ItemActionButton(
             label: Text(context.localized.delete),
             action: () {
@@ -219,7 +242,42 @@ class LibrarySavedFiltersDialogue extends ConsumerWidget {
                     ),
                   ),
                 );
-              })
+              }),
+            if (opener != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Wrap(
+                  alignment: WrapAlignment.center,
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    if (folderOverwrite.isEmpty)
+                      LookButton(
+                        role: LookRole.secondary,
+                        icon: const Icon(IconsaxPlusLinear.add),
+                        onTap: () => _leave(
+                          context,
+                          (page) => makeLabelOfFilters(
+                            page,
+                            filters: currentFilters,
+                            shown: views.map((view) => view.id),
+                          ),
+                        ),
+                        child: Text(
+                          currentFilters.hasActiveFilters
+                              ? context.localized.labelFromFilters
+                              : context.localized.labelNewWithFilters,
+                        ),
+                      ),
+                    LookButton(
+                      role: LookRole.secondary,
+                      icon: const Icon(IconsaxPlusLinear.tag),
+                      onTap: () => _leave(context, (page) => page.router.push(const LabelsRoute())),
+                      child: Text(context.localized.labelsMine),
+                    ),
+                  ],
+                ),
+              ),
           ],
         ),
       ),

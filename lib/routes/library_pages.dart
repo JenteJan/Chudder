@@ -141,7 +141,7 @@ PageRouteInfo _keyedByLibrary(PageRouteInfo route) {
       years: args.years,
       recursive: args.recursive,
       isDefault: args.isDefault,
-      pickForCollection: args.pickForCollection,
+      pickFor: args.pickFor,
       focusSearch: args.focusSearch,
       key: key,
       children: route.initialChildren,

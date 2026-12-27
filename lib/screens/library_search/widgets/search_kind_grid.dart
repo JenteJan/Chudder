@@ -6,6 +6,7 @@ import 'package:iconsax_plus/iconsax_plus.dart';
 import 'package:chudder/models/item_base_model.dart';
 import 'package:chudder/models/library_search/search_kind.dart';
 import 'package:chudder/providers/search_extras_provider.dart';
+import 'package:chudder/screens/library_search/widgets/search_labels.dart';
 import 'package:chudder/screens/seerr/widgets/seerr_poster_card.dart';
 import 'package:chudder/screens/shared/media/components/wide_card_art.dart';
 import 'package:chudder/screens/shared/media/people_row.dart';
@@ -39,6 +40,7 @@ class _SliverSearchKindGridState extends ConsumerState<SliverSearchKindGrid> {
 
   @override
   Widget build(BuildContext context) {
+    if (widget.search.kind == SearchKind.labels) return SliverSearchLabels(query: widget.search.query);
     final now = ref.watch(searchKindResultsProvider(widget.search));
     // Another kind's answer is no stand-in for this one.
     if (_heldKind != widget.search.kind) _held = null;
@@ -125,7 +127,7 @@ class _SliverSearchKindGridState extends ConsumerState<SliverSearchKindGrid> {
           );
         },
       ),
-      SearchKind.all || SearchKind.titles => const SliverToBoxAdapter(child: SizedBox.shrink()),
+      SearchKind.all || SearchKind.titles || SearchKind.labels => const SliverToBoxAdapter(child: SizedBox.shrink()),
     };
   }
 }

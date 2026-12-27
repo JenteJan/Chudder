@@ -1,6 +1,8 @@
 import 'package:flutter/widgets.dart';
 
 import 'package:chudder/l10n/generated/app_localizations.dart';
+import 'package:chudder/models/item_base_model.dart';
+import 'package:chudder/models/labels/label_rule.dart';
 import 'package:chudder/models/labels/media_label.dart';
 import 'package:chudder/util/localization_helper.dart';
 
@@ -21,6 +23,42 @@ extension LabelSortText on LabelSort {
     LabelSort.rating => context.localized.labelSortRating,
     LabelSort.daily => context.localized.labelSortDaily,
   };
+}
+
+extension LabelRuleWatchedText on LabelRuleWatched {
+  String label(AppLocalizations l10n) => switch (this) {
+    LabelRuleWatched.unwatched => l10n.labelRuleUnwatched,
+    LabelRuleWatched.started => l10n.labelRuleStarted,
+    LabelRuleWatched.watched => l10n.labelRuleSeen,
+  };
+}
+
+/// 7, and 7.5 where it is not whole.
+String scoreText(double score) => score == score.roundToDouble() ? '${score.round()}' : '$score';
+
+String? labelYears(AppLocalizations l10n, int? from, int? to) => switch ((from, to)) {
+  (null, null) => null,
+  (final from?, null) => l10n.labelRuleSince('$from'),
+  (null, final to?) => l10n.labelRuleUntil('$to'),
+  (final from?, final to?) => from == to ? '$from' : '$from–$to',
+};
+
+extension LabelRuleText on LabelRule {
+  /// What it asks, in a line.
+  String describe(AppLocalizations l10n) => [
+    if (series case final series?) (series ? FladderItemType.series : FladderItemType.movie).label(l10n, count: 2),
+    ...genres,
+    ?watched?.label(l10n),
+    if (favourite) l10n.favorites,
+    if (score case final score?) '${scoreText(score)}+',
+    if (critics case final critics?) '${l10n.filterCriticsScore} ${scoreText(critics)}%+',
+    ?labelYears(l10n, from, to),
+    if (minutes case final minutes?) l10n.labelRuleMinutes(minutes),
+    ...studios,
+    ...tags,
+    ...ages,
+    if (text.isNotEmpty) '‘$text’',
+  ].join(' · ');
 }
 
 /// Names to start from, with an icon each, for who would rather not type one.

@@ -27,7 +27,8 @@ import 'package:chudder/screens/collections/add_to_collection.dart';
 import 'package:chudder/screens/collections/collection_add_titles.dart';
 import 'package:chudder/screens/collections/open_containing_collection.dart';
 import 'package:chudder/screens/subtitles/subtitle_finder.dart';
-import 'package:chudder/screens/collections/collection_pick_bar.dart';
+import 'package:chudder/models/title_goal.dart';
+import 'package:chudder/screens/shared/add_titles/title_pick_bar.dart';
 import 'package:chudder/screens/settings/client_sections/client_settings_backup.dart';
 import 'package:chudder/screens/settings/language_preferences_dialog.dart';
 import 'package:chudder/screens/video_player/components/remember_languages_prompt.dart';
@@ -98,6 +99,14 @@ Future<List<Override>> _preferences(LanguagePreferences preferences) async {
     ...playerFakes,
   ];
 }
+
+final _goal = TitleGoal(
+  id: 'goal',
+  name: 'Goal',
+  icon: Icons.add,
+  suggested: 'Suggested',
+  set: (_, _, {required inside}) async => null,
+);
 
 void main() {
   testWidgets('remembering languages: both answers and the box by remote', (tester) async {
@@ -325,11 +334,11 @@ void main() {
       child: Column(
         children: [
           Expanded(child: Center(child: TextButton(autofocus: true, onPressed: () {}, child: const Text('A poster')))),
-          CollectionPickBar(collection: _item('collection'), selected: [_item('a')], onClear: () {}),
+          TitlePickBar(goal: _goal, selected: [_item('a')], onClear: () {}),
         ],
       ),
     );
     final walk = await walkDpad(tester);
-    walk.expectAllReachable(within: find.byType(CollectionPickBar));
+    walk.expectAllReachable(within: find.byType(TitlePickBar));
   });
 }

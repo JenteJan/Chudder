@@ -9,9 +9,11 @@ import 'package:logging/logging.dart';
 
 import 'package:chudder/models/account_model.dart';
 import 'package:chudder/models/labels/label_book.dart';
+import 'package:chudder/models/labels/label_rule.dart';
 import 'package:chudder/models/labels/media_label.dart';
 import 'package:chudder/providers/connectivity_provider.dart';
 import 'package:chudder/providers/home_snapshot_provider.dart' show homeSnapshotOwner;
+import 'package:chudder/providers/labels/label_matches_provider.dart';
 import 'package:chudder/providers/labels/labels_storage.dart';
 import 'package:chudder/providers/user_provider.dart';
 
@@ -41,10 +43,16 @@ class LabelsReady extends Notifier<bool> {
 /// Whose labels these are; null with nobody signed in.
 final labelsOwnerProvider = Provider<String?>((ref) => ref.watch(userProvider.select(homeSnapshotOwner)));
 
-/// The labels one title has, for its page and its menu.
+/// The labels one title has, put in by hand or let in by their filters: for
+/// its page and its menu.
 final labelsOfItemProvider = Provider.autoDispose.family<List<MediaLabel>, String>((ref, item) {
   final book = ref.watch(labelsProvider);
-  final ids = book.labelsOf(item);
+  final filtered = ref.watch(labelsByRuleProvider(item)).value ?? const <String>{};
+  final ids = {
+    ...book.labelsOf(item),
+    for (final label in filtered)
+      if (book.mark(label, item) == null) label,
+  };
   return ids.isEmpty ? const [] : book.labels.where((label) => ids.contains(label.id)).toList();
 });
 
@@ -156,10 +164,15 @@ class LabelsNotifier extends Notifier<LabelBook> {
     }
   }
 
+  /// Once the labels kept on this device are there.
+  Future<void> get loaded => _loaded;
+
   // ---- Changing ----
 
   /// Puts [items] in [label], or takes them out. [seen] are those already
-  /// watched: put in on purpose, they stay in view until watched again.
+  /// watched: put in on purpose, they stay in view until watched again. Taken
+  /// out, [cleared] are those the label's filters do not let in: nothing has
+  /// to keep them out.
   ///
   /// Returns what undoes it.
   void Function() setItems(
@@ -167,13 +180,14 @@ class LabelsNotifier extends Notifier<LabelBook> {
     Iterable<String> items, {
     required bool inside,
     Set<String> seen = const {},
+    Set<String> cleared = const {},
     Map<String, LabelTitle> titles = const {},
   }) {
-    final before = {for (final item in items) item: state.mark(label, item)?.state ?? LabelMark.removed};
+    final before = {for (final item in items) item: state.mark(label, item)?.state ?? LabelMark.cleared};
     final states = {
       for (final item in before.keys)
         item: !inside
-            ? LabelMark.removed
+            ? (cleared.contains(item) ? LabelMark.cleared : LabelMark.removed)
             : seen.contains(item)
             ? LabelMark.insideAgain
             : LabelMark.inside,
@@ -189,6 +203,7 @@ class LabelsNotifier extends Notifier<LabelBook> {
     bool onHome = true,
     LabelWatched watched = LabelWatched.keep,
     LabelSort sort = LabelSort.added,
+    LabelRule? rule,
   }) {
     final id = _newId();
     final now = clock.now();
@@ -200,6 +215,7 @@ class LabelsNotifier extends Notifier<LabelBook> {
         if (!onHome) LabelFields.onHome: false,
         if (watched != LabelWatched.keep) LabelFields.watched: watched.name,
         if (sort != LabelSort.added) LabelFields.sort: sort.name,
+        if (rule != null && !rule.isEmpty) LabelFields.rule: rule.json,
       }, now),
     );
     return id;
@@ -210,6 +226,13 @@ class LabelsNotifier extends Notifier<LabelBook> {
   void setOnHome(String id, bool onHome) => _set(id, {LabelFields.onHome: onHome});
   void setWatched(String id, LabelWatched watched) => _set(id, {LabelFields.watched: watched.name});
   void setSort(String id, LabelSort sort) => _set(id, {LabelFields.sort: sort.name});
+
+  /// The filters [id] fills itself by. Without any, what is in it is what was
+  /// put there by hand.
+  void setRule(String id, LabelRule? rule) {
+    if (id == kWatchLaterId) return;
+    _set(id, {LabelFields.rule: rule == null || rule.isEmpty ? null : rule.json});
+  }
 
   /// Deletes a label; [restore] puts it back, with everything in it.
   void delete(String id) {

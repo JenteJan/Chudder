@@ -124,7 +124,7 @@ Set<String>? keptTypesFor(CollectionType type) => switch (type) {
 
 /// One library's things, held in memory to be filtered and sorted there.
 class LibraryList {
-  LibraryList._(this.libraryId, LoadedLibrary loaded)
+  LibraryList._(this.libraryId, LoadedLibrary loaded, this._changed)
     : serverId = loaded.meta.serverId,
       terms = loaded.terms,
       meta = loaded.meta,
@@ -133,6 +133,9 @@ class LibraryList {
       _entries = loaded.entries;
 
   final String libraryId;
+
+  /// Told of every change: see [LibraryCache.changes].
+  final void Function(String libraryId) _changed;
   String? serverId;
   LibraryTerms terms;
   LibraryMeta meta;
@@ -255,10 +258,13 @@ class LibraryList {
       final collection = _collections.remove(id);
       if (own != null || collection != null) differs = true;
     }
-    if (!differs) return;
-    _entries = null;
-    _folded = null;
-    version++;
+    if (differs) {
+      _entries = null;
+      _folded = null;
+      version++;
+    }
+    // Whole now, which it was not: it can answer from here on.
+    if (differs || before.complete != meta.complete) _changed(libraryId);
   }
 
   /// [entry] in place of the same thing with other account data: its place in
@@ -272,6 +278,7 @@ class LibraryList {
       if (index >= 0) list![index] = entry;
     }
     version++;
+    _changed(libraryId);
   }
 
   void _setPlayed(List<String> played) {
@@ -413,8 +420,19 @@ class LibraryCache {
 
   final RecentCache<String, LibraryList> _lists = RecentCache(_keptLists);
   final Map<String, Future<LibraryList?>> _loading = {};
+  final Map<String, Future<LibraryList?>> _passing = {};
   final RecentCache<String, LibraryRowsSnapshot> _rows = RecentCache(_keptRows);
   final Map<String, Future<LibraryRowsSnapshot?>> _readingRows = {};
+
+  final StreamController<String> _changes = StreamController.broadcast();
+
+  /// The library, by id, each time what is kept of it in memory changed: a
+  /// sync brought something, or something in it was watched.
+  Stream<String> get changes => _changes.stream;
+
+  void _tellOf(String libraryId) {
+    if (!_disposed && _changes.hasListener) _changes.add(libraryId);
+  }
 
   /// One write at a time, in order.
   Future<void> _queue = Future.value();
@@ -494,13 +512,32 @@ class LibraryCache {
     });
   }
 
+  /// [loadList] for who goes through it once: a library that is not in memory
+  /// stays there only where it pushes no other out.
+  Future<LibraryList?> passList(ViewModel view) {
+    final id = view.id;
+    if (_nowhere || _offline || keptTypesFor(view.collectionType) == null) return Future.value(null);
+    if (_lists.peek(id) case final kept?) return Future.value(kept);
+    if (_loading[id] case final loading?) return loading;
+    return _passing[id] ??= _load(id, passing: true).whenComplete(() {
+      _passing.remove(id);
+    });
+  }
+
   /// The thing [id] as a library in memory keeps it, enough to open its page
   /// on while the server is asked for the rest; null where none has it.
-  ItemBaseModel? itemFor(String id, Ref ref) {
+  ItemBaseModel? itemFor(String id, Ref ref) => switch (entryFor(id)) {
+    (final list, final entry) => list.modelOf(entry, ref),
+    null => null,
+  };
+
+  /// What a library in memory keeps of the thing [id], with the list it is
+  /// in; null where none has it.
+  (LibraryList, LibraryEntry)? entryFor(String id) {
     if (_nowhere || _offline) return null;
     for (final library in _lists.keys) {
       final list = _lists.peek(library);
-      if (list?[id] case final entry?) return list!.modelOf(entry, ref);
+      if (list?[id] case final entry?) return (list!, entry);
     }
     return null;
   }
@@ -520,7 +557,7 @@ class LibraryCache {
     return null;
   }
 
-  Future<LibraryList?> _load(String libraryId) async {
+  Future<LibraryList?> _load(String libraryId, {bool passing = false}) async {
     final owner = _owner;
     if (owner == null) return null;
     final epoch = _epoch;
@@ -529,7 +566,14 @@ class LibraryCache {
     if (loaded == null || epoch != _epoch || _owner != owner) return null;
     final kept = _lists.get(libraryId);
     if (kept != null) return kept;
-    final list = LibraryList._(libraryId, loaded);
+    final list = LibraryList._(libraryId, loaded, _tellOf);
+    if (passing) {
+      final held = _lists.keys.fold(0, (bytes, library) => bytes + _lists.peek(library)!.meta.bytes);
+      if (_lists.length >= _keptLists || held + list.meta.bytes > kLibraryCacheMaxBytes) {
+        _putBack(list, asked);
+        return list;
+      }
+    }
     _lists[libraryId] = list;
     _letListsGo(keep: libraryId);
     // Marked while it was read: on the disk already, behind the read.
@@ -824,7 +868,7 @@ class LibraryCache {
       epoch: epoch,
     );
     if (result == null || !_stillWanted(epoch, owner)) return null;
-    final list = LibraryList._(view.id, LoadedLibrary(result.meta, result.terms, const []));
+    final list = LibraryList._(view.id, LoadedLibrary(result.meta, result.terms, const []), _tellOf);
     _lists[view.id] = list;
     return list;
   }
@@ -1415,6 +1459,7 @@ class LibraryCache {
 
   void dispose() {
     _disposed = true;
+    _changes.close();
     _dropPauses();
     _rowsDebounce?.cancel();
   }

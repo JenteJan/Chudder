@@ -103,7 +103,7 @@ void main() {
       expect(rebuilt.where((type) => type == 'LabelRow'), hasLength(1), reason: '$rebuilt');
       expect(rebuilt, isNot(contains('DashboardScreen')));
 
-      for (var i = 0; i < 60 && folder.listSync().isEmpty; i++) {
+      for (var i = 0; i < 60 && !folder.listSync().any((file) => file.path.endsWith('.json')); i++) {
         await second.settle(rounds: 2);
       }
     } finally {

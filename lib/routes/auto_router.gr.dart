@@ -14,11 +14,12 @@ import 'package:auto_route/auto_route.dart' as _i34;
 import 'package:chudder/jellyfin/jellyfin_open_api.enums.swagger.dart' as _i40;
 import 'package:chudder/models/item_base_model.dart' as _i36;
 import 'package:chudder/models/items/item_shared_models.dart' as _i39;
-import 'package:chudder/models/items/photo_queue_source.dart' as _i43;
-import 'package:chudder/models/items/photos_model.dart' as _i42;
+import 'package:chudder/models/items/photo_queue_source.dart' as _i44;
+import 'package:chudder/models/items/photos_model.dart' as _i43;
 import 'package:chudder/models/library_search/library_search_options.dart'
     as _i38;
-import 'package:chudder/models/seerr/seerr_dashboard_model.dart' as _i44;
+import 'package:chudder/models/seerr/seerr_dashboard_model.dart' as _i45;
+import 'package:chudder/models/title_goal.dart' as _i41;
 import 'package:chudder/routes/nested_details_screen.dart' as _i13;
 import 'package:chudder/screens/control_panel/control_active_tasks_page.dart'
     as _i3;
@@ -59,8 +60,8 @@ import 'package:chudder/screens/settings/settings_selection_screen.dart'
     as _i31;
 import 'package:chudder/screens/splash_screen.dart' as _i32;
 import 'package:chudder/screens/syncing/synced_screen.dart' as _i33;
-import 'package:chudder/seerr/seerr_models.dart' as _i45;
-import 'package:collection/collection.dart' as _i41;
+import 'package:chudder/seerr/seerr_models.dart' as _i46;
+import 'package:collection/collection.dart' as _i42;
 import 'package:flutter/foundation.dart' as _i37;
 import 'package:flutter/widgets.dart' as _i35;
 
@@ -490,7 +491,7 @@ class LibrarySearchRoute extends _i34.PageRouteInfo<LibrarySearchRouteArgs> {
     Map<int, bool>? years,
     bool? recursive,
     bool? isDefault,
-    _i36.ItemBaseModel? pickForCollection,
+    _i41.TitleGoal? pickFor,
     bool focusSearch = false,
     _i37.Key? key,
     List<_i34.PageRouteInfo>? children,
@@ -510,7 +511,7 @@ class LibrarySearchRoute extends _i34.PageRouteInfo<LibrarySearchRouteArgs> {
            years: years,
            recursive: recursive,
            isDefault: isDefault,
-           pickForCollection: pickForCollection,
+           pickFor: pickFor,
            focusSearch: focusSearch,
            key: key,
          ),
@@ -569,7 +570,7 @@ class LibrarySearchRoute extends _i34.PageRouteInfo<LibrarySearchRouteArgs> {
         years: args.years,
         recursive: args.recursive,
         isDefault: args.isDefault,
-        pickForCollection: args.pickForCollection,
+        pickFor: args.pickFor,
         focusSearch: args.focusSearch,
         key: args.key,
       );
@@ -592,7 +593,7 @@ class LibrarySearchRouteArgs {
     this.years,
     this.recursive,
     this.isDefault,
-    this.pickForCollection,
+    this.pickFor,
     this.focusSearch = false,
     this.key,
   });
@@ -623,7 +624,7 @@ class LibrarySearchRouteArgs {
 
   final bool? isDefault;
 
-  final _i36.ItemBaseModel? pickForCollection;
+  final _i41.TitleGoal? pickFor;
 
   final bool focusSearch;
 
@@ -631,7 +632,7 @@ class LibrarySearchRouteArgs {
 
   @override
   String toString() {
-    return 'LibrarySearchRouteArgs{query: $query, parentId: $parentId, favourites: $favourites, sortOrder: $sortOrder, sortingOptions: $sortingOptions, types: $types, genres: $genres, studios: $studios, itemFilters: $itemFilters, tags: $tags, years: $years, recursive: $recursive, isDefault: $isDefault, pickForCollection: $pickForCollection, focusSearch: $focusSearch, key: $key}';
+    return 'LibrarySearchRouteArgs{query: $query, parentId: $parentId, favourites: $favourites, sortOrder: $sortOrder, sortingOptions: $sortingOptions, types: $types, genres: $genres, studios: $studios, itemFilters: $itemFilters, tags: $tags, years: $years, recursive: $recursive, isDefault: $isDefault, pickFor: $pickFor, focusSearch: $focusSearch, key: $key}';
   }
 
   @override
@@ -639,28 +640,28 @@ class LibrarySearchRouteArgs {
     if (identical(this, other)) return true;
     if (other is! LibrarySearchRouteArgs) return false;
     return query == other.query &&
-        const _i41.ListEquality<String>().equals(parentId, other.parentId) &&
+        const _i42.ListEquality<String>().equals(parentId, other.parentId) &&
         favourites == other.favourites &&
         sortOrder == other.sortOrder &&
         sortingOptions == other.sortingOptions &&
-        const _i41.MapEquality<_i36.FladderItemType, bool>().equals(
+        const _i42.MapEquality<_i36.FladderItemType, bool>().equals(
           types,
           other.types,
         ) &&
-        const _i41.MapEquality<String, bool>().equals(genres, other.genres) &&
-        const _i41.MapEquality<_i39.Studio, bool>().equals(
+        const _i42.MapEquality<String, bool>().equals(genres, other.genres) &&
+        const _i42.MapEquality<_i39.Studio, bool>().equals(
           studios,
           other.studios,
         ) &&
-        const _i41.MapEquality<_i40.ItemFilter, bool>().equals(
+        const _i42.MapEquality<_i40.ItemFilter, bool>().equals(
           itemFilters,
           other.itemFilters,
         ) &&
-        const _i41.MapEquality<String, bool>().equals(tags, other.tags) &&
-        const _i41.MapEquality<int, bool>().equals(years, other.years) &&
+        const _i42.MapEquality<String, bool>().equals(tags, other.tags) &&
+        const _i42.MapEquality<int, bool>().equals(years, other.years) &&
         recursive == other.recursive &&
         isDefault == other.isDefault &&
-        pickForCollection == other.pickForCollection &&
+        pickFor == other.pickFor &&
         focusSearch == other.focusSearch &&
         key == other.key;
   }
@@ -668,19 +669,19 @@ class LibrarySearchRouteArgs {
   @override
   int get hashCode =>
       query.hashCode ^
-      const _i41.ListEquality<String>().hash(parentId) ^
+      const _i42.ListEquality<String>().hash(parentId) ^
       favourites.hashCode ^
       sortOrder.hashCode ^
       sortingOptions.hashCode ^
-      const _i41.MapEquality<_i36.FladderItemType, bool>().hash(types) ^
-      const _i41.MapEquality<String, bool>().hash(genres) ^
-      const _i41.MapEquality<_i39.Studio, bool>().hash(studios) ^
-      const _i41.MapEquality<_i40.ItemFilter, bool>().hash(itemFilters) ^
-      const _i41.MapEquality<String, bool>().hash(tags) ^
-      const _i41.MapEquality<int, bool>().hash(years) ^
+      const _i42.MapEquality<_i36.FladderItemType, bool>().hash(types) ^
+      const _i42.MapEquality<String, bool>().hash(genres) ^
+      const _i42.MapEquality<_i39.Studio, bool>().hash(studios) ^
+      const _i42.MapEquality<_i40.ItemFilter, bool>().hash(itemFilters) ^
+      const _i42.MapEquality<String, bool>().hash(tags) ^
+      const _i42.MapEquality<int, bool>().hash(years) ^
       recursive.hashCode ^
       isDefault.hashCode ^
-      pickForCollection.hashCode ^
+      pickFor.hashCode ^
       focusSearch.hashCode ^
       key.hashCode;
 }
@@ -825,9 +826,9 @@ class LoginRouteArgs {
 /// [_i24.PhotoViewerScreen]
 class PhotoViewerRoute extends _i34.PageRouteInfo<PhotoViewerRouteArgs> {
   PhotoViewerRoute({
-    List<_i42.PhotoModel>? items,
+    List<_i43.PhotoModel>? items,
     String? selected,
-    _i43.PhotoQueueSource? photoQueueSource,
+    _i44.PhotoQueueSource? photoQueueSource,
     _i35.Key? key,
     List<_i34.PageRouteInfo>? children,
   }) : super(
@@ -870,11 +871,11 @@ class PhotoViewerRouteArgs {
     this.key,
   });
 
-  final List<_i42.PhotoModel>? items;
+  final List<_i43.PhotoModel>? items;
 
   final String? selected;
 
-  final _i43.PhotoQueueSource? photoQueueSource;
+  final _i44.PhotoQueueSource? photoQueueSource;
 
   final _i35.Key? key;
 
@@ -887,7 +888,7 @@ class PhotoViewerRouteArgs {
   bool operator ==(Object other) {
     if (identical(this, other)) return true;
     if (other is! PhotoViewerRouteArgs) return false;
-    return const _i41.ListEquality<_i42.PhotoModel>().equals(
+    return const _i42.ListEquality<_i43.PhotoModel>().equals(
           items,
           other.items,
         ) &&
@@ -898,7 +899,7 @@ class PhotoViewerRouteArgs {
 
   @override
   int get hashCode =>
-      const _i41.ListEquality<_i42.PhotoModel>().hash(items) ^
+      const _i42.ListEquality<_i43.PhotoModel>().hash(items) ^
       selected.hashCode ^
       photoQueueSource.hashCode ^
       key.hashCode;
@@ -942,7 +943,7 @@ class SeerrDetailsRoute extends _i34.PageRouteInfo<SeerrDetailsRouteArgs> {
   SeerrDetailsRoute({
     required String mediaType,
     required int tmdbId,
-    _i44.SeerrDashboardPosterModel? poster,
+    _i45.SeerrDashboardPosterModel? poster,
     _i35.Key? key,
     List<_i34.PageRouteInfo>? children,
   }) : super(
@@ -991,7 +992,7 @@ class SeerrDetailsRouteArgs {
 
   final int tmdbId;
 
-  final _i44.SeerrDashboardPosterModel? poster;
+  final _i45.SeerrDashboardPosterModel? poster;
 
   final _i35.Key? key;
 
@@ -1035,7 +1036,7 @@ class SeerrRoute extends _i34.PageRouteInfo<void> {
 /// [_i29.SeerrSearchScreen]
 class SeerrSearchRoute extends _i34.PageRouteInfo<SeerrSearchRouteArgs> {
   SeerrSearchRoute({
-    _i45.SeerrSearchMode? mode,
+    _i46.SeerrSearchMode? mode,
     int? yearGte,
     _i35.Key? key,
     List<_i34.PageRouteInfo>? children,
@@ -1070,7 +1071,7 @@ class SeerrSearchRoute extends _i34.PageRouteInfo<SeerrSearchRouteArgs> {
 class SeerrSearchRouteArgs {
   const SeerrSearchRouteArgs({this.mode, this.yearGte, this.key});
 
-  final _i45.SeerrSearchMode? mode;
+  final _i46.SeerrSearchMode? mode;
 
   final int? yearGte;
 

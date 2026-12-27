@@ -197,7 +197,8 @@ class SearchKindNotifier extends StateNotifier<SearchKindResults> {
             loaded: true,
             done: done,
           );
-        case SearchKind.all || SearchKind.titles:
+        // The labels are here already.
+        case SearchKind.all || SearchKind.titles || SearchKind.labels:
           break;
       }
     } catch (_) {
