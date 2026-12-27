@@ -347,8 +347,12 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
     // The mpv context that is already here is handed back to setup, which
     // clears it rather than building another; see [LibMPV.init].
     final existing = _player;
-    setup(canReusePlayer && existing != null ? existing : newLocalPlayer());
+    _settingUp = setup(canReusePlayer && existing != null ? existing : newLocalPlayer());
   }
+
+  /// The [setup] of the last [init], which does not wait for it: what is to
+  /// play is asked of the server meanwhile.
+  Future<void>? _settingUp;
 
   /// A player for this device, of the kind the settings ask for.
   @visibleForTesting
@@ -605,6 +609,13 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
   /// count on the one made as the app started.
   @visibleForTesting
   Future<void> bringPlayerBack() async {
+    // A file on this device is here before the player is: a second one made
+    // beside it, or the first cleared as the file opens in it.
+    try {
+      await _settingUp;
+    } catch (_) {
+      // Told where it failed; one is made here then.
+    }
     final player = _player;
     if (player is LibMPV && !player.hasLivePlayer) await setup(newLocalPlayer());
   }

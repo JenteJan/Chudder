@@ -1,6 +1,8 @@
 // The format test in Settings lets go of the player kept ready for the next
 // film, to have the decoder to itself. The film after it did not play: it
 // loaded for a minute and ended in an error, until the app was started again.
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -38,9 +40,13 @@ class _Wrapper extends MediaControlsWrapper {
 
   final made = <_Player>[];
 
+  /// Holds [setup] until it completes.
+  Completer<void>? settingUp;
+
   /// Without the system's media controls, which a test has none of.
   @override
   Future<void> setup(BasePlayer newPlayer) async {
+    await settingUp?.future;
     debugPlayer = newPlayer;
     await newPlayer.init(ref.read(videoPlayerSettingsProvider));
   }
@@ -83,6 +89,20 @@ void main() {
 
     await player.bringPlayerBack();
     expect(player.made, hasLength(1), reason: 'the one that is there is kept');
+  });
+
+  test('A film that is here before the player is waits for it', () async {
+    final player = await wrapper()
+      ..initializedWrapper = true
+      ..settingUp = Completer<void>();
+    player.debugPlayer = LibMPV();
+    await player.init();
+    final ready = player.bringPlayerBack();
+    await pumpEventQueue();
+    expect(player.made, hasLength(1), reason: 'no second one beside it');
+    player.settingUp!.complete();
+    await ready;
+    expect(player.made.single.did, ['init']);
   });
 
   test('A player that is there is left alone', () async {
