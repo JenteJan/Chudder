@@ -32,6 +32,7 @@ import 'package:chudder/theme.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout_model.dart';
 import 'package:chudder/util/poster_defaults.dart';
+import 'package:chudder/widgets/shared/progress_floating_button.dart';
 
 import 'dpad_fakes.dart';
 
@@ -180,6 +181,58 @@ void main() {
 
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(seconds: 6));
+  });
+
+  group('the countdown', () {
+    Future<(ProviderContainer, RestartableTimerController)> countingDown(WidgetTester tester) async {
+      final container = await _pumpPlayer(tester, queued: true);
+      await _reachEnd(tester, container);
+      final controller = tester
+          .widgetList<ProgressFloatingButton>(find.byType(ProgressFloatingButton))
+          .map((button) => button.controller)
+          .nonNulls
+          .first;
+      expect(controller.timerIsActive, isTrue);
+      return (container, controller);
+    }
+
+    void now(ProviderContainer container, {required bool playing, Duration? position}) => container
+        .read(mediaPlaybackProvider.notifier)
+        .update((state) => state.copyWith(playing: playing, position: position));
+
+    Future<void> leave(WidgetTester tester) async {
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 6));
+    }
+
+    testWidgets('waits while the film is paused, and goes on with it', (tester) async {
+      final (container, controller) = await countingDown(tester);
+      now(container, playing: false);
+      await tester.pump();
+      expect(controller.timerIsActive, isFalse);
+      now(container, playing: true);
+      await tester.pump();
+      expect(controller.timerIsActive, isTrue);
+      await leave(tester);
+    });
+
+    testWidgets('stopped by its own button, it stays so', (tester) async {
+      final (container, controller) = await countingDown(tester);
+      controller.playPause();
+      now(container, playing: false);
+      now(container, playing: true);
+      await tester.pump();
+      expect(controller.timerIsActive, isFalse);
+      await leave(tester);
+    });
+
+    testWidgets('goes on at the end of the film, which plays no more', (tester) async {
+      final (container, controller) = await countingDown(tester);
+      now(container, playing: false, position: _duration);
+      await tester.pump();
+      expect(controller.timerIsActive, isTrue);
+      await leave(tester);
+    });
   });
 
   testWidgets('nothing to play next: no card, and the controls keep the pad', (tester) async {

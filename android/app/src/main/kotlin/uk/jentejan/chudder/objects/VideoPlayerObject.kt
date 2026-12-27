@@ -34,6 +34,9 @@ object VideoPlayerObject {
     val duration = _currentState.map { it?.duration ?: 0L }
     val playing = _currentState.map { it?.playing ?: false }
 
+    /** Whether the next-up countdown runs: not while the film is paused. */
+    val nextUpCounts = _currentState.map { it == null || it.playWhenReady || it.completed }
+
     val chapters = implementation.playbackData.map { it?.chapters }
 
     val nextUpVideo = implementation.playbackData.map { it?.nextVideo }

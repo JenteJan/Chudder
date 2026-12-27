@@ -97,6 +97,8 @@ internal fun NextUpOverlay(
 
     val isBuffering by VideoPlayerObject.buffering.collectAsState(true)
 
+    val counting by VideoPlayerObject.nextUpCounts.collectAsState(true)
+
     LaunchedEffect(nextVideo) {
         reInitNextUp()
     }
@@ -113,7 +115,8 @@ internal fun NextUpOverlay(
         if (showNextUp) {
             while (timeUntilNextVideo > 0 && isActive) {
                 delay(1000)
-                timeUntilNextVideo -= 1
+                // Paused, it waits; at the end of the film it counts on.
+                if (counting) timeUntilNextVideo -= 1
             }
             // A stall right then puts it off, and does not call it off.
             while (isBuffering) delay(250)

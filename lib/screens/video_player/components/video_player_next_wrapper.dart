@@ -116,6 +116,30 @@ class _VideoPlayerNextWrapperState extends ConsumerState<VideoPlayerNextWrapper>
     }
   }
 
+  bool _wasPlaying = false;
+
+  /// Whether the countdown stands still because the film was paused.
+  bool _countdownHeld = false;
+
+  /// Paused with the card up, the countdown waits, and goes on with the film:
+  /// it used to start the next one in an empty room. Not at the end of the
+  /// file, which stops playing by itself. Held by its own button, it stays so.
+  void _followPause(MediaPlaybackModel model) {
+    final changed = _wasPlaying != model.playing;
+    _wasPlaying = model.playing;
+    if (!show || inGroup) _countdownHeld = false;
+    if (!changed || !show || inGroup) return;
+    if (model.playing) {
+      if (_countdownHeld) timerController.play();
+      _countdownHeld = false;
+    } else if (timerController.timerIsActive &&
+        !model.completed &&
+        model.duration - model.position > const Duration(seconds: 1)) {
+      timerController.cancel();
+      _countdownHeld = true;
+    }
+  }
+
   /// In a group the card is an offer and never counts down by itself: every
   /// member has its own countdown and settings, and any one of them running
   /// out moved everybody on, in the middle of the credits, or while the group
@@ -283,6 +307,7 @@ class _VideoPlayerNextWrapperState extends ConsumerState<VideoPlayerNextWrapper>
     // filling the crash log. The state wanted is already on the model the
     // listener was handed.
     if (disposed || !mounted) return;
+    _followPause(model);
     final playerState = model.state;
     // The full next-up card in a picture-in-picture window is a postage
     // stamp of unusable UI; the PiP next action (and the compact strip)
