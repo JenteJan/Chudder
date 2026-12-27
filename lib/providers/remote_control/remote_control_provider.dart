@@ -228,7 +228,11 @@ class RemoteControlReceiver implements RemoteControlActions {
       case RemotePlaystate.unpause:
         await media(MediaCommand.play);
       case RemotePlaystate.playPause:
-        await media(MediaCommand.playPause);
+        // The other app's own pause button. As a media key it skipped an intro,
+        // or started the next episode, when that was on the screen here.
+        final playing =
+            ref.read(videoPlayerProvider).lastState?.playing ?? ref.read(mediaPlaybackProvider).playing;
+        await media(playing ? MediaCommand.pause : MediaCommand.play);
       case RemotePlaystate.stop:
         await media(MediaCommand.stop);
       case RemotePlaystate.next:

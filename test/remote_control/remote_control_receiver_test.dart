@@ -17,6 +17,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:chudder/jellyfin/jellyfin_json_converter.dart';
 import 'package:chudder/jellyfin/jellyfin_open_api.swagger.dart';
+import 'package:chudder/models/playback/playback_model.dart';
 import 'package:chudder/providers/api_provider.dart';
 import 'package:chudder/providers/cast_provider.dart';
 import 'package:chudder/providers/incognito_mode_provider.dart';
@@ -29,6 +30,7 @@ import 'package:chudder/providers/websocket/jellyfin_websocket.dart';
 import 'package:chudder/providers/websocket/jellyfin_websocket_provider.dart';
 import 'package:chudder/screens/login/lock_screen.dart';
 import 'package:chudder/util/item_base_model/starting_play.dart';
+import 'package:chudder/util/media_keys.dart';
 import 'package:chudder/wrappers/players/remote_device.dart';
 
 final _requests = <http.Request>[];
@@ -80,11 +82,20 @@ class _Socket extends JellyfinWebSocketController {
   void deliver(Map<String, dynamic> frame) => _messages.add(frame);
 }
 
+class _Playing implements PlaybackModel {
+  @override
+  dynamic noSuchMethod(Invocation invocation) => null;
+}
+
 /// Counts the reports asked for, with the volume each would carry.
 class _Player extends VideoPlayerNotifier {
   _Player(super.ref);
 
   final reported = <double>[];
+  final pressed = <MediaCommand>[];
+
+  @override
+  Future<void> mediaCommand(MediaCommand command, MediaCommandSource source) async => pressed.add(command);
 
   @override
   void reportNow() => reported.add(ref.read(videoPlayerSettingsProvider).internalVolume);
@@ -190,6 +201,24 @@ void main() {
     container.read(lockScreenActiveProvider.notifier).state = false;
     await _settle();
     expect(runs, ['play film']);
+  });
+
+  test('the pause button of another app pauses or plays, and is no media key', () async {
+    Future<void> press() async {
+      socket.deliver({
+        'MessageType': 'Playstate',
+        'Data': {'Command': 'PlayPause'},
+      });
+      await _settle();
+    }
+
+    container.read(playBackModel.notifier).state = _Playing();
+    final state = container.read(mediaPlaybackProvider.notifier);
+    state.state = state.state.copyWith(playing: true);
+    await press();
+    state.state = state.state.copyWith(playing: false);
+    await press();
+    expect(player.pressed, [MediaCommand.pause, MediaCommand.play]);
   });
 
   test('a stop while a play is still being fetched calls it off', () async {
