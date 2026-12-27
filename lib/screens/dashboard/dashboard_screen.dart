@@ -5,6 +5,7 @@ import 'package:flutter/material.dart' hide ConnectionState;
 import 'package:auto_route/auto_route.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:chudder/util/app_in_use.dart';
+import 'package:chudder/util/app_return.dart';
 import 'package:chudder/util/fladder_image.dart';
 import 'package:chudder/jellyfin/jellyfin_open_api.enums.swagger.dart';
 import 'package:chudder/jellyfin/jellyfin_open_api.swagger.dart';
@@ -62,6 +63,12 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
 
   late final HomeRefreshSchedule _schedule;
 
+  /// What was watched elsewhere meanwhile is what someone comes back to. The
+  /// server tells of a film stopped but never of one under way, and a cast
+  /// left with the Home button stops without a word: its place stayed the old
+  /// one for as long as the server seemed to be telling everything.
+  late final AppReturn _return;
+
   /// Nothing tells the music rows what was played or marked, so they keep
   /// asking.
   final HomeRefreshSchedule _musicSchedule = HomeRefreshSchedule();
@@ -91,6 +98,10 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     super.initState();
     // A refresh that came due while the app was not in use is had on return.
     appInUse.addListener(_refreshIfDue);
+    _return = AppReturn(() {
+      if (!mounted || ref.read(musicDashboardModeProvider)) return;
+      ref.read(dashboardProvider.notifier).refetchContinue().ignore();
+    });
     _timer = Timer.periodic(kHomeRefreshCheck, (_) => _refreshIfDue());
     // Listened to from the start, to know what came in since.
     final hearing = ref.read(socketHearingProvider);
@@ -126,6 +137,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
   @override
   void dispose() {
     appInUse.removeListener(_refreshIfDue);
+    _return.dispose();
     _timer.cancel();
     _holdTimer?.cancel();
     _tabsRouter?.removeListener(_refreshIfDue);
