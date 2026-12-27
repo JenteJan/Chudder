@@ -5,6 +5,7 @@
 
 import 'dart:async';
 
+import 'package:clock/clock.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:chudder/jellyfin/jellyfin_open_api.swagger.dart';
@@ -45,6 +46,9 @@ class _Actions implements RemoteControlActions {
   Future<void> playNow(RemotePlay play) async => done.add('play ${play.itemIds.join(',')}');
 
   @override
+  void callOffStart() => done.add('called off');
+
+  @override
   Future<void> queue(RemotePlay play) async => done.add('queue ${play.mode.name} ${play.itemIds.join(',')}');
 
   @override
@@ -79,9 +83,9 @@ void main() {
     expect(actions.done, ['play ep']);
   });
 
-  test('a play-state command with nothing playing does nothing', () async {
+  test('a stop with nothing playing only calls off what is on its way', () async {
     await dispatcher.handle(const RemotePlaystateCommand(RemotePlaystate.stop));
-    expect(actions.done, isEmpty);
+    expect(actions.done, ['called off'], reason: 'a play still on its way, not a stop');
   });
 
   test('not controllable takes nothing at all', () async {
@@ -116,6 +120,27 @@ void main() {
         ..locked = false
         ..controllable = false;
       await dispatcher.unlocked();
+      expect(actions.done, isEmpty);
+    });
+
+    test('a stop from the other app drops the held play', () async {
+      actions.locked = true;
+      await dispatcher.handle(_play('film'));
+      await dispatcher.handle(const RemotePlaystateCommand(RemotePlaystate.stop));
+      actions.locked = false;
+      await dispatcher.unlocked();
+      expect(actions.done, ['called off']);
+    });
+
+    test('a play held for long does not start by itself hours later', () async {
+      var now = DateTime(2026, 12, 27, 20);
+      await withClock(Clock(() => now), () async {
+        actions.locked = true;
+        await dispatcher.handle(_play('film'));
+        now = now.add(const Duration(minutes: 5));
+        actions.locked = false;
+        await dispatcher.unlocked();
+      });
       expect(actions.done, isEmpty);
     });
 

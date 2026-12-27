@@ -66,7 +66,7 @@ void main() {
     );
     addTearDown(container.dispose);
     final receiver = container.read(remoteControlProvider)
-      ..attachRunner((play, {required queue}) async => log.add('play ${binding.lifecycleState?.name}'));
+      ..attachRunner((play, {required queue, start}) async => log.add('play ${binding.lifecycleState?.name}'));
     unawaited(receiver.playNow(_play));
     await tester.idle();
     await tester.idle();

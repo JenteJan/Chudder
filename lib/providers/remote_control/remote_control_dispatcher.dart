@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:clock/clock.dart';
 import 'package:logging/logging.dart';
 
 import 'package:chudder/providers/remote_control/remote_commands.dart';
@@ -31,6 +32,9 @@ abstract class RemoteControlActions {
   /// Plays [play] now, in place of what plays.
   Future<void> playNow(RemotePlay play);
 
+  /// Calls off a play that is still on its way to the player.
+  void callOffStart();
+
   /// Queues [play] after what plays ([RemotePlayMode.next]) or at the end.
   Future<void> queue(RemotePlay play);
 
@@ -51,6 +55,11 @@ class RemoteControlDispatcher {
 
   /// A play that came in while the app was locked; the latest one wins.
   RemotePlay? _held;
+  DateTime? _heldAt;
+
+  /// How long a play waits for the unlock. Whoever sent it has given up by
+  /// then, and one held on started by itself hours later.
+  static const _holdFor = Duration(minutes: 1);
 
   /// A question about the group is up: another play waits for its answer
   /// in [_afterAsking] rather than stacking a second dialog.
@@ -72,10 +81,16 @@ class RemoteControlDispatcher {
         if (actions.locked) {
           _log.info('Remote play held until the app is unlocked');
           _held = play;
+          _heldAt = clock.now();
           return;
         }
         await _play(play);
       case RemotePlaystateCommand state:
+        if (state.command == RemotePlaystate.stop) {
+          _held = null;
+          _afterAsking = null;
+          actions.callOffStart();
+        }
         // Only what already plays; with the lock up that is still the
         // person's own film, and pausing it hides nothing.
         if (!actions.hasPlayback) return;
@@ -90,6 +105,10 @@ class RemoteControlDispatcher {
     final held = _held;
     _held = null;
     if (held == null || !actions.controllable) return;
+    if (clock.now().difference(_heldAt!) > _holdFor) {
+      _log.info('Remote play held too long to start by itself now');
+      return;
+    }
     await _play(held);
   }
 

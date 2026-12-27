@@ -62,7 +62,9 @@ abstract class BaseAppWrapperState<T extends BaseAppWrapper> extends ConsumerSta
     WidgetsBinding.instance.addObserver(this);
     // A play sent from another Jellyfin app starts the way one started here
     // does, which takes this widget's ref.
-    ref.read(remoteControlProvider).attachRunner((play, {required queue}) => runRemotePlay(ref, play, queue: queue));
+    ref.read(remoteControlProvider).attachRunner(
+          (play, {required queue, start}) => runRemotePlay(ref, play, queue: queue, start: start),
+        );
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       ref.read(sharedUtilityProvider).loadSettings();
       await platformInit();

@@ -28,6 +28,7 @@ import 'package:chudder/providers/video_player_provider.dart';
 import 'package:chudder/providers/websocket/jellyfin_websocket.dart';
 import 'package:chudder/providers/websocket/jellyfin_websocket_provider.dart';
 import 'package:chudder/screens/login/lock_screen.dart';
+import 'package:chudder/util/item_base_model/starting_play.dart';
 import 'package:chudder/wrappers/players/remote_device.dart';
 
 final _requests = <http.Request>[];
@@ -172,7 +173,7 @@ void main() {
 
   test('a Play from the server reaches the app; held while locked, it starts on unlock', () async {
     final runs = <String>[];
-    container.read(remoteControlProvider).attachRunner((play, {required queue}) async {
+    container.read(remoteControlProvider).attachRunner((play, {required queue, start}) async {
       runs.add('${queue ? 'queue' : 'play'} ${play.itemIds.join(',')}');
     });
     container.read(lockScreenActiveProvider.notifier).state = true;
@@ -189,6 +190,26 @@ void main() {
     container.read(lockScreenActiveProvider.notifier).state = false;
     await _settle();
     expect(runs, ['play film']);
+  });
+
+  test('a stop while a play is still being fetched calls it off', () async {
+    StartingPlay? starting;
+    container.read(remoteControlProvider).attachRunner((play, {required queue, start}) async => starting = start);
+    socket.deliver({
+      'MessageType': 'Play',
+      'Data': {
+        'ItemIds': ['film'],
+        'PlayCommand': 'PlayNow',
+      },
+    });
+    await _settle();
+    expect(starting!.calledOff, isFalse);
+    socket.deliver({
+      'MessageType': 'Playstate',
+      'Data': {'Command': 'Stop'},
+    });
+    await _settle();
+    expect(starting!.calledOff, isTrue);
   });
 
   test('a volume set from another app is reported back at once, once for a whole drag', () async {
@@ -256,7 +277,7 @@ void main() {
 
   test('"Let other apps control this device" off: nothing offered at once, and no command taken', () async {
     final runs = <String>[];
-    container.read(remoteControlProvider).attachRunner((play, {required queue}) async => runs.add('play'));
+    container.read(remoteControlProvider).attachRunner((play, {required queue, start}) async => runs.add('play'));
     socket.connect();
     await _settle();
     expect(_capabilityPosts.last['SupportsMediaControl'], isTrue, reason: 'on by default');

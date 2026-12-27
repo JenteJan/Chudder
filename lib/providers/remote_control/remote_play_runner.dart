@@ -16,6 +16,7 @@ import 'package:chudder/providers/track_selection.dart';
 import 'package:chudder/providers/service_provider.dart';
 import 'package:chudder/providers/video_player_provider.dart';
 import 'package:chudder/util/item_base_model/play_item_helpers.dart';
+import 'package:chudder/util/item_base_model/starting_play.dart';
 import 'package:chudder/util/list_extensions.dart';
 
 final _log = Logger('RemoteControl');
@@ -25,8 +26,9 @@ const _tracksWait = Duration(seconds: 60);
 
 /// Plays or queues what another Jellyfin app sent - as a play started here
 /// would: the same loading, player and queue, a series standing for its
-/// episodes - in the version and with the tracks it asked for.
-Future<void> runRemotePlay(WidgetRef ref, RemotePlay play, {required bool queue}) async {
+/// episodes - in the version and with the tracks it asked for. [start] is
+/// called off by a stop that comes in before it plays.
+Future<void> runRemotePlay(WidgetRef ref, RemotePlay play, {required bool queue, StartingPlay? start}) async {
   final context = ref.read(routerProvider)?.navigatorKey.currentContext;
   if (context == null || !context.mounted) return;
   // Queued, from where it says on; played, the whole list, so the items
@@ -36,6 +38,7 @@ Future<void> runRemotePlay(WidgetRef ref, RemotePlay play, {required bool queue}
     queue ? play.orderedIds : play.itemIds,
     startId: queue ? null : play.startId,
   );
+  if (start?.calledOff ?? false) return;
   if (fetched.isEmpty) {
     _log.warning('Remote play: none of its ${play.itemIds.length} item(s) could be found');
     return;
@@ -66,13 +69,13 @@ Future<void> runRemotePlay(WidgetRef ref, RemotePlay play, {required bool queue}
   final shuffle = play.mode == RemotePlayMode.shuffle;
   final at = play.startPosition;
   // Returns once the player is left again; nothing waits on that here.
-  if (items.every((item) => item is AudioModel)) {
-    unawaited(items.playMusicItems(context, ref, shuffle: shuffle, startId: first.id, startPosition: at));
-  } else if (items.length == 1 && !shuffle) {
-    unawaited(first.play(context, ref, startPosition: at));
-  } else {
-    unawaited(items.playLibraryItems(context, ref, shuffle: shuffle, startPosition: at, startId: first.id));
-  }
+  (start ?? StartingPlay()).begins(() {
+    if (items.every((item) => item is AudioModel)) {
+      return items.playMusicItems(context, ref, shuffle: shuffle, startId: first.id, startPosition: at);
+    }
+    if (items.length == 1 && !shuffle) return first.play(context, ref, startPosition: at);
+    return items.playLibraryItems(context, ref, shuffle: shuffle, startPosition: at, startId: first.id);
+  });
 }
 
 /// Where a remote [play] of [items] starts, with the version and tracks it

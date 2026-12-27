@@ -21,6 +21,7 @@ import 'package:chudder/screens/login/lock_screen.dart';
 import 'package:chudder/screens/shared/default_alert_dialog.dart';
 import 'package:chudder/screens/shared/fladder_notification_overlay.dart';
 import 'package:chudder/services/app_foreground.dart';
+import 'package:chudder/util/item_base_model/starting_play.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/util/media_keys.dart';
 import 'package:chudder/util/settings_fields.dart';
@@ -31,7 +32,7 @@ final _log = Logger('RemoteControl');
 
 /// Starts or queues the items of a remote play. Set by the app's root, which
 /// has the navigator and the widget ref that starting a playback takes.
-typedef RemotePlayRunner = Future<void> Function(RemotePlay play, {required bool queue});
+typedef RemotePlayRunner = Future<void> Function(RemotePlay play, {required bool queue, StartingPlay? start});
 
 /// Whether other Jellyfin apps of the account may play on and control this
 /// one: not incognito, and "Let other apps control this device" on. The one
@@ -195,9 +196,19 @@ class RemoteControlReceiver implements RemoteControlActions {
   Future<void> playNow(RemotePlay play) async {
     final run = _runner;
     if (run == null) return _log.warning('No player to start a remote play with yet');
+    final start = _starting = StartingPlay();
     // Only a television: a phone in someone's hand is not taken over.
     if (DeviceCan.comeToFront) await AppForeground.bring();
-    await run(play, queue: false);
+    if (start.calledOff) return;
+    await run(play, queue: false, start: start);
+  }
+
+  StartingPlay? _starting;
+
+  @override
+  void callOffStart() {
+    _starting?.callOff();
+    _starting = null;
   }
 
   @override

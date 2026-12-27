@@ -29,6 +29,7 @@ import 'package:chudder/screens/library_search/library_search_screen.dart';
 import 'package:chudder/screens/photo_viewer/photo_viewer_screen.dart';
 import 'package:chudder/theme/button_look.dart';
 import 'package:chudder/util/item_base_model/play_item_helpers.dart';
+import 'package:chudder/util/item_base_model/starting_play.dart';
 import 'package:chudder/widgets/navigation_scaffold/components/floating_video_window.dart';
 import 'package:chudder/widgets/shared/look_panel.dart';
 
@@ -496,13 +497,23 @@ void main() {
     });
   });
 
-  testWidgets('music another app sends goes on where it was there', (tester) async {
+  testWidgets('music and films another app sends go on where they were there, unless it calls them off', (tester) async {
     await withLibrary(tester, 'lib-movies', (s) async {
       final page = tester.element(find.byType(LibrarySearchScreen).first);
       List<ItemBaseModel> some(BaseItemKind kind) => [
         for (final item in s.r.cat.all.where((item) => item.type == kind).take(3)) ItemBaseModel.fromBaseDto(item, null),
       ];
       final songs = some(BaseItemKind.audio);
+
+      for (final play in <Future<void> Function()>[
+        () => songs.playMusicItems(page, page as WidgetRef),
+        () => some(BaseItemKind.movie).playLibraryItems(page, page as WidgetRef),
+      ]) {
+        (StartingPlay()..callOff()).begins(play);
+        await s.r.settle(rounds: 12);
+        expect(s.playing, isNull);
+        expect(find.byType(LookDialog), findsNothing, reason: 'no loader left behind');
+      }
 
       const at = Duration(minutes: 2);
       unawaited(songs.playMusicItems(page, page as WidgetRef, startId: songs[1].id, startPosition: at));

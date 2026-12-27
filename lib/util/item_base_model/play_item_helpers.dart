@@ -47,6 +47,7 @@ import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:chudder/util/duration_extensions.dart';
 import 'package:chudder/util/fladder_image.dart';
 import 'package:chudder/util/item_base_model/loading_cards.dart';
+import 'package:chudder/util/item_base_model/starting_play.dart';
 import 'package:chudder/util/list_extensions.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/util/action_site.dart';
@@ -720,6 +721,7 @@ class _EarlyPlayer {
 _EarlyPlayer? _showVideoLoading(ActionSite site, CancelableOperation op, ItemBaseModel? item) {
   final early = _EarlyPlayer.open(site, op, item: item);
   if (early == null) _showLoadingIndicator(site.context, item, op);
+  StartingPlay.waitsFor(op);
   return early;
 }
 
@@ -1263,6 +1265,7 @@ extension ItemBaseModelsBooleans on List<ItemBaseModel> {
     }));
 
     _showLoadingIndicator(context, null, op);
+    StartingPlay.waitsFor(op);
 
     final result = await op.valueOrCancellation(null);
     if (op.isCanceled) return;
