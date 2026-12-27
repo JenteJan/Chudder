@@ -2154,7 +2154,7 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
         if (canSkipPrevious) MediaAction.skipToPrevious,
         MediaAction.seek,
         if (!isMusic) MediaAction.fastForward,
-        MediaAction.setSpeed,
+        if (playbackRateSupported) MediaAction.setSpeed,
         if (!isMusic) MediaAction.rewind,
       },
       processingState:
@@ -2983,4 +2983,13 @@ class OutsideControls extends CompositeAudioHandler {
   @override
   // ignore: must_call_super
   Future<void> rewind() => _command(MediaCommand.rewind);
+
+  /// As picked in the app, within the same bounds. Not in the wrapper's own,
+  /// which SyncPlay's small corrections go through as well.
+  @override
+  // ignore: must_call_super
+  Future<void> setSpeed(double speed) async {
+    if (!_wrapper.playbackRateSupported) return;
+    _wrapper.ref.read(videoPlayerSettingsProvider.notifier).setSpeed(speed.clamp(0.25, 3.0).toDouble());
+  }
 }

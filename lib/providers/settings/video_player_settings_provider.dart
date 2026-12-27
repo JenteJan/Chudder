@@ -306,6 +306,11 @@ class VideoPlayerSettingsProviderNotifier extends StateNotifier<VideoPlayerSetti
       value = 1.0;
     }
 
+    setSpeed(value);
+  }
+
+  /// The speed as the person picks it, shown as well as played.
+  void setSpeed(double value) {
     ref.read(playbackRateProvider.notifier).state = value;
     ref.read(videoPlayerProvider).setSpeed(value);
   }

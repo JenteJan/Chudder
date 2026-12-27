@@ -88,6 +88,23 @@ void main() {
     });
   });
 
+  test('a speed picked in the system is the one the app shows', () {
+    playing((async, phone, session, logged) {
+      final controls = phone.container.read(videoPlayerProvider);
+      expect(controls.playbackState.value.systemActions, contains(MediaAction.setSpeed));
+      session.setSpeed(1.5);
+      async.elapse(const Duration(seconds: 1));
+      expect(phone.container.read(playbackRateProvider), 1.5);
+      session.setSpeed(9);
+      async.elapse(const Duration(seconds: 1));
+      expect(phone.container.read(playbackRateProvider), 3);
+      // SyncPlay's own small steps are not the person's choice.
+      controls.setSpeed(1.02);
+      async.elapse(const Duration(seconds: 1));
+      expect(phone.container.read(playbackRateProvider), 3);
+    });
+  });
+
   test("a headset's one button toggles", () {
     playing((async, phone, session, logged) {
       session.click(MediaButton.media);

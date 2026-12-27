@@ -1716,13 +1716,9 @@ Future<void> showSpeedPicker(BuildContext context, {GlobalKey? anchorKey}) {
     anchorKey: anchorKey,
     builder: (context) => Consumer(
       builder: (context, ref, child) {
-        final player = ref.watch(videoPlayerProvider);
         final lastSpeed = ref.watch(playbackRateProvider);
         final picker = ModalRoute.of(context);
-        void setSpeed(double value) {
-          ref.read(playbackRateProvider.notifier).state = value;
-          player.setSpeed(value);
-        }
+        final setSpeed = ref.read(videoPlayerSettingsProvider.notifier).setSpeed;
 
         return ListView(
           // Every row built, not only those in sight: the chosen one is where
