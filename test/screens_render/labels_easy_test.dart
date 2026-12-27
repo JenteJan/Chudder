@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:chudder/models/labels/label_book.dart';
 import 'package:chudder/models/labels/label_contents.dart';
 import 'package:chudder/models/labels/label_rule.dart';
 import 'package:chudder/models/labels/media_label.dart';
@@ -14,6 +15,7 @@ import 'package:chudder/providers/labels/label_items_provider.dart';
 import 'package:chudder/providers/labels/labels_provider.dart';
 import 'package:chudder/providers/library_search_provider.dart';
 import 'package:chudder/routes/auto_router.gr.dart';
+import 'package:chudder/screens/labels/label_actions.dart';
 import 'package:chudder/screens/labels/label_card.dart';
 import 'package:chudder/screens/labels/label_rule_editor.dart';
 import 'package:chudder/screens/labels/label_screen.dart';
@@ -67,6 +69,28 @@ void main() {
     expect(contents.items.any((item) => item.userData.played), isFalse);
     expect(find.byType(PosterWidget), findsWidgets);
 
+    // The filters stand on the page itself, and each opens only its own.
+    expect(find.text('Filters'), findsOneWidget);
+    await r.tester.tap(
+      find.descendant(of: find.byType(LabelScreen), matching: find.text('Not watched')).first,
+      warnIfMissed: false,
+    );
+    await r.settle();
+    await r.capture('easy_one_filter');
+    final editor = find.byType(LabelRuleEditor);
+    expect(find.descendant(of: editor, matching: find.text('Started')), findsOneWidget);
+    expect(find.descendant(of: editor, matching: find.text('Year')), findsNothing);
+    await _tap(r, find.descendant(of: editor, matching: find.text('Favorites')));
+    await _tap(r, find.text('Done'));
+    expect(r.container.read(labelsProvider).label(id)!.rule?.favourite, isTrue);
+    if (r.size != ScreenSize.tv) {
+      await _tap(r, find.text('Undo'));
+    } else {
+      _labels(r).setRule(id, LabelRule().withWatched(LabelRuleWatched.unwatched));
+      await r.settle();
+    }
+    expect(r.container.read(labelsProvider).label(id)!.rule?.favourite, isFalse);
+
     // The row on Home has an order of its own, chosen here.
     expect(r.container.read(labelsProvider).label(id)!.homeSort, LabelSort.daily);
     await _tap(r, find.text('Home: Random, different every day'));
@@ -86,6 +110,37 @@ void main() {
     undo();
     await r.settle();
     expect(now(), contains(out));
+  });
+
+  renderScreen('labels: a copy, and what was taken out', (r) async {
+    await r.open('/dashboard');
+    final id = _labels(r).create('Eng', rule: LabelRule().withWatched(LabelRuleWatched.unwatched));
+    _labels(r)
+      ..setItems(id, ['movie-1'], inside: true)
+      ..setItems(id, ['movie-2'], inside: false, titles: {'movie-2': LabelTitle.of(name: 'Gone', year: 1999)});
+    await r.settle();
+    await r.push(LabelRoute(labelId: id));
+    await r.settle();
+    final page = r.tester.element(find.byType(LabelScreen));
+    final label = r.container.read(labelsProvider).label(id)!;
+
+    showTakenOut(page, label);
+    await r.settle();
+    await r.capture('easy_taken_out');
+    expect(find.text('Gone'), findsOneWidget);
+    await _tap(r, find.text('Gone'));
+    expect(r.container.read(labelsProvider).takenOut(id), isEmpty);
+    expect(r.container.read(labelsProvider).mark(id, 'movie-2'), isNull);
+    Navigator.of(r.tester.element(find.text('Taken out by you'))).pop();
+    await r.settle();
+
+    copyLabel(page, label);
+    await r.settle();
+    final copy = r.container.read(labelsProvider).named('Eng copy', watchLater: 'Watch later')!;
+    expect(copy.rule, label.rule);
+    expect(copy.onHome, isFalse);
+    expect(r.container.read(labelsProvider).contains(copy.id, 'movie-1'), isTrue);
+    expect(r.tester.widgetList<LabelScreen>(find.byType(LabelScreen)).last.labelId, copy.id);
   });
 
   renderScreen('labels: in a library', (r) async {

@@ -3,6 +3,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:iconsax_plus/iconsax_plus.dart';
 
+import 'package:chudder/screens/arrange/arranged.dart';
+import 'package:chudder/providers/arrangement_provider.dart';
+import 'package:chudder/models/settings/arrangement.dart';
 import 'package:chudder/models/labels/label_rule.dart';
 import 'package:chudder/models/labels/media_label.dart';
 import 'package:chudder/providers/labels/labels_provider.dart';
@@ -160,7 +163,10 @@ class _LabelEditorState extends ConsumerState<_LabelEditor> {
     final label = id == null ? null : book.label(id);
     final taken = book.named(draft.name, watchLater: l10n.labelWatchLater, except: id);
     final icon = label?.icon ?? draft.icon;
-    final onHome = label?.onHome ?? draft.onHome;
+    final key = '${HomeRowKeys.label}$id';
+    final kind = barKindOf(context);
+    final onHome = label == null ? draft.onHome : ref.watch(homeRowsProvider).shows(key);
+    final inBar = label != null && ref.watch(barArrangementProvider(kind)).shows(key);
     final rule = label == null ? draft.rule : label.rule;
     final hides = label == null ? draft.hideWatched : label.watched == LabelWatched.hide;
     final device = AdaptiveLayout.inputDeviceOf(context);
@@ -249,16 +255,25 @@ class _LabelEditorState extends ConsumerState<_LabelEditor> {
               const SizedBox(height: 8),
               LookActionRow(
                 title: l10n.labelOnHome,
+                subtitle: homeRowReach(context, ref),
                 leading: const Icon(IconsaxPlusLinear.home_2),
                 trailing: LookStateMark(kind: LookMarkKind.toggle, value: onHome),
                 onTap: () {
                   if (id != null) {
-                    _labels.setOnHome(id, !onHome);
+                    putOnHome(context, key, !onHome, say: false);
                   } else {
                     setState(() => draft.onHome = !onHome);
                   }
                 },
               ),
+              if (label != null)
+                LookActionRow(
+                  title: kind == BarKind.phone ? l10n.arrangeBarHas : l10n.arrangeSideBarHas,
+                  subtitle: barReach(context),
+                  leading: const Icon(IconsaxPlusLinear.menu_1),
+                  trailing: LookStateMark(kind: LookMarkKind.toggle, value: inBar),
+                  onTap: () => putInBar(context, key, !inBar, say: false),
+                ),
               LookActionRow(
                 title: l10n.labelHideWatched,
                 subtitle: l10n.labelHideWatchedDesc,

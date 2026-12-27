@@ -5,8 +5,12 @@ import 'package:clock/clock.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:iconsax_plus/iconsax_plus.dart';
 
+import 'package:chudder/screens/arrange/arranged.dart';
+import 'package:chudder/providers/arrangement_provider.dart';
+import 'package:chudder/models/settings/arrangement.dart';
 import 'package:chudder/models/item_base_model.dart';
 import 'package:chudder/models/labels/label_contents.dart';
+import 'package:chudder/models/labels/label_rule.dart';
 import 'package:chudder/models/labels/media_label.dart';
 import 'package:chudder/providers/labels/label_items_provider.dart';
 import 'package:chudder/providers/labels/label_matches_provider.dart';
@@ -129,11 +133,11 @@ class _LabelScreenState extends ConsumerState<LabelScreen> {
         onTap: () => _addTitles(context, contents),
         child: Text(context.localized.labelAddTitles),
       ),
-      if (!label.isWatchLater)
+      // One that has filters shows them, each to be changed where it stands.
+      if (!label.isWatchLater && label.rule == null)
         LookButton(
           role: LookRole.secondary,
-          toggled: label.rule != null,
-          icon: Icon(label.rule == null ? IconsaxPlusLinear.filter : IconsaxPlusBold.filter),
+          icon: const Icon(IconsaxPlusLinear.filter),
           onTap: () => showLabelFilters(context, label),
           child: Text(context.localized.labelFilters),
         ),
@@ -166,7 +170,9 @@ class _LabelScreenState extends ConsumerState<LabelScreen> {
                   _pick = picks[(at + 1) % picks.length].id;
                 }),
           onSort: (chip) => _sort(chip, label),
-          onHomeSort: label.rule == null || !label.onHome ? null : (chip) => _sort(chip, label, home: true),
+          onHomeSort: label.rule == null || !ref.watch(homeRowsProvider).shows('${HomeRowKeys.label}${label.id}')
+              ? null
+              : (chip) => _sort(chip, label, home: true),
           onEdit: () => showLabelEditor(context, label),
         ),
         slivers: (context, padding) => [
@@ -283,6 +289,19 @@ class _LabelScreenState extends ConsumerState<LabelScreen> {
         label: Text(context.localized.labelEdit),
         action: () => showLabelEditor(this.context, label),
       ),
+      ...labelPlaceActions(this.context, ref, label.id),
+      if (!label.isWatchLater)
+        ItemActionButton(
+          icon: const Icon(IconsaxPlusLinear.copy),
+          label: Text(context.localized.labelCopy),
+          action: () => copyLabel(this.context, label),
+        ),
+      if (label.rule != null && ref.read(labelsProvider).takenOut(label.id).isNotEmpty)
+        ItemActionButton(
+          icon: const Icon(IconsaxPlusLinear.eye_slash),
+          label: Text(context.localized.labelTakenOut),
+          action: () => showTakenOut(this.context, label),
+        ),
       ItemActionButton(
         icon: const Icon(IconsaxPlusLinear.tag),
         label: Text(context.localized.labelsMine),
@@ -366,13 +385,8 @@ class _Head extends StatelessWidget {
           ),
           if (label.rule case final rule?)
             Padding(
-              padding: const EdgeInsets.only(top: 4),
-              child: Text(
-                rule.describe(context.localized),
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant),
-              ),
+              padding: const EdgeInsets.only(top: 12),
+              child: _RuleChips(label: label, rule: rule),
             ),
           if (actions.isNotEmpty) ...[const SizedBox(height: 12), Wrap(spacing: 8, runSpacing: 8, children: actions)],
           if (pick != null) ...[DetailArtworkGap(share: phone ? 0.35 : 0.12), _Pick(item: pick, onOther: onOther)],
@@ -421,6 +435,35 @@ class _Head extends StatelessWidget {
       ),
     );
   }
+}
+
+/// The filters of a label that fills itself, each opening its own choices.
+class _RuleChips extends StatelessWidget {
+  const _RuleChips({required this.label, required this.rule});
+
+  final MediaLabel label;
+  final LabelRule rule;
+
+  @override
+  Widget build(BuildContext context) => Wrap(
+    spacing: 8,
+    runSpacing: 8,
+    children: [
+      for (final MapEntry(key: part, value: asked) in rule.parts(context.localized).entries)
+        LookChip(
+          key: ValueKey(part),
+          selected: true,
+          tooltip: part.label(context.localized),
+          label: Text(asked.length > 3 ? '${asked.take(2).join(', ')} +${asked.length - 2}' : asked.join(', ')),
+          onTap: () => showLabelFilters(context, label, part: part),
+        ),
+      LookChip(
+        icon: const Icon(IconsaxPlusLinear.filter_add),
+        label: Text(context.localized.labelFilters),
+        onTap: () => showLabelFilters(context, label),
+      ),
+    ],
+  );
 }
 
 /// The title for today: what it is, to play it, and to be offered another.

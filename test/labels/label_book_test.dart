@@ -44,6 +44,17 @@ void main() {
     expect(book.labelsOf('a'), {'later'});
   });
 
+  test('what was taken out by hand is known, the last one first', () {
+    var book = LabelBook.empty.withMarks('a', {'x': LabelMark.inside, 'y': LabelMark.removed}, _day);
+    book = _in(book, 'a', 'x', 5, LabelMark.removed);
+    expect(book.takenOut('a'), ['x', 'y']);
+    // Left to the filters again it is neither in nor out.
+    book = _in(book, 'a', 'x', 6, LabelMark.cleared);
+    expect(book.takenOut('a'), ['y']);
+    expect(book.contains('a', 'x'), isFalse);
+    expect(book.takenOut('none'), isEmpty);
+  });
+
   test('a run of titles keeps its order', () {
     final book = LabelBook.empty.withMarks('later', {'a': 1, 'b': 1, 'c': 1}, _day);
     expect(_items(book, 'later'), ['a', 'b', 'c']);
@@ -180,6 +191,18 @@ void main() {
     expect(() => LabelBook.decode({'labels.v': '2'}), throwsA(isA<LaterLabelsException>()));
     expect(() => LabelBook.decode({'labels.v': '1', 'labels.list': '{"a":'}), throwsFormatException);
     expect(LabelBook.decode({'chromecastVersion': 'stable'}).labels, hasLength(1));
+  });
+
+  test('a copy of a label with the longest name still gets one of its own', () {
+    var book = _named(LabelBook.empty, 'a', 'a' * kLabelNameLength);
+    final names = <String>{};
+    for (var at = 0; at < 12; at++) {
+      final name = book.copyName('a' * kLabelNameLength, (title) => '$title copy', watchLater: 'Watch later');
+      expect(cleanLabelName(name), name, reason: 'fits');
+      expect(names.add(foldLabelName(name)), isTrue);
+      book = _named(book, 'copy$at', name);
+    }
+    expect(names.last, endsWith(' copy 12'));
   });
 
   test('names: accents, capitals and spaces', () {

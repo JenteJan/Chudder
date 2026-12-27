@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:math' as math;
 
+import 'package:flutter/widgets.dart';
 import 'package:collection/collection.dart';
 
 import 'package:chudder/models/labels/label_rule.dart';
@@ -199,6 +200,18 @@ class LabelBook {
     return labels.firstWhereOrNull((label) => label.id != except && foldLabelName(label.name ?? watchLater) == wanted);
   }
 
+  /// A name no label has yet for another one like [title]: [copyOf] of it, with
+  /// a number once there is one. The title gives way to those, never they to
+  /// the longest a name can be.
+  String copyName(String title, String Function(String title) copyOf, {required String watchLater}) {
+    for (var at = 1; ; at++) {
+      final number = at == 1 ? '' : ' $at';
+      final room = kLabelNameLength - copyOf('').characters.length - number.length;
+      final name = '${copyOf(title.characters.take(math.max(room, 1)).string.trimRight())}$number';
+      if (named(name, watchLater: watchLater) == null) return name;
+    }
+  }
+
   /// What is in [label], the last one put in first.
   List<MapEntry<String, LabelMark>> contents(String label) {
     final entries = marks[label];
@@ -209,6 +222,14 @@ class LabelBook {
         return newest != 0 ? newest : a.key.compareTo(b.key);
       });
   }
+
+  /// What was taken out of [label] by hand, though its filters let it in; the
+  /// last one first.
+  List<String> takenOut(String label) =>
+      ((marks[label] ?? const {}).entries.where((entry) => entry.value.state == LabelMark.removed).toList()
+            ..sort((a, b) => b.value.at.compareTo(a.value.at)))
+          .map((entry) => entry.key)
+          .toList();
 
   /// What was done by hand with [item] in [label], if anything.
   LabelMark? mark(String label, String item) => switch (marks[label]?[item]) {

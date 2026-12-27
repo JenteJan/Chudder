@@ -14,6 +14,7 @@ import 'package:chudder/screens/shared/adaptive_dialog.dart';
 import 'package:chudder/screens/shared/default_alert_dialog.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:chudder/util/localization_helper.dart';
+import 'package:chudder/screens/shared/fladder_notification_overlay.dart';
 import 'package:chudder/widgets/shared/alert_content.dart';
 import 'package:chudder/widgets/shared/ensure_visible.dart';
 import 'package:chudder/widgets/shared/look_choice_chips.dart';
@@ -23,14 +24,30 @@ import 'package:chudder/widgets/shared/look_panel.dart';
 import 'package:chudder/widgets/shared/look_section_label.dart';
 import 'package:chudder/widgets/shared/modal_bottom_sheet.dart';
 
-/// The filters [label] fills itself by; every press counts at once.
-Future<void> showLabelFilters(BuildContext context, MediaLabel label) {
-  final labels = ProviderScope.containerOf(context, listen: false).read(labelsProvider.notifier);
-  return showLabelRule(
+/// The filters [label] fills itself by, or only its [part]; every press counts
+/// at once, and afterwards there is the way back to what it was.
+Future<void> showLabelFilters(BuildContext context, MediaLabel label, {LabelRulePart? part}) async {
+  final container = ProviderScope.containerOf(context, listen: false);
+  final labels = container.read(labelsProvider.notifier);
+  final l10n = context.localized;
+  final before = container.read(labelsProvider).label(label.id)?.rule;
+  final remote = AdaptiveLayout.inputDeviceOf(context) == InputDevice.dPad;
+  await showLabelRule(
     context,
-    title: context.localized.labelFiltersOf(label.title(context)),
-    rule: label.rule,
+    title: part?.label(l10n) ?? l10n.labelFiltersOf(label.title(context)),
+    rule: before,
+    part: part,
     onChanged: (rule) => labels.setRule(label.id, rule),
+  );
+  final after = container.read(labelsProvider).label(label.id);
+  // A remote cannot reach a button in a toast.
+  if (after == null || after.rule == before || remote || !context.mounted) return;
+  FladderSnack.show(
+    l10n.labelFiltersChanged(after.titleIn(l10n)),
+    context: context,
+    tag: LabelRuleEditor,
+    actionLabel: l10n.labelUndo,
+    onActionPressed: () => labels.setRule(label.id, before),
   );
 }
 
@@ -39,6 +56,7 @@ Future<void> showLabelRule(
   BuildContext context, {
   required LabelRule? rule,
   required ValueChanged<LabelRule> onChanged,
+  LabelRulePart? part,
   String? title,
 }) {
   title ??= context.localized.labelFilters;
@@ -47,7 +65,7 @@ Future<void> showLabelRule(
       context: context,
       builder: (_) => LookSheet(
         title: title,
-        child: LabelRuleEditor(rule: rule ?? LabelRule(), onChanged: onChanged, dialog: false),
+        child: LabelRuleEditor(rule: rule ?? LabelRule(), part: part, onChanged: onChanged, dialog: false),
       ),
     );
   }
@@ -60,18 +78,21 @@ Future<void> showLabelRule(
           alignment: AlignmentDirectional.centerStart,
           child: Text(title!, style: LookPanel.titleStyle(dialog)),
         ),
-        child: LabelRuleEditor(rule: rule ?? LabelRule(), onChanged: onChanged, dialog: true),
+        child: LabelRuleEditor(rule: rule ?? LabelRule(), part: part, onChanged: onChanged, dialog: true),
       ),
     ),
   );
 }
 
 class LabelRuleEditor extends ConsumerStatefulWidget {
-  const LabelRuleEditor({required this.rule, required this.onChanged, required this.dialog, super.key});
+  const LabelRuleEditor({required this.rule, required this.onChanged, required this.dialog, this.part, super.key});
 
   final LabelRule rule;
   final ValueChanged<LabelRule> onChanged;
   final bool dialog;
+
+  /// The one thing to choose here, or null for all of them.
+  final LabelRulePart? part;
 
   @override
   ConsumerState<LabelRuleEditor> createState() => _LabelRuleEditorState();
@@ -94,10 +115,10 @@ class _LabelRuleEditorState extends ConsumerState<LabelRuleEditor> {
     widget.onChanged(rule);
   }
 
-  Widget _chips(String title, List<Widget> chips) => Column(
+  Widget _chips(LabelRulePart part, List<Widget> chips) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
-      LookSectionLabel(title),
+      if (widget.part == null) LookSectionLabel(part.label(context.localized)),
       Padding(
         padding: LookRowMetrics.inset,
         child: Wrap(spacing: 8, runSpacing: 8, children: chips),
@@ -105,10 +126,9 @@ class _LabelRuleEditorState extends ConsumerState<LabelRuleEditor> {
     ],
   );
 
-  Widget _chip(String label, bool on, LabelRule Function() next, {bool autofocus = false, Widget? icon}) => Builder(
+  Widget _chip(String label, bool on, LabelRule Function() next, {Widget? icon}) => Builder(
     builder: (cell) => LookChip(
       selected: on,
-      autofocus: autofocus,
       icon: icon,
       label: Text(label),
       onFocusChanged: (focused) {
@@ -197,13 +217,60 @@ class _LabelRuleEditorState extends ConsumerState<LabelRuleEditor> {
     ];
   }
 
+  /// The choices of [part]; the selection of a remote starts on the [first].
+  List<Widget> _chipsOf(LabelRulePart part, {required bool first}) {
+    final l10n = context.localized;
+    final chips = switch (part) {
+      LabelRulePart.kind => [
+        for (final shows in const [false, true])
+          _chip(
+            (shows ? FladderItemType.series : FladderItemType.movie).label(l10n, count: 2),
+            _rule.series == shows,
+            () => _rule.withSeries(_rule.series == shows ? null : shows),
+          ),
+      ],
+      LabelRulePart.watched => [
+        for (final watched in LabelRuleWatched.values)
+          _chip(
+            watched.label(l10n),
+            _rule.watched == watched,
+            () => _rule.withWatched(_rule.watched == watched ? null : watched),
+          ),
+        _chip(l10n.favorites, _rule.favourite, () => _rule.withFavourite(!_rule.favourite)),
+      ],
+      LabelRulePart.genres => _genreChips(),
+      LabelRulePart.score => _numbers<double>(
+        const [6, 7, 8],
+        _rule.score,
+        (value) => l10n.filterScoreFrom(scoreText(value)),
+        _rule.withScore,
+      ),
+      LabelRulePart.critics => _numbers<double>(
+        const [60, 75, 90],
+        _rule.critics,
+        (value) => l10n.filterScoreFrom('${scoreText(value)}%'),
+        _rule.withCritics,
+      ),
+      LabelRulePart.year => _yearChips(),
+      LabelRulePart.length => _numbers<int>(
+        const [60, 90, 120],
+        _rule.minutes,
+        l10n.labelRuleMinutes,
+        _rule.withMinutes,
+      ),
+      LabelRulePart.other => _others(),
+    };
+    return [
+      for (final (index, chip) in chips.indexed)
+        if (first && index == 0) _FirstChoice(child: chip) else chip,
+    ];
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = context.localized;
     final theme = Theme.of(context);
     final remote = AdaptiveLayout.inputDeviceOf(context) == InputDevice.dPad;
-    final others = _others();
-    final genres = _genreChips();
     if (_rule.isEmpty) {
       _count = null;
     } else {
@@ -221,56 +288,18 @@ class _LabelRuleEditorState extends ConsumerState<LabelRuleEditor> {
             shrinkWrap: true,
             padding: const EdgeInsets.only(bottom: 12),
             children: [
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                child: Text(
-                  l10n.labelFiltersIntro,
-                  style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant),
-                ),
-              ),
-              _chips(l10n.labelRuleKind, [
-                for (final shows in const [false, true])
-                  _chip(
-                    (shows ? FladderItemType.series : FladderItemType.movie).label(l10n, count: 2),
-                    _rule.series == shows,
-                    () => _rule.withSeries(_rule.series == shows ? null : shows),
-                    autofocus: remote && !shows,
+              if (widget.part == null)
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  child: Text(
+                    l10n.labelFiltersIntro,
+                    style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant),
                   ),
-              ]),
-              _chips(l10n.labelRuleWatched, [
-                for (final watched in LabelRuleWatched.values)
-                  _chip(
-                    watched.label(l10n),
-                    _rule.watched == watched,
-                    () => _rule.withWatched(_rule.watched == watched ? null : watched),
-                  ),
-                _chip(l10n.favorites, _rule.favourite, () => _rule.withFavourite(!_rule.favourite)),
-              ]),
-              if (genres.isNotEmpty) _chips(l10n.genre(2), genres),
-              _chips(
-                l10n.filterAudienceScore,
-                _numbers<double>(
-                  const [6, 7, 8],
-                  _rule.score,
-                  (value) => l10n.filterScoreFrom(scoreText(value)),
-                  _rule.withScore,
                 ),
-              ),
-              _chips(
-                l10n.filterCriticsScore,
-                _numbers<double>(
-                  const [60, 75, 90],
-                  _rule.critics,
-                  (value) => l10n.filterScoreFrom('${scoreText(value)}%'),
-                  _rule.withCritics,
-                ),
-              ),
-              _chips(l10n.labelRuleYear, _yearChips()),
-              _chips(
-                l10n.labelRuleLength,
-                _numbers<int>(const [60, 90, 120], _rule.minutes, l10n.labelRuleMinutes, _rule.withMinutes),
-              ),
-              if (others.isNotEmpty) _chips(l10n.labelRuleOther, others),
+              for (final part in widget.part == null ? LabelRulePart.values : [widget.part!])
+                if (_chipsOf(part, first: remote && part == (widget.part ?? LabelRulePart.kind)) case final chips
+                    when chips.isNotEmpty)
+                  _chips(part, chips),
             ],
           ),
         ),
@@ -292,7 +321,7 @@ class _LabelRuleEditorState extends ConsumerState<LabelRuleEditor> {
                   style: theme.textTheme.titleSmall,
                 ),
               ),
-              if (!_rule.isEmpty)
+              if (widget.part == null && !_rule.isEmpty)
                 LookIconButton(
                   tooltip: l10n.labelFiltersClear,
                   icon: const Icon(IconsaxPlusLinear.filter_remove),
@@ -305,4 +334,35 @@ class _LabelRuleEditorState extends ConsumerState<LabelRuleEditor> {
       ],
     );
   }
+}
+
+/// Has the selection of a remote when the choices open.
+class _FirstChoice extends StatefulWidget {
+  const _FirstChoice({required this.child});
+
+  final Widget child;
+
+  @override
+  State<_FirstChoice> createState() => _FirstChoiceState();
+}
+
+class _FirstChoiceState extends State<_FirstChoice> {
+  final _scope = FocusNode(skipTraversal: true, canRequestFocus: false);
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _scope.descendants.where((node) => node.canRequestFocus).firstOrNull?.requestFocus();
+    });
+  }
+
+  @override
+  void dispose() {
+    _scope.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Focus(focusNode: _scope, child: widget.child);
 }

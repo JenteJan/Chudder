@@ -221,6 +221,32 @@ class LabelsNotifier extends Notifier<LabelBook> {
     return id;
   }
 
+  /// Leaves [items] to the filters of [label] again.
+  void leaveToFilters(String label, Iterable<String> items) =>
+      _change((book) => book.withMarks(label, {for (final item in items) item: LabelMark.cleared}, clock.now()));
+
+  /// Another label like [id], with all that is in it and what was taken out,
+  /// and off Home until it is put there.
+  String copy(String id, String name) {
+    final from = state.label(id);
+    final made = create(
+      name,
+      icon: from?.icon ?? 'tag',
+      onHome: false,
+      watched: from?.watched ?? LabelWatched.keep,
+      sort: from?.sort ?? LabelSort.added,
+      rule: from?.rule,
+    );
+    if (from?.rowSort case final sort?) setHomeSort(made, sort);
+    _change(
+      (book) => book.withMarks(made, {
+        for (final entry in book.contents(id)) entry.key: entry.value.state,
+        for (final item in book.takenOut(id)) item: LabelMark.removed,
+      }, clock.now()),
+    );
+    return made;
+  }
+
   void rename(String id, String name) => _set(id, {LabelFields.name: cleanLabelName(name)});
   void setIcon(String id, String icon) => _set(id, {LabelFields.icon: icon});
   void setOnHome(String id, bool onHome) => _set(id, {LabelFields.onHome: onHome});

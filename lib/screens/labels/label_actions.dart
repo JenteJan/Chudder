@@ -12,6 +12,7 @@ import 'package:chudder/providers/labels/label_matches_provider.dart';
 import 'package:chudder/providers/labels/label_items_provider.dart';
 import 'package:chudder/providers/labels/labels_provider.dart';
 import 'package:chudder/routes/auto_router.gr.dart';
+import 'package:chudder/screens/arrange/home_row_menu.dart';
 import 'package:chudder/screens/labels/label_picker.dart';
 import 'package:chudder/screens/labels/label_text.dart';
 import 'package:chudder/screens/shared/default_alert_dialog.dart';
@@ -26,6 +27,7 @@ import 'package:chudder/widgets/shared/look_action_row.dart';
 import 'package:chudder/widgets/shared/look_button.dart';
 import 'package:chudder/widgets/shared/look_choice_chips.dart';
 import 'package:chudder/widgets/shared/look_tile.dart';
+import 'package:chudder/widgets/shared/modal_bottom_sheet.dart';
 
 /// The label whose titles are shown under here, for their menus to offer
 /// taking them out of it.
@@ -191,6 +193,7 @@ class LabelMenuRows extends ConsumerWidget {
     final found = scope == null || scope == kWatchLaterId ? null : ref.read(labelsProvider).label(scope!);
     // One with filters says a moment later that this is in it.
     final here = found == null || found.rule != null || others.any((label) => label.id == found.id) ? found : null;
+    final row = HomeRowScope.of(opener);
     void close(VoidCallback then) {
       Navigator.of(context).pop();
       if (opener.mounted) then();
@@ -221,6 +224,14 @@ class LabelMenuRows extends ConsumerWidget {
             title: context.localized.labelRemoveFrom(here.title(context)),
             leading: const Icon(IconsaxPlusLinear.tag_cross),
             onTap: () => close(() => toggleLabel(opener, here.id, target, inside: false)),
+          ),
+        // By mouse or finger the row itself has it.
+        if (row != null && AdaptiveLayout.inputDeviceOf(context) == InputDevice.dPad)
+          LookActionRow(
+            title: context.localized.arrangeThisRow,
+            leading: const Icon(IconsaxPlusLinear.row_vertical),
+            chevron: true,
+            onTap: () => close(() => showHomeRowMenu(opener, row)),
           ),
         const Divider(),
       ],
@@ -271,3 +282,48 @@ List<Widget> labelChips(BuildContext context, List<MediaLabel> labels) => [
         onTap: () => context.router.push(LabelRoute(labelId: label.id)),
       ),
 ];
+
+/// Makes another label like [label] and opens it.
+void copyLabel(BuildContext context, MediaLabel label) {
+  final l10n = context.localized;
+  final labels = ProviderScope.containerOf(context, listen: false);
+  final book = labels.read(labelsProvider);
+  final name = book.copyName(label.title(context), l10n.labelCopyOf, watchLater: l10n.labelWatchLater);
+  final made = labels.read(labelsProvider.notifier).copy(label.id, name);
+  context.router.push(LabelRoute(labelId: made));
+}
+
+/// What was taken out of a label its filters keep putting in, to put back.
+Future<void> showTakenOut(BuildContext context, MediaLabel label) => showBottomSheetPill(
+  context: context,
+  title: context.localized.labelTakenOut,
+  content: (sheet, controller) => Consumer(
+    builder: (context, ref, _) {
+      final book = ref.watch(labelsProvider);
+      final out = book.takenOut(label.id);
+      if (out.isEmpty) {
+        return Padding(
+          padding: const EdgeInsets.all(24),
+          child: Text(context.localized.labelTakenOutNone, textAlign: TextAlign.center),
+        );
+      }
+      final remote = AdaptiveLayout.inputDeviceOf(context) == InputDevice.dPad;
+      return ListView.builder(
+        controller: controller,
+        shrinkWrap: true,
+        itemCount: out.length,
+        itemBuilder: (context, index) {
+          final title = book.titles[out[index]];
+          return LookActionRow(
+            key: ValueKey(out[index]),
+            title: title?.name ?? '',
+            subtitle: title?.year == null ? null : '${title?.year}',
+            value: context.localized.labelPutBack,
+            autofocus: remote && index == 0,
+            onTap: () => ref.read(labelsProvider.notifier).leaveToFilters(label.id, [out[index]]),
+          );
+        },
+      );
+    },
+  ),
+);

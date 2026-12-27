@@ -4,6 +4,9 @@ import 'package:auto_route/auto_route.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:iconsax_plus/iconsax_plus.dart';
 
+import 'package:chudder/screens/arrange/arranged.dart';
+import 'package:chudder/providers/arrangement_provider.dart';
+import 'package:chudder/models/settings/arrangement.dart';
 import 'package:chudder/models/item_base_model.dart';
 import 'package:chudder/models/labels/media_label.dart';
 import 'package:chudder/providers/labels/label_items_provider.dart';
@@ -95,7 +98,16 @@ class LabelCard extends ConsumerWidget {
                         ],
                       ),
                       Text(
-                        [l10n.labelTitleCount(count), if (!label.onHome) l10n.labelNotOnHome].join(' · '),
+                        [
+                          l10n.labelTitleCount(count),
+                          if (label.rule != null) l10n.labelFillsItself,
+                          if (!ref.watch(homeRowsProvider).shows('${HomeRowKeys.label}${label.id}'))
+                            l10n.labelNotOnHome,
+                          if (ref
+                              .watch(barArrangementProvider(barKindOf(context)))
+                              .shows('${HomeRowKeys.label}${label.id}'))
+                            barKindOf(context) == BarKind.phone ? l10n.arrangeBarHas : l10n.arrangeSideBarHas,
+                        ].join(' · '),
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                         style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant),
@@ -115,6 +127,7 @@ class LabelCard extends ConsumerWidget {
               label: Text(l10n.labelEdit),
               action: () => showLabelEditor(context, label),
             ),
+            ...labelPlaceActions(context, ref, label.id),
             if (!label.isWatchLater)
               ItemActionButton(
                 icon: const Icon(IconsaxPlusLinear.filter),

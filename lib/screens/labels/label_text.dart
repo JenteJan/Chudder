@@ -43,22 +43,46 @@ String? labelYears(AppLocalizations l10n, int? from, int? to) => switch ((from, 
   (final from?, final to?) => from == to ? '$from' : '$from–$to',
 };
 
+/// The things a rule can ask about, each changed on its own.
+enum LabelRulePart {
+  kind,
+  watched,
+  genres,
+  score,
+  critics,
+  year,
+  length,
+  other;
+
+  String label(AppLocalizations l10n) => switch (this) {
+    kind => l10n.labelRuleKind,
+    watched => l10n.labelRuleWatched,
+    genres => l10n.genre(2),
+    score => l10n.filterAudienceScore,
+    critics => l10n.filterCriticsScore,
+    year => l10n.labelRuleYear,
+    length => l10n.labelRuleLength,
+    other => l10n.labelRuleOther,
+  };
+}
+
 extension LabelRuleText on LabelRule {
+  /// What it asks of each thing it asks something about.
+  Map<LabelRulePart, List<String>> parts(AppLocalizations l10n) => {
+    LabelRulePart.kind: [
+      if (series case final series?) (series ? FladderItemType.series : FladderItemType.movie).label(l10n, count: 2),
+    ],
+    LabelRulePart.genres: genres,
+    LabelRulePart.watched: [?watched?.label(l10n), if (favourite) l10n.favorites],
+    LabelRulePart.score: [if (score case final score?) '${scoreText(score)}+'],
+    LabelRulePart.critics: [if (critics case final critics?) '${l10n.filterCriticsScore} ${scoreText(critics)}%+'],
+    LabelRulePart.year: [?labelYears(l10n, from, to)],
+    LabelRulePart.length: [if (minutes case final minutes?) l10n.labelRuleMinutes(minutes)],
+    LabelRulePart.other: [...studios, ...tags, ...ages, if (text.isNotEmpty) '‘$text’'],
+  }..removeWhere((_, asked) => asked.isEmpty);
+
   /// What it asks, in a line.
-  String describe(AppLocalizations l10n) => [
-    if (series case final series?) (series ? FladderItemType.series : FladderItemType.movie).label(l10n, count: 2),
-    ...genres,
-    ?watched?.label(l10n),
-    if (favourite) l10n.favorites,
-    if (score case final score?) '${scoreText(score)}+',
-    if (critics case final critics?) '${l10n.filterCriticsScore} ${scoreText(critics)}%+',
-    ?labelYears(l10n, from, to),
-    if (minutes case final minutes?) l10n.labelRuleMinutes(minutes),
-    ...studios,
-    ...tags,
-    ...ages,
-    if (text.isNotEmpty) '‘$text’',
-  ].join(' · ');
+  String describe(AppLocalizations l10n) => parts(l10n).values.expand((asked) => asked).join(' · ');
 }
 
 /// Names to start from, with an icon each, for who would rather not type one.
