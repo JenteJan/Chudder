@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:iconsax_plus/iconsax_plus.dart';
 
 import 'package:chudder/models/boxset_model.dart';
+import 'package:chudder/models/api_result.dart';
 import 'package:chudder/models/item_base_model.dart';
 import 'package:chudder/providers/collections_provider.dart';
 import 'package:chudder/screens/collections/open_containing_collection.dart';
@@ -156,10 +157,15 @@ class _AddToCollectionState extends ConsumerState<AddToCollection> {
                   tooltip: context.localized.add,
                   onTap: controller.text.isNotEmpty
                       ? () async {
-                          await ref.read(provider.notifier).addToNewCollection(
-                                name: controller.text,
-                              );
-                          setState(() => controller.text = '');
+                          final name = controller.text;
+                          final response = await ref.read(provider.notifier).addToNewCollection(name: name);
+                          if (!context.mounted) return;
+                          FladderSnack.show(
+                              response.isSuccessful
+                                  ? context.localized.addedToCollection(name)
+                                  : response.refusal(context.localized),
+                              context: context);
+                          if (response.isSuccessful) setState(() => controller.text = '');
                         }
                       : null,
                   icon: const Icon(Icons.add_rounded),
@@ -236,7 +242,7 @@ class _AddToCollectionState extends ConsumerState<AddToCollection> {
         FladderSnack.show(
             response.isSuccessful
                 ? context.localized.removedFromCollection(boxSet.name)
-                : '${context.localized.somethingWentWrong} - (${response.statusCode}) - ${response.base.reasonPhrase}',
+                : response.refusal(context.localized),
             context: context);
       }
     } else {
@@ -245,7 +251,7 @@ class _AddToCollectionState extends ConsumerState<AddToCollection> {
         FladderSnack.show(
             response.isSuccessful
                 ? context.localized.addedToCollection(boxSet.name)
-                : '${context.localized.somethingWentWrong} - (${response.statusCode}) - ${response.base.reasonPhrase}',
+                : response.refusal(context.localized),
             context: context);
       }
     }

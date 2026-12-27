@@ -27,9 +27,9 @@ Future<void> removeFromContinueWatching(
   final site = ActionSite.of(context);
   try {
     final response = await site.read(userProvider.notifier).clearResumePoint(item.id);
-    // Offline nothing was cleared (and the user was told so): nothing to
-    // ask the server for again.
-    if (response == null) return;
+    // Offline or refused nothing was cleared (and the user was told so):
+    // nothing to ask the server for again.
+    if (response == null || !response.isSuccessful) return;
     final data = response.body;
     if (data != null) onUserDataChanged?.call(data);
   } catch (_) {

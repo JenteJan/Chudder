@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:iconsax_plus/iconsax_plus.dart';
 
+import 'package:chudder/models/api_result.dart';
 import 'package:chudder/models/item_base_model.dart';
 import 'package:chudder/models/items/playlist_model.dart';
 import 'package:chudder/providers/playlist_provider.dart';
@@ -59,7 +60,7 @@ class _AddToPlaylistState extends ConsumerState<AddToPlaylist> {
             ? (containsItem
                 ? context.localized.removedFromPlaylist(playlist.name)
                 : context.localized.addedToPlaylist(playlist.name))
-            : '${context.localized.somethingWentWrong} - (${response.statusCode}) - ${response.base.reasonPhrase}',
+            : response.refusal(context.localized),
         context: context);
   }
 
@@ -117,14 +118,13 @@ class _AddToPlaylistState extends ConsumerState<AddToPlaylist> {
                       ? () async {
                           final name = controller.text;
                           final response = await ref.read(provider.notifier).addToNewPlaylist(name: name);
-                          if (context.mounted) {
-                            FladderSnack.show(
-                                response.isSuccessful
-                                    ? context.localized.addedToPlaylist(name)
-                                    : '${context.localized.somethingWentWrong} - (${response.statusCode}) - ${response.base.reasonPhrase}',
-                                context: context);
-                          }
-                          setState(() => controller.text = '');
+                          if (!context.mounted) return;
+                          FladderSnack.show(
+                              response.isSuccessful
+                                  ? context.localized.addedToPlaylist(name)
+                                  : response.refusal(context.localized),
+                              context: context);
+                          if (response.isSuccessful) setState(() => controller.text = '');
                         }
                       : null,
                   icon: const Icon(Icons.add_rounded),

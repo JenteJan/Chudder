@@ -5,6 +5,7 @@
 
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -15,6 +16,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:chudder/jellyfin/jellyfin_open_api.swagger.dart';
+import 'package:chudder/models/account_model.dart';
+import 'package:chudder/models/credentials_model.dart';
 import 'package:chudder/models/item_base_model.dart';
 import 'package:chudder/models/items/episode_model.dart';
 import 'package:chudder/models/items/item_shared_models.dart';
@@ -26,7 +29,10 @@ import 'package:chudder/models/syncing/sync_settings_model.dart';
 import 'package:chudder/providers/hidden_series_provider.dart';
 import 'package:chudder/providers/shared_provider.dart';
 import 'package:chudder/providers/sync_provider.dart';
+import 'package:chudder/providers/user_provider.dart';
+import 'package:chudder/providers/video_player_provider.dart';
 import 'package:chudder/screens/details_screens/components/item_toggle_buttons.dart';
+import 'package:chudder/util/settings_fields.dart';
 import 'package:chudder/util/trailers.dart';
 
 import 'dpad_fakes.dart';
@@ -52,6 +58,26 @@ MovieModel _film(String id, {UserData userData = const UserData()}) => MovieMode
   canDelete: false,
 );
 
+/// Not an administrator; may change [collections] or not.
+class _Account extends User {
+  _Account({required this.collections});
+  final bool collections;
+
+  @override
+  AccountModel? build() => AccountModel(
+    name: 'viewer',
+    id: 'user',
+    avatar: '',
+    lastUsed: DateTime(2026),
+    credentials: CredentialsModel(),
+    policy: UserPolicy(
+      enableCollectionManagement: collections,
+      authenticationProviderId: '',
+      passwordResetProviderId: '',
+    ),
+  );
+}
+
 /// No downloads: the item menu asks whether the item is on the device.
 class _NoSync extends StateNotifier<SyncSettingsModel> implements SyncNotifier {
   _NoSync() : super(SyncSettingsModel());
@@ -73,10 +99,11 @@ class _SlowLookup extends TrailerLookup {
   Future<ItemTrailers?> lookup(String itemId) => answer.future;
 }
 
-Future<List<Override>> _overrides({required Override lookup}) async {
+Future<List<Override>> _overrides({required Override lookup, User Function() user = AdminUser.new}) async {
   SharedPreferences.setMockInitialValues({});
   return [
-    ...playerFakes,
+    userProvider.overrideWith(user),
+    videoPlayerProvider.overrideWith(IdlePlayer.new),
     sharedPreferencesProvider.overrideWithValue(await SharedPreferences.getInstance()),
     syncProvider.overrideWith((ref) => _NoSync()),
     lookup,
@@ -117,6 +144,50 @@ void main() {
     expect(find.text('Watch trailer'), findsOneWidget);
     final walk = await walkDpad(tester);
     walk.expectAllReachable(within: find.byType(BottomSheet));
+  });
+
+  group('entries that have somewhere to go', () {
+    Future<void> open(WidgetTester tester, ItemBaseModel item, {User Function() user = AdminUser.new}) async =>
+        _openSheet(
+          tester,
+          item,
+          await _overrides(lookup: trailerLookupProvider.overrideWith(TrailerLookup.new), user: user),
+        );
+    ItemBaseModel of(BaseItemKind type) =>
+        ItemBaseModel.fromBaseDto(BaseItemDto(id: 'item', name: 'Item', type: type, parentId: 'parent'), null);
+
+    // A film's parent page was the film again, a book's an empty book.
+    for (final type in [BaseItemKind.movie, BaseItemKind.book, BaseItemKind.boxset, BaseItemKind.playlist]) {
+      testWidgets('no parent to open for a ${type.name}', (tester) async {
+        await open(tester, of(type));
+        expect(find.text('Open parent'), findsNothing);
+      });
+    }
+
+    for (final type in [BaseItemKind.season, BaseItemKind.folder]) {
+      testWidgets('the parent of a ${type.name}', (tester) async {
+        await open(tester, of(type));
+        expect(find.text('Open parent'), findsOneWidget);
+      });
+    }
+
+    testWidgets('a collection for who may change them, administrator or not', (tester) async {
+      await open(tester, _film('mine'), user: () => _Account(collections: true));
+      expect(find.text('Boxset'), findsOneWidget);
+    });
+
+    testWidgets('and not for anyone else', (tester) async {
+      await open(tester, _film('mine'), user: () => _Account(collections: false));
+      expect(find.text('Boxset'), findsNothing);
+    });
+  });
+
+  test('a file is handed to another app anywhere but on Linux, which has no way to', () {
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    for (final platform in TargetPlatform.values) {
+      debugDefaultTargetPlatformOverride = platform;
+      expect(DeviceCan.shareFiles, platform != TargetPlatform.linux, reason: platform.name);
+    }
   });
 
   testWidgets('a film without a trailer has no entry', (tester) async {

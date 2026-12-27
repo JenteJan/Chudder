@@ -141,6 +141,9 @@ abstract final class DeviceCan {
   /// Choose a file: a television has no file browser to choose with.
   static bool get pickFiles => _notTelevision();
 
+  /// Hand a file to another app: Linux has no such thing to hand it to.
+  static bool get shareFiles => kIsWeb || defaultTargetPlatform != TargetPlatform.linux;
+
   /// Lock its screen while something plays: a phone or a tablet. Words that
   /// mention the lock ask here, a television or a computer has none.
   static bool get lockScreen => _handheld();

@@ -13,10 +13,13 @@ import 'package:chudder/models/items/album_model.dart';
 import 'package:chudder/models/items/artist_model.dart';
 import 'package:chudder/models/items/audio_model.dart';
 import 'package:chudder/models/items/episode_model.dart';
+import 'package:chudder/models/items/folder_model.dart';
 import 'package:chudder/models/items/item_shared_models.dart';
 import 'package:chudder/models/items/movie_model.dart';
 import 'package:chudder/models/items/photos_model.dart';
+import 'package:chudder/models/items/season_model.dart';
 import 'package:chudder/models/items/series_model.dart';
+import 'package:chudder/models/items/special_feature_model.dart';
 import 'package:chudder/models/playback/playback_queue_source.dart';
 import 'package:chudder/providers/api_provider.dart';
 import 'package:chudder/providers/audio_lyrics_provider.dart';
@@ -27,6 +30,7 @@ import 'package:chudder/routes/auto_router.gr.dart';
 import 'package:chudder/providers/hidden_series_provider.dart';
 import 'package:chudder/providers/item_membership_provider.dart';
 import 'package:chudder/screens/collections/add_to_collection.dart';
+import 'package:chudder/screens/collections/collection_add_titles.dart';
 import 'package:chudder/screens/collections/open_containing_collection.dart';
 import 'package:chudder/screens/details_screens/components/item_toggle_buttons.dart';
 import 'package:chudder/screens/details_screens/tracks_detail_screen.dart';
@@ -211,14 +215,18 @@ extension ItemBaseModelExtensions on ItemBaseModel {
               label: Text(context.localized.showArtist),
             )
           : null,
-      SeriesModel _ => null,
-      _ => !exclude.contains(ItemActions.openParent) && !galleryItem
+      // Only these have a parent with a page: a film's is itself, and a
+      // book's or a collection's is the folder it is kept in, which their own
+      // page cannot show.
+      SeasonModel() || SpecialFeatureModel() || FolderModel() || PhotoAlbumModel() || PhotoModel() =>
+        !exclude.contains(ItemActions.openParent) && !galleryItem
           ? ItemActionButton(
               icon: Icon(FladderItemType.folder.icon),
               action: () => parentBaseModel.navigateTo(context),
               label: Text(context.localized.openParent),
             )
           : null,
+      _ => null,
     };
     // Offered when the item is known to be in a collection, or might be and
     // the collections are too many to have been looked through.
@@ -327,7 +335,7 @@ extension ItemBaseModelExtensions on ItemBaseModel {
             icon: const Icon(IconsaxPlusLinear.document_upload),
             label: Text(context.localized.setAs),
           ),
-        if (!exclude.contains(ItemActions.share))
+        if (!exclude.contains(ItemActions.share) && DeviceCan.shareFiles)
           ItemActionButton(
             action: () => sharePhoto(photo, ref),
             icon: const Icon(IconsaxPlusLinear.share),
@@ -369,7 +377,7 @@ extension ItemBaseModelExtensions on ItemBaseModel {
             action: () => toggleSeriesInNextUp(context, ref, this),
           ),
       ItemActionDivider(),
-      if (!exclude.contains(ItemActions.addCollection) && isAdmin)
+      if (!exclude.contains(ItemActions.addCollection) && canManageCollections(ref))
         if (type != FladderItemType.boxset)
           ItemActionButton(
             kind: ItemActions.addCollection,

@@ -128,7 +128,9 @@ class IdentifyNotifier extends StateNotifier<IdentifyModel> {
     if (state.item == null) return null;
     state = state.copyWith(processing: true);
     final response = await api.itemsRemoteSearchApplyItemIdPost(
-        itemId: state.item?.id ?? "", body: RemoteSearchResult.fromJson(result.toJson()));
+        itemId: state.item?.id ?? "",
+        replaceAllImages: state.replaceAllImages,
+        body: RemoteSearchResult.fromJson(result.toJson()));
     state = state.copyWith(processing: false);
     return response.apiResult;
   }

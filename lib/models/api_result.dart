@@ -1,5 +1,7 @@
 import 'package:chopper/chopper.dart';
 
+import 'package:chudder/l10n/generated/app_localizations.dart';
+
 class ApiError {
   final int? statusCode;
   final String? reason;
@@ -52,6 +54,10 @@ extension ResponseFutureExtensions<T> on Future<Response<T>> {
 }
 
 extension ResponseExtensions<T> on Response<T> {
+  /// What to tell the person when the server refused.
+  String refusal(AppLocalizations localized) =>
+      '${localized.somethingWentWrong} - ($statusCode) - ${base.reasonPhrase}';
+
   ApiResult<T> get apiResult {
     if (isSuccessful) {
       final responseBody = body;

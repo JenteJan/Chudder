@@ -147,7 +147,7 @@ class BoxSetNotifier extends StateNotifier<_CollectionSetModel> {
     return response;
   }
 
-  Future<void> addToNewCollection({required String name}) async {
+  Future<Response> addToNewCollection({required String name}) async {
     final cache = ref.read(membershipCacheProvider);
     final result = await api.collectionsPost(name: name, ids: state.items.map((e) => e.id).toList());
     if (result.isSuccessful) {
@@ -156,8 +156,9 @@ class BoxSetNotifier extends StateNotifier<_CollectionSetModel> {
         _ => null,
       };
       id == null ? cache.invalidate() : cache.collectionChanged(id, name: name).ignore();
-      if (!mounted) return;
+      if (!mounted) return result;
       await _init();
     }
+    return result;
   }
 }

@@ -114,6 +114,7 @@ class _RefreshPopupDialogState extends ConsumerState<RefreshPopupDialog> {
                               widget.itemId,
                               metadataRefreshMode: refreshMode,
                               replaceAllMetadata: replaceAllMetadata,
+                              replaceTrickplayImages: replaceTrickplayImages,
                             ),
                         successTitle: context.localized.scanningName(widget.name),
                       );

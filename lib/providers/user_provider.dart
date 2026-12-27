@@ -243,6 +243,12 @@ class User extends _$User {
         .apiResult;
   }
 
+  /// The server's answer to a change of the person's own data. Refused, it
+  /// carries none: read as data it was an item never seen or liked, and the
+  /// card behind lost its progress and its mark.
+  static Response<UserData> _answer(Response<UserItemDataDto> response) =>
+      Response(response.base, response.isSuccessful ? UserData.fromDto(response.body) : null);
+
   Future<Response<UserData>?> setAsFavorite(bool favorite, String itemId) {
     return _changeUserData(
       itemId,
@@ -250,7 +256,7 @@ class User extends _$User {
         final response = await (favorite
             ? api.usersUserIdFavoriteItemsItemIdPost(itemId: itemId)
             : api.usersUserIdFavoriteItemsItemIdDelete(itemId: itemId));
-        return Response(response.base, UserData.fromDto(response.body));
+        return _answer(response);
       },
       queue: () => ref.read(syncProvider.notifier).updateFavoriteItem(itemId, isFavorite: favorite),
       locally: (data) => data.copyWith(isFavourite: favorite),
@@ -270,7 +276,7 @@ class User extends _$User {
             : api.usersUserIdPlayedItemsItemIdDelete(
                 itemId: itemId,
               ));
-        return Response(response.base, UserData.fromDto(response.body));
+        return _answer(response);
       },
       queue: () => ref.read(syncProvider.notifier).updatePlayedItem(itemId, datePlayed: datePlayed, played: enable),
       // What the sync store writes for the same change, so the page shows
@@ -297,7 +303,7 @@ class User extends _$User {
       itemId: itemId,
       body: UpdateUserItemDataDto(playbackPositionTicks: 0, itemId: itemId),
     );
-    return _told(itemId, Response(response.base, UserData.fromDto(response.body)));
+    return _told(itemId, _answer(response));
   }
 
   String? _lastNotice;
@@ -324,9 +330,14 @@ class User extends _$User {
   /// looks like. The server's own word of it is not to be waited for:
   /// Jellyfin 12 sends none (see [UserDataUpdatesNotifier.note]), and a
   /// library then went on showing its old copy, the new mark gone from it.
+  /// A refusal is told to the person instead.
   Response<UserData>? _told(String itemId, Response<UserData>? response) {
-    final data = response?.body;
-    if (response != null && response.isSuccessful && data != null) {
+    if (response == null) return null;
+    final data = response.body;
+    if (!response.isSuccessful) {
+      final localized = ref.read(localizationContextProvider)?.localized;
+      if (localized != null) _notice(response.refusal(localized));
+    } else if (data != null) {
       ref.read(userDataUpdatesProvider.notifier).note(itemId, data);
     }
     return response;
