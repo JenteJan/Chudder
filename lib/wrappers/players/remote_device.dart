@@ -215,6 +215,15 @@ abstract class ServerItemPlayer implements RemotePlayer {
   /// plays. The app answers by pointing the player at it ([updateItem]).
   abstract Future<void> Function(String itemId)? onReceiverChangedItem;
 
+  /// Called when the device went on to what followed in the queue it was given,
+  /// and the queue was changed here since: the app plays its own next item
+  /// there, or stops it when nothing follows any more.
+  abstract Future<void> Function()? onQueueOutdated;
+
+  /// What follows the item that plays was changed here. The device keeps the
+  /// queue it has until it is sent another item.
+  void updateUpcoming(List<Map<String, dynamic>> upcoming);
+
   /// Points the player at a new item: the user started different media
   /// mid-cast, or the device moved on and the app is catching up. [upcoming]
   /// is the queue to hand the device with the next item sent from here.

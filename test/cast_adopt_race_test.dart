@@ -32,6 +32,14 @@ class _Tv extends SimPlayer implements ServerItemPlayer {
   Future<void> Function(String itemId)? onReceiverChangedItem;
 
   @override
+  Future<void> Function()? onQueueOutdated;
+
+  @override
+  void updateUpcoming(List<Map<String, dynamic>> upcoming) => told = [for (final item in upcoming) item['Id']];
+
+  List<Object?>? told;
+
+  @override
   final reportedTracks = ReportedTracks();
 
   @override
@@ -109,6 +117,41 @@ void main() {
       async.elapse(const Duration(seconds: 5));
       expect(playing, isTrue);
       expect(m.model?.item.id, 'ep0');
+    });
+  });
+
+  test('a queue changed here is told to the device, and followed when that goes on by the old one', () {
+    phone((async, m, cast) {
+      final tv = _Tv('ep0', const Duration(seconds: 1));
+      m.container.read(playBackModel.notifier).state = m.lonelyModel(m.firstEpisodes.first);
+      unawaited(cast.takeOver(tv, kind: RemoteDeviceKind.chromecast, id: 'tv', name: 'TV'));
+      async.elapse(const Duration(seconds: 5));
+      final [first, second, third, ...] = m.firstEpisodes;
+      final player = m.container.read(videoPlayerProvider.notifier);
+      player.adoptQueue([first, third], forItemId: 'ep0', replace: true);
+      expect(tv.told, [third.id]);
+      unawaited(player.playNextInQueue([m.firstEpisodes[4]]));
+      async.flushMicrotasks();
+      expect(tv.told, [m.firstEpisodes[4].id, third.id], reason: 'changed by hand');
+
+      // Begun with the first two of a list, of which the rest came in since.
+      final growing = Object();
+      final short = m.model!.playbackQueue.copyWith(queue: [first, second], nextUpQueue: const [], growing: growing);
+      m.container.read(playBackModel.notifier).update((model) => model!.updatePlaybackQueue(short));
+      player.completeQueue([first, second, third], growing: growing, started: {first.id, second.id});
+      expect(tv.told, [second.id, third.id], reason: 'the rest came in');
+
+      player.adoptQueue([first, third], forItemId: 'ep0', replace: true);
+      unawaited(tv.onQueueOutdated!());
+      async.elapse(const Duration(seconds: 10));
+      expect(m.model?.item.id, third.id);
+
+      // Nothing after it any more: it stops there.
+      player.adoptQueue([third], forItemId: third.id, replace: true);
+      expect(tv.told, isEmpty);
+      unawaited(tv.onQueueOutdated!());
+      async.elapse(const Duration(seconds: 10));
+      expect(m.model, isNull);
     });
   });
 

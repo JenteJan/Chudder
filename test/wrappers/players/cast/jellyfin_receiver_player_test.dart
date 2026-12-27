@@ -732,6 +732,25 @@ void main() {
       expect(player.lastState.completed, isTrue);
     });
 
+    test('an item it goes on to by a queue changed here since is not followed', () async {
+      player = _Player(transport, _contextWith(upcoming: [_stub('item-2'), _stub('item-3')]),
+          onSessionEnded: () => sessionEnds++);
+      final followed = <String>[];
+      var goneOn = 0;
+      player.onReceiverChangedItem = (id) async => followed.add(id);
+      player.onQueueOutdated = () async {
+        goneOn++;
+      };
+      await player.init(VideoPlayerSettingsModel());
+      await player.loadVideo('', true);
+      transport.receive(_report('playbackstart', position: 1));
+
+      player.updateUpcoming([_stub('item-3')]);
+      transport.receive(_report('playbackstart', position: 1, item: 'item-2'));
+      await _settle();
+      expect((followed.join(','), goneOn), ('', 1));
+    });
+
     test('a skip with the TV remote is followed, once', () async {
       final followed = <String>[];
       player.onReceiverChangedItem = (id) async => followed.add(id);

@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:typed_data';
 
-import 'package:flutter/foundation.dart' show ValueListenable, ValueNotifier, visibleForTesting;
+import 'package:flutter/foundation.dart' show ValueListenable, ValueNotifier, listEquals, visibleForTesting;
 import 'package:flutter/material.dart';
 
 import 'package:clock/clock.dart';
@@ -222,10 +222,23 @@ class JellyfinSessionPlayer extends BasePlayer implements ServerItemPlayer, Step
     _audioStreamIndex = audioStreamIndex;
     _subtitleStreamIndex = subtitleStreamIndex;
     _image = image;
-    _upcoming = [
-      for (final item in upcoming)
-        if (item['Id'] is String) item['Id'] as String,
-    ];
+    _upcoming = _idsOf(upcoming);
+  }
+
+  static List<String> _idsOf(List<Map<String, dynamic>> items) => [
+    for (final item in items)
+      if (item['Id'] is String) item['Id'] as String,
+  ];
+
+  @override
+  Future<void> Function()? onQueueOutdated;
+
+  @override
+  void updateUpcoming(List<Map<String, dynamic>> upcoming) {
+    final ids = _idsOf(upcoming);
+    if (listEquals(ids, _upcoming)) return;
+    _upcoming = ids;
+    _follower.queueChanged = true;
   }
 
   @override
@@ -260,6 +273,7 @@ class JellyfinSessionPlayer extends BasePlayer implements ServerItemPlayer, Step
   Future<void> _sendPlayNow(String id, Duration startPosition) async {
     reportedTracks.sent();
     _sentPlaylist = [id, ..._upcoming.where((upcoming) => upcoming != id)];
+    _follower.queueChanged = false;
     _log.info('PlayNow → "$deviceName" (item $id at ${startPosition.inSeconds}s, ${_sentPlaylist.length - 1} queued)');
     await _guard(
       'PlayNow',
@@ -627,12 +641,19 @@ class JellyfinSessionPlayer extends BasePlayer implements ServerItemPlayer, Step
     if (!_follower.wants(itemId)) return;
     final follow = onReceiverChangedItem;
     if (follow == null) return;
-    _log.info('"$deviceName" moved on to item $itemId - following');
+    final outdated = _follower.isOutdated(
+      itemId,
+      current: _itemStub['Id'],
+      sent: _sentPlaylist,
+      next: _upcoming.firstOrNull,
+    );
+    final goOn = outdated ? onQueueOutdated : null;
+    _log.info('"$deviceName" moved on to item $itemId - ${goOn == null ? 'following' : 'the queue here says otherwise'}');
     _completedSignaled = false;
     _wantedPlaying = null;
     _follower.follow(
       itemId,
-      follow,
+      goOn == null ? follow : (_) => goOn(),
       onError: (error) => _log.warning('Could not follow "$deviceName" to $itemId: $error'),
       closed: () => _closed,
     );

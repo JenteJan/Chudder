@@ -5,7 +5,16 @@ extension AudioQueueHandler on MediaControlsWrapper {
     final model = ref.read(playBackModel);
     if (model == null) return;
     ref.read(playBackModel.notifier).update((_) => model.updatePlaybackQueue(updater(model.playbackQueue)));
+    tellDeviceQueue();
     unawaited(_syncMpvPlaylist());
+  }
+
+  /// A device that goes through the queue by itself was given it with the item
+  /// that plays, and hears here what comes after that now.
+  void tellDeviceQueue() {
+    if (_player case final ServerItemPlayer device) {
+      device.updateUpcoming(castUpcomingFor(ref, ref.read(playBackModel)));
+    }
   }
 
   /// Music plays in mpv, whatever plays the films here; that one waits.

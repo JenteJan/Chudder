@@ -1498,6 +1498,7 @@ class VideoPlayerNotifier extends StateNotifier<MediaControlsWrapper> {
     final queue = PlaybackQueueState.fromQueue(items, initialItemId: forItemId)
         .copyWith(nextUpQueue: model.playbackQueue.nextUpQueue);
     ref.read(playBackModel.notifier).update((_) => model.updatePlaybackQueue(queue));
+    state.tellDeviceQueue();
   }
 
   /// Whether what plays is still the queue [growing] is fetching the rest of.
@@ -1534,6 +1535,7 @@ class VideoPlayerNotifier extends StateNotifier<MediaControlsWrapper> {
         .update(
           (_) => model.updatePlaybackQueue(model.playbackQueue.completedWith(grown.whole, started: grown.started)),
         );
+    state.tellDeviceQueue();
   }
 
   Future<void> playNextInQueue(List<ItemBaseModel> items) async {

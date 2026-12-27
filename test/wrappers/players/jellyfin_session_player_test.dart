@@ -402,6 +402,52 @@ void main() {
     expect(followed, ['ep-2']);
   });
 
+  group('the queue was changed here since it was sent', () {
+    late List<String> followed;
+    late int goneOn;
+
+    Future<void> start({required List<String> sent, required List<String> now}) async {
+      followed = [];
+      goneOn = 0;
+      player
+        ..onReceiverChangedItem = ((id) async => followed.add(id))
+        ..onQueueOutdated = () async {
+          goneOn++;
+        };
+      await load(next: sent);
+      link.session(_session(item: 'ep-1', position: 10));
+      await _settle();
+      player.updateUpcoming([
+        for (final id in now) {'Id': id},
+      ]);
+    }
+
+    test('its old next is not followed: the app plays what comes next now', () async {
+      await start(sent: ['ep-2', 'ep-3'], now: ['ep-3']);
+      link.session(_session(item: 'ep-2', position: 1));
+      await _settle();
+      expect((followed.join(','), goneOn), ('', 1));
+
+      // The app sends its own next; the old one is still reported meanwhile.
+      player.updateItem(itemStub: {'Id': 'ep-3'});
+      link.session(_session(item: 'ep-2', position: 2));
+      await _settle();
+      expect((followed.join(','), goneOn), ('', 1));
+    });
+
+    test('what comes next all the same, and an item picked there, are followed', () async {
+      await start(sent: ['ep-2', 'ep-3'], now: ['ep-2']);
+      link.session(_session(item: 'ep-2', position: 1));
+      await _settle();
+      expect((followed.join(','), goneOn), ('ep-2', 0));
+
+      await start(sent: ['ep-2', 'ep-3'], now: ['ep-3']);
+      link.session(_session(item: 'ep-9', position: 1));
+      await _settle();
+      expect((followed.join(','), goneOn), ('ep-9', 0));
+    });
+  });
+
   test('the tracks it is on are told, but not the old one just after another was picked here', () {
     fakeAsync((async) {
       final player = playerFor(_pc);

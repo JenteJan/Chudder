@@ -854,7 +854,7 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
       // Cancelled while an earlier cast was still being let go: nothing to start.
       if (cancel.isCompleted) throw const CastConnectException(CastConnectFailure.cancelled);
       final player = await _unlessCancelled(attempt(), cancel.future);
-      await _takeOver(player, kind: device.kind, id: device.id, name: device.name);
+      await takeOver(player, kind: device.kind, id: device.id, name: device.name);
       // Cancel is offered until the item is on its way, which takes seconds
       // after the device answered: one pressed meanwhile undoes the cast.
       if (cancel.isCompleted) throw const CastConnectException(CastConnectFailure.cancelled);
@@ -1012,11 +1012,15 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
   }
 
   /// Hands playback to [player] and marks the cast connected.
-  Future<void> _takeOver(BasePlayer player, {required RemoteDeviceKind kind, required String id, required String name}) async {
+  @visibleForTesting
+  Future<void> takeOver(BasePlayer player, {required RemoteDeviceKind kind, required String id, required String name}) async {
     // Before the handoff: a receiver that carries on to its next queued item
     // straight away must find the app listening.
-    if (player is ServerItemPlayer) (player as ServerItemPlayer).onReceiverChangedItem = _followReceiver;
-    if (player is ServerItemPlayer) (player as ServerItemPlayer).reportedTracks.onReported = showReportedTracks;
+    if (player case final ServerItemPlayer device) {
+      device.onReceiverChangedItem = _followReceiver;
+      device.onQueueOutdated = _playOwnNext;
+      device.reportedTracks.onReported = showReportedTracks;
+    }
     if (player is BringsPictureBack) {
       (player as BringsPictureBack).onBringingBack = () {
         if (mounted && !_unseen) tellBringingBack(name);
@@ -1194,6 +1198,17 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
     final advanced = known != null ? queue.advanceFromCurrentTo(current.item.id, itemId) : null;
     await ref.read(videoPlayerProvider).followCastItem(advanced != null ? model.updatePlaybackQueue(advanced) : model);
     _log.info('Following the receiver: now showing "${item.name}"');
+  }
+
+  /// The receiver went on with the queue it was given, which was changed here
+  /// since: what follows by now plays there instead.
+  Future<void> _playOwnNext() async {
+    final current = ref.read(playBackModel);
+    if (current == null || !state.isConnected) return;
+    final next = current.nextVideo;
+    _log.info('The receiver went on by an older queue: ${next == null ? 'nothing follows, stopping it' : 'playing "${next.name}"'}');
+    if (next == null) return ref.read(videoPlayerProvider).stop();
+    await ref.read(playbackModelHelper).loadNewVideo(next, finishedCurrent: true);
   }
 
   /// The TV and item the user last chose to leave playing (see [leave]).
@@ -1383,7 +1398,7 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
     _log.info('Picking the cast on "$name" back up');
     state = state.copyWith(status: CastConnectionStatus.connecting, connectedDeviceName: name, error: null);
     try {
-      await _takeOver(player, kind: RemoteDeviceKind.chromecast, id: id, name: name);
+      await takeOver(player, kind: RemoteDeviceKind.chromecast, id: id, name: name);
     } catch (error, stack) {
       _log.warning('Could not pick the cast back up', error, stack);
       state = CastState(devices: state.devices, discovering: state.discovering);

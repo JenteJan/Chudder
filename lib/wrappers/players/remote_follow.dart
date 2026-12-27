@@ -66,10 +66,24 @@ class RemoteItemFollower {
   String? _following;
   Timer? _retry;
 
+  /// Whether the queue was changed here since the device was given it.
+  bool queueChanged = false;
+
+  /// Whether [itemId] is only what came after [current] in the queue as it was
+  /// [sent], and [next] does here now. Any other item was picked there.
+  bool isOutdated(String itemId, {required Object? current, required List<String> sent, required Object? next}) {
+    if (!queueChanged || itemId == next || current is! String) return false;
+    final at = sent.indexOf(current);
+    return at >= 0 && at + 1 < sent.length && sent[at + 1] == itemId;
+  }
+
   /// The app now points the device at [next], away from [leaving]: whatever
   /// was being followed is done.
   void pointedAt(Object? leaving, Object? next) {
-    if (leaving is String && leaving != next) _recentlyLeft[leaving] = time.clock.now();
+    // The one being followed too, when something else plays instead.
+    for (final left in [leaving, _following]) {
+      if (left is String && left != next) _recentlyLeft[left] = time.clock.now();
+    }
     _following = null;
     _retry?.cancel();
   }

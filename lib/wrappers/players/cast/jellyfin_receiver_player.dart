@@ -981,7 +981,19 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements ServerItemPl
     );
     _rememberTracks();
     _receiverPlaylist = [for (final item in options['items'] as List) (item as Map)['Id'] as String];
+    _follower.queueChanged = false;
     return options;
+  }
+
+  @override
+  Future<void> Function()? onQueueOutdated;
+
+  @override
+  void updateUpcoming(List<Map<String, dynamic>> upcoming) {
+    List<Object?> ids(List<Map<String, dynamic>> items) => [for (final item in items) item['Id']];
+    if (listEquals(ids(upcoming), ids(_upcoming))) return;
+    _upcoming = upcoming;
+    _follower.queueChanged = true;
   }
 
   /// The next stream plays, and the server may still be converting for the one
@@ -1103,9 +1115,10 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements ServerItemPl
   /// What a PlayNow would carry now, for when one is needed after all. What the
   /// receiver was given stays what it is.
   void _noteOptions(Duration at) {
-    final (playlist, tracks, text) = (_receiverPlaylist, _sentTracks, _textThere);
+    final (playlist, tracks, text, queue) = (_receiverPlaylist, _sentTracks, _textThere, _follower.queueChanged);
     _playNowOptions = _buildPlayNowOptions(at);
     _receiverPlaylist = playlist;
+    _follower.queueChanged = queue;
     _sentTracks = tracks;
     _textThere = text;
   }
@@ -2003,12 +2016,19 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements ServerItemPl
     final follow = onReceiverChangedItem;
     if (follow == null) return;
 
-    _log.info('Receiver moved on to item $itemId — following');
+    final outdated = _follower.isOutdated(
+      itemId,
+      current: current,
+      sent: _receiverPlaylist,
+      next: _upcoming.firstOrNull?['Id'],
+    );
+    final goOn = outdated ? onQueueOutdated : null;
+    _log.info('Receiver moved on to item $itemId — ${goOn == null ? 'following' : 'the queue here says otherwise'}');
     _advanceWatchdog?.cancel();
     _completedSignaled = false;
     _follower.follow(
       itemId,
-      follow,
+      goOn == null ? follow : (_) => goOn(),
       onError: (error) => _log.warning('Could not follow the receiver to $itemId: $error'),
       closed: () => _closed,
     );
