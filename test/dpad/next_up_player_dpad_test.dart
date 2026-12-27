@@ -196,9 +196,9 @@ void main() {
       return (container, controller);
     }
 
-    void now(ProviderContainer container, {required bool playing, Duration? position}) => container
+    void now(ProviderContainer container, {required bool playing, bool completed = false}) => container
         .read(mediaPlaybackProvider.notifier)
-        .update((state) => state.copyWith(playing: playing, position: position));
+        .update((state) => state.copyWith(playing: playing, completed: completed));
 
     Future<void> leave(WidgetTester tester) async {
       await tester.pumpWidget(const SizedBox());
@@ -227,8 +227,10 @@ void main() {
     });
 
     testWidgets('goes on at the end of the film, which plays no more', (tester) async {
+      // The position shown still stands short of it.
       final (container, controller) = await countingDown(tester);
-      now(container, playing: false, position: _duration);
+      now(container, playing: false);
+      now(container, playing: false, completed: true);
       await tester.pump();
       expect(controller.timerIsActive, isTrue);
       await leave(tester);

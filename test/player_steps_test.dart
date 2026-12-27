@@ -133,6 +133,21 @@ void main() {
     });
   });
 
+  // What the next-up card's countdown tells a pause from the end by.
+  test('at the end of the film the app knows it ended, and no longer once it goes back', () {
+    paused(const Duration(seconds: 4), (async, pc) {
+      final player = pc.container.read(videoPlayerProvider);
+      expect(pc.player.playbackState.completed, isFalse);
+      unawaited(player.seek(episodeLength - const Duration(seconds: 2)));
+      unawaited(player.play());
+      async.elapse(const Duration(seconds: 4));
+      expect(pc.player.playbackState.completed, isTrue);
+      unawaited(player.seek(Duration.zero));
+      async.elapse(const Duration(seconds: 2));
+      expect(pc.player.playbackState.completed, isFalse);
+    });
+  });
+
   test('a file without a picture has no frames to step', () {
     paused(video: false, const Duration(seconds: 4), (async, pc) {
       final stood = pc.sim.position;

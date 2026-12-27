@@ -123,18 +123,20 @@ class _VideoPlayerNextWrapperState extends ConsumerState<VideoPlayerNextWrapper>
 
   /// Paused with the card up, the countdown waits, and goes on with the film:
   /// it used to start the next one in an empty room. Not at the end of the
-  /// file, which stops playing by itself. Held by its own button, it stays so.
+  /// file, which stops playing by itself: the player may say so a moment after
+  /// it stopped, and the position shown is up to a second behind, in a file
+  /// that can be shorter than it says. Held by its own button, it stays so.
   void _followPause(MediaPlaybackModel model) {
     final changed = _wasPlaying != model.playing;
     _wasPlaying = model.playing;
-    if (!show || inGroup) _countdownHeld = false;
-    if (!changed || !show || inGroup) return;
-    if (model.playing) {
-      if (_countdownHeld) timerController.play();
+    if (!show || inGroup) {
       _countdownHeld = false;
-    } else if (timerController.timerIsActive &&
-        !model.completed &&
-        model.duration - model.position > const Duration(seconds: 1)) {
+      return;
+    }
+    if (_countdownHeld && (model.playing || model.completed)) {
+      timerController.play();
+      _countdownHeld = false;
+    } else if (changed && !model.playing && !model.completed && timerController.timerIsActive) {
       timerController.cancel();
       _countdownHeld = true;
     }

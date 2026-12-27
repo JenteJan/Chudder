@@ -501,6 +501,10 @@ class VideoPlayerNotifier extends StateNotifier<MediaControlsWrapper> {
       updateBuffer(value.buffer);
       _measureStartLatency(value.playing, value.position);
       _noteFirstFrame(value);
+      // Before the pause that comes with it, which is no pause then.
+      if (value.completed != playbackState.completed) {
+        mediaState.update((state) => state.copyWith(completed: value.completed));
+      }
       updatePlaying(value.playing);
       updatePosition(value.position);
       updateDuration(value.duration);
