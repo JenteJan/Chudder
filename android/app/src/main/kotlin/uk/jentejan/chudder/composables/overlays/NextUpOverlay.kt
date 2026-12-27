@@ -115,7 +115,8 @@ internal fun NextUpOverlay(
                 delay(1000)
                 timeUntilNextVideo -= 1
             }
-            if (isBuffering) return@LaunchedEffect
+            // A stall right then puts it off, and does not call it off.
+            while (isBuffering) delay(250)
             VideoPlayerObject.videoPlayerControls?.onNextUpCountdownDone {}
             // The app may stay with this one: not asked again until the next.
             disableUntilNextVideo = true
