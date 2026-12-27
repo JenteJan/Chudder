@@ -21,6 +21,8 @@ import 'package:chudder/wrappers/players/remote_device.dart';
 import 'package:chudder/wrappers/players/mpv_scaling.dart';
 import 'package:chudder/wrappers/players/display_hdr.dart';
 import 'package:chudder/wrappers/players/upscaling_guard.dart';
+import 'package:chudder/wrappers/players/video_output_plan.dart';
+import 'package:chudder/wrappers/players/video_surface.dart';
 
 final videoPlayerSettingsProvider =
     StateNotifierProvider<VideoPlayerSettingsProviderNotifier, VideoPlayerSettingsModel>((ref) {
@@ -29,9 +31,28 @@ final videoPlayerSettingsProvider =
 
 final playbackRateProvider = StateProvider<double>((ref) => 1.0);
 
-/// Whether the app can show HDR video here at all ([DisplayHdr.supported]):
-/// the HDR setting is only offered where it does something.
-final hdrSupportedProvider = FutureProvider<bool>((ref) => DisplayHdr.supported());
+/// Where mpv's picture goes on this device with the settings as they are.
+final videoOutputPlanProvider = FutureProvider<VideoOutputPlan>((ref) async {
+  final (hardwareAccel, renderer) = ref.watch(
+    videoPlayerSettingsProvider.select((value) => (value.hardwareAccel, value.mpvRenderer)),
+  );
+  VideoSurface.gaveUp.addListener(ref.invalidateSelf);
+  ref.onDispose(() => VideoSurface.gaveUp.removeListener(ref.invalidateSelf));
+  return VideoOutputPlan.here(
+    hardwareAccel: hardwareAccel,
+    layerActive: await VideoSurface.active(),
+    layerFollowsMoves: await VideoSurface.followsMoves(),
+    renderer: renderer,
+  );
+});
+
+/// Whether the app can show HDR video here at all ([DisplayHdr.supported]),
+/// drawn the way it is now: the HDR setting is only offered where it does
+/// something.
+final hdrSupportedProvider = FutureProvider<bool>((ref) async {
+  final route = await ref.watch(videoOutputPlanProvider.selectAsync((plan) => plan.hdr));
+  return route != HdrRoute.none && await DisplayHdr.supported();
+});
 
 /// What the film playing is upscaled as (see [UpscalingSubject]): set anew
 /// for each item the player opens.

@@ -23,6 +23,7 @@ class VideoOutputPlan {
     this.hdrTexture = false,
     this.hdrSurface = false,
     this.textureRenderer,
+    this.software = false,
   });
 
   /// Anything but Android, Windows and macOS: media_kit's own choices, no
@@ -32,6 +33,10 @@ class VideoOutputPlan {
   /// Windows: media_kit's own choices, its texture able to go HDR for the
   /// window's HDR swap chain (Chudder's media_kit fork).
   static const windowsTexture = VideoOutputPlan(hdrTexture: true);
+
+  /// Windows with hardware acceleration off: media_kit has mpv draw on the
+  /// processor, which knows no HDR, debanding, upscaling or renderers.
+  static const windowsSoftware = VideoOutputPlan(software: true);
 
   /// macOS without its layer - an Intel Mac, the compatibility renderer, or a
   /// layer that would not start: media_kit's texture with mpv's older
@@ -64,7 +69,7 @@ class VideoOutputPlan {
     bool windows = false,
     String renderer = mpvGpuNext,
   }) {
-    if (windows) return windowsTexture;
+    if (windows) return hardwareAccel ? windowsTexture : windowsSoftware;
     if (macos) {
       if (!layerActive || renderer != mpvGpuNext) return macosTexture;
       return VideoOutputPlan(
@@ -172,6 +177,10 @@ class VideoOutputPlan {
   /// (VideoPlayerSettingsModel.mpvRenderer).
   final String? textureRenderer;
 
+  /// Whether mpv draws on the processor rather than the graphics card (see
+  /// [windowsSoftware]).
+  final bool software;
+
   /// How the picture can reach the screen in HDR, if at all.
   HdrRoute get hdr {
     if (!layer) return hdrTexture ? HdrRoute.texture : HdrRoute.none;
@@ -233,7 +242,8 @@ class VideoOutputPlan {
       other.layerSizeProperty == layerSizeProperty &&
       other.hdrTexture == hdrTexture &&
       other.hdrSurface == hdrSurface &&
-      other.textureRenderer == textureRenderer;
+      other.textureRenderer == textureRenderer &&
+      other.software == software;
 
   @override
   int get hashCode => Object.hash(
@@ -247,6 +257,7 @@ class VideoOutputPlan {
     hdrTexture,
     hdrSurface,
     textureRenderer,
+    software,
   );
 
   @override

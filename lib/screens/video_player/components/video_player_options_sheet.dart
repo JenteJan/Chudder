@@ -88,8 +88,9 @@ import 'package:chudder/widgets/shared/look_icon_button.dart';
 import 'package:chudder/widgets/shared/look_menu_button.dart';
 import 'package:chudder/theme/button_look.dart';
 import 'package:chudder/wrappers/players/audio_output.dart';
-import 'package:chudder/wrappers/players/lib_mpv.dart' show mpvDrawsPicture;
+import 'package:chudder/wrappers/players/lib_mpv.dart' show mpvDrawsOnGpu;
 import 'package:chudder/wrappers/players/mpv_deinterlace.dart';
+import 'package:chudder/wrappers/players/mpv_renderer.dart';
 import 'package:chudder/wrappers/players/mpv_scaling.dart';
 import 'package:chudder/wrappers/players/upscaling_guard.dart';
 import 'package:chudder/wrappers/players/display_hdr.dart';
@@ -376,7 +377,7 @@ class _VideoOptionsState extends ConsumerState<VideoOptions> {
     final showDebanding = !kIsWeb &&
         videoSettings.wantedPlayer == PlayerOptions.libMPV &&
         !player.isCasting &&
-        mpvDrawsPicture(videoSettings);
+        mpvDrawsOnGpu(videoSettings);
     // Measured on Windows only (see mpvScalingOptions).
     final showUpscaling = showDebanding && SettingFields.upscaling.appliesHere;
     final upscalingSubject = ref.watch(upscalingSubjectProvider);
@@ -537,7 +538,7 @@ class _VideoOptionsState extends ConsumerState<VideoOptions> {
               context,
               supported: _hdrHere,
               brightens: DisplayHdr.brightens,
-              available: DisplayHdr.available.value,
+              available: DisplayHdr.available.value && mpvRendererInUse.value != 'sw',
               active: DisplayHdr.active.value,
               display: DisplayHdr.display.value,
               switchedOn: videoSettings.hdrVideo,

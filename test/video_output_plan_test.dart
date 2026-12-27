@@ -33,6 +33,22 @@ void main() {
       expect(VideoOutputPlan.plain.hwdecFallback, isNull);
     });
 
+    test('Windows with hardware acceleration off draws on the processor, without HDR', () {
+      VideoOutputPlan windows({required bool hardwareAccel}) => VideoOutputPlan.of(
+        android: false,
+        television: false,
+        windows: true,
+        hardwareAccel: hardwareAccel,
+        layerActive: false,
+      );
+      expect(windows(hardwareAccel: true).hdr, HdrRoute.texture);
+      expect(windows(hardwareAccel: true).software, isFalse);
+      final software = windows(hardwareAccel: false);
+      expect(software.hdr, HdrRoute.none);
+      expect(software.software, isTrue);
+      expect(software.mpvDraws, isTrue, reason: 'libass draws there too');
+    });
+
     test('macOS without its layer, or with the older renderer: the texture, drawn with gpu', () {
       for (final hardwareAccel in [true, false]) {
         expect(_plan(android: false, macos: true, hardwareAccel: hardwareAccel), VideoOutputPlan.macosTexture);

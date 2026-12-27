@@ -46,15 +46,14 @@ class VideoSurface {
 
   /// Whether the app is see-through now, so a picture can go under it.
   static Future<bool> active() async {
-    if (!available || _gaveUp) return false;
+    if (!available || gaveUp.value) return false;
     return _active ??= await _channel.invokeMethod<bool>('active').catchError((_) => false) ?? false;
   }
 
-  static bool _gaveUp = false;
-
   /// mpv could not draw into the layer on this machine: the picture stays in
   /// the app's own texture until the app is started again.
-  static void giveUp() => _gaveUp = true;
+  static void giveUp() => gaveUp.value = true;
+  static final gaveUp = ValueNotifier(false);
 
   static bool? _followsMoves;
 
@@ -214,7 +213,7 @@ class VideoSurface {
   static void debugReset() {
     _owner = null;
     _active = null;
-    _gaveUp = false;
+    gaveUp.value = false;
     _followsMoves = null;
     _placed = null;
     _confirmed = null;

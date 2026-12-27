@@ -275,6 +275,15 @@ Future<List<String>> androidPassthroughFormats(
 bool mpvDrawsPicture(VideoPlayerSettingsModel settings) =>
     VideoOutputPlan.here(hardwareAccel: settings.hardwareAccel, layerActive: false).mpvDraws;
 
+/// Whether mpv draws the picture on the graphics card with [settings]:
+/// debanding, upscaling, HDR and the choice of renderer only do something
+/// there. On Windows it falls back to the processor by itself too, on a
+/// machine whose graphics card will not do.
+bool mpvDrawsOnGpu(VideoPlayerSettingsModel settings) =>
+    mpvDrawsPicture(settings) &&
+    !VideoOutputPlan.here(hardwareAccel: settings.hardwareAccel, layerActive: false).software &&
+    mpvRendererInUse.value != 'sw';
+
 /// Whether libass draws the subtitles with [settings]. Where mpv does not
 /// draw the picture the setting is hidden, but a stored "on" would still
 /// hand styled ASS to a libass nobody sees, and the track vanished; there

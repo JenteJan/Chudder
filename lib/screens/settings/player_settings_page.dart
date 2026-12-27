@@ -496,8 +496,11 @@ List<Widget> buildPlayerSettingsItems(BuildContext context, WidgetRef ref) {
       [
         // The blur's only home now the player's ⋯ menu has let it go; shown
         // wherever the player can draw it - not on the web, and not on the
-        // native player, which hands the app no picture to blur.
-        if (!kIsWeb && currentPlayer != PlayerOptions.nativePlayer)
+        // native player or over the video layer, which hand the app no
+        // picture to blur.
+        if (!kIsWeb &&
+            currentPlayer != PlayerOptions.nativePlayer &&
+            ref.watch(videoOutputPlanProvider).value?.layer == false)
           Column(children: [
             SettingsListTileCheckbox(
               label: Text(context.localized.playerSettingsAmbientBlurTitle),
@@ -534,14 +537,14 @@ List<Widget> buildPlayerSettingsItems(BuildContext context, WidgetRef ref) {
                 onTap: () => provider.setUseLibass(!videoSettings.useLibass),
                 trailing: LookStateMark(kind: LookMarkKind.toggle, value: videoSettings.useLibass),
               ),
-            if (!kIsWeb && mpvDrawsPicture(videoSettings))
+            if (!kIsWeb && mpvDrawsOnGpu(videoSettings))
               SettingsListTile(
                 label: Text(context.localized.playerSettingsDebandingTitle),
                 subLabel: Text(context.localized.playerSettingsDebandingDesc),
                 onTap: () => provider.setDebanding(!videoSettings.debanding),
                 trailing: LookStateMark(kind: LookMarkKind.toggle, value: videoSettings.debanding),
               ),
-            if (!kIsWeb && mpvDrawsPicture(videoSettings) && SettingFields.upscaling.appliesHere)
+            if (!kIsWeb && mpvDrawsOnGpu(videoSettings) && SettingFields.upscaling.appliesHere)
               SettingsListTileEnum.choice(
                 context,
                 label: Text(context.localized.upscalingTitle),
@@ -552,7 +555,7 @@ List<Widget> buildPlayerSettingsItems(BuildContext context, WidgetRef ref) {
                 onChanged: provider.setUpscaling,
               ),
             if (!kIsWeb &&
-                mpvDrawsPicture(videoSettings) &&
+                mpvDrawsOnGpu(videoSettings) &&
                 SettingFields.hdrVideo.appliesHere &&
                 ref.watch(hdrSupportedProvider).value == true)
               SettingsListTile(
@@ -561,7 +564,7 @@ List<Widget> buildPlayerSettingsItems(BuildContext context, WidgetRef ref) {
                 onTap: () => provider.setHdrVideo(!videoSettings.hdrVideo),
                 trailing: LookStateMark(kind: LookMarkKind.toggle, value: videoSettings.hdrVideo),
               ),
-            if (!kIsWeb && mpvDrawsPicture(videoSettings) && SettingFields.compatibilityRenderer.appliesHere)
+            if (!kIsWeb && mpvDrawsOnGpu(videoSettings) && SettingFields.compatibilityRenderer.appliesHere)
               SettingsListTile(
                 label: Text(context.localized.compatibilityRendererTitle),
                 subLabel: Text(

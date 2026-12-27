@@ -50,6 +50,7 @@ import 'package:chudder/wrappers/players/cast/cast_media_link.dart';
 import 'package:chudder/wrappers/players/cast/jellyfin_cast_protocol.dart';
 import 'package:chudder/wrappers/players/lib_mpv.dart';
 import 'package:chudder/wrappers/players/display_hdr.dart';
+import 'package:chudder/wrappers/players/video_output_plan.dart';
 
 import 'dpad_fakes.dart';
 import 'dpad_walk.dart';
@@ -435,6 +436,35 @@ void main() {
       await _playerSettings(tester, more: [hdrSupportedProvider.overrideWith((ref) async => true)]);
       expect((await _everything(tester)).contains(_english.hdrVideoTitle), isTrue);
     }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
+
+    testWidgets('Windows with hardware acceleration off offers nothing it cannot draw', (tester) async {
+      final container = await _playerSettings(tester, more: [hdrSupportedProvider.overrideWith((ref) async => true)]);
+      final onTheCard = [
+        _english.playerSettingsDebandingTitle,
+        _english.upscalingTitle,
+        _english.hdrVideoTitle,
+        _english.compatibilityRendererTitle,
+      ];
+      expect(await _everything(tester), containsAll(onTheCard));
+      container.read(videoPlayerSettingsProvider.notifier).setHardwareAccel(false);
+      await tester.pumpAndSettle();
+      final left = await _everything(tester);
+      for (final title in onTheCard) {
+        expect(left, isNot(contains(title)));
+      }
+      expect(left, contains(_english.settingsPlayerNativeLibassAccelTitle));
+      await _saved(tester);
+    }, variant: _windows);
+
+    for (final layer in [true, false]) {
+      testWidgets('ambient blur, only where the picture is the app\'s to blur (layer: $layer)', (tester) async {
+        await _playerSettings(
+          tester,
+          more: [videoOutputPlanProvider.overrideWith((ref) async => VideoOutputPlan(layer: layer))],
+        );
+        expect((await _everything(tester)).contains(_english.playerSettingsAmbientBlurTitle), !layer);
+      }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+    }
 
     for (final supported in [true, false]) {
       testWidgets('an Android phone has the HDR setting where its screen shows HDR ($supported)', (tester) async {
