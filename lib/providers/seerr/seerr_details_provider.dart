@@ -1,15 +1,19 @@
+import 'package:chopper/chopper.dart' show Response;
 import 'package:freezed_annotation/freezed_annotation.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import 'package:chudder/jellyfin/jellyfin_open_api.enums.swagger.dart';
+import 'package:chudder/models/api_result.dart';
 import 'package:chudder/models/external_ratings_model.dart';
 import 'package:chudder/models/items/images_models.dart';
 import 'package:chudder/models/items/item_shared_models.dart';
 import 'package:chudder/models/seerr/seerr_dashboard_model.dart';
 import 'package:chudder/providers/seerr_api_provider.dart';
 import 'package:chudder/providers/seerr_user_provider.dart';
+import 'package:chudder/screens/shared/fladder_notification_overlay.dart';
 import 'package:chudder/seerr/seerr_models.dart';
 import 'package:chudder/util/external_links.dart';
+import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/util/seerr_helpers.dart';
 
 part 'seerr_details_provider.freezed.dart';
@@ -249,17 +253,22 @@ class SeerrDetails extends _$SeerrDetails {
     }
   }
 
-  Future<void> approveRequest(int requestId) async {
-    final response = await api.approveRequest(requestId: requestId);
-    if (response.isSuccessful) {
-      await fetch();
-    }
-  }
+  Future<void> approveRequest(int requestId) => _changeRequest(() => api.approveRequest(requestId: requestId));
 
-  Future<void> declineRequest(int requestId) async {
-    final response = await api.deleteRequest(requestId: requestId);
-    if (response.isSuccessful) {
-      await fetch();
+  Future<void> declineRequest(int requestId) => _changeRequest(() => api.deleteRequest(requestId: requestId));
+
+  /// Shows the title as it is after [change], or tells why nothing changed.
+  Future<void> _changeRequest(Future<Response> Function() change) async {
+    final localized = ref.read(localizationContextProvider)?.localized;
+    try {
+      final response = await change();
+      if (response.isSuccessful) {
+        if (ref.mounted) await fetch();
+      } else if (localized != null) {
+        FladderSnack.show(response.refusal(localized));
+      }
+    } catch (e) {
+      if (localized != null) FladderSnack.show('${localized.somethingWentWrong} - $e');
     }
   }
 }

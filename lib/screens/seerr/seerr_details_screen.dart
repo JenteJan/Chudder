@@ -32,6 +32,7 @@ import 'package:chudder/util/focus_provider.dart';
 import 'package:chudder/util/list_padding.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/util/refresh_state.dart';
+import 'package:chudder/util/settings_fields.dart';
 import 'package:chudder/util/trailers.dart';
 import 'package:chudder/util/widget_extensions.dart';
 import 'package:chudder/widgets/shared/ensure_visible.dart';
@@ -255,7 +256,12 @@ class SeerrDetailsScreen extends ConsumerWidget {
                                         ),
                                       ),
                                     ),
-                                  if (hasVisibleRequests && currentPoster.mediaInfo != null)
+                                  // Without links the sheet has nothing for
+                                  // who may not manage a title that is not in
+                                  // the library.
+                                  if (hasVisibleRequests &&
+                                      currentPoster.mediaInfo != null &&
+                                      (canManageRequest || currentPoster.itemBaseModel != null || DeviceCan.openLinks))
                                     LookButton(
                                       role: LookRole.secondary,
                                       onTap: () async {

@@ -22,6 +22,7 @@ import 'package:chudder/util/fladder_image.dart';
 import 'package:chudder/util/focus_provider.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/util/refresh_state.dart';
+import 'package:chudder/util/settings_fields.dart';
 import 'package:chudder/widgets/shared/filled_button_await.dart';
 import 'package:chudder/widgets/shared/look_button.dart';
 import 'package:chudder/widgets/shared/pull_to_refresh.dart';
@@ -135,24 +136,14 @@ class _SeerrRequestPopupState extends ConsumerState<SeerrRequestPopup> {
                       spacing: 16,
                       children: [
                         if (model.images.primary != null)
-                          FocusButton(
-                            onTap: () => openSeerrLink(context, model),
-                            borderRadius: BorderRadius.circular(8),
-                            child: ClipRRect(
+                          if (DeviceCan.openLinks)
+                            FocusButton(
+                              onTap: () => openSeerrLink(context, model),
                               borderRadius: BorderRadius.circular(8),
-                              child: SizedBox(
-                                width: 100,
-                                height: 150,
-                                child: FladderImage(
-                                  image: model.images.primary,
-                                  placeHolder: Container(
-                                    color: Colors.grey,
-                                    child: Icon(FladderItemType.movie.icon),
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
+                              child: _Poster(model),
+                            )
+                          else
+                            _Poster(model),
                         Expanded(
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
@@ -359,4 +350,26 @@ class _SeerrRequestPopupState extends ConsumerState<SeerrRequestPopup> {
       ),
     );
   }
+}
+
+class _Poster extends StatelessWidget {
+  const _Poster(this.model);
+
+  final SeerrDashboardPosterModel model;
+
+  @override
+  Widget build(BuildContext context) => ClipRRect(
+        borderRadius: BorderRadius.circular(8),
+        child: SizedBox(
+          width: 100,
+          height: 150,
+          child: FladderImage(
+            image: model.images.primary,
+            placeHolder: Container(
+              color: Colors.grey,
+              child: Icon(FladderItemType.movie.icon),
+            ),
+          ),
+        ),
+      );
 }

@@ -144,7 +144,7 @@ class SeerrSearch extends _$SeerrSearch {
             watchRegion: state.filters.watchRegion,
             watchProviders: _getWatchProviderIds(),
             certification: codes,
-            certificationCountry: state.filters.watchRegion ?? 'US',
+            certificationCountry: codes != null ? _certificationCountry : null,
             certificationMode: codes != null ? 'exact' : null,
           );
           final results = response.body?.results ?? [];
@@ -221,7 +221,7 @@ class SeerrSearch extends _$SeerrSearch {
 
       final movieGenres = movieGenresResponse.body ?? [];
       final movieWatchProviders = movieWatchProvidersResponse.body ?? [];
-      final movieCertifications = movieCertificationsResponse.body?.certifications?['US'] ?? [];
+      final movieCertifications = movieCertificationsResponse.body?.certifications?[_certificationCountry] ?? [];
 
       final movieGenresMap = <SeerrGenre, bool>{};
       for (var genre in movieGenres) {
@@ -245,21 +245,25 @@ class SeerrSearch extends _$SeerrSearch {
     }
   }
 
+  /// The country whose ratings the films are offered by, and so asked for by:
+  /// a code means nothing in another country's system.
+  static const _certificationCountry = 'US';
+
+  /// No ratings: series cannot be asked for by them.
   Future<(Map<SeerrGenre, bool>, Map<SeerrWatchProvider, bool>, Map<SeerrCertification, bool>)> _fetchTvData() async {
     try {
       final api = ref.read(seerrApiProvider);
       final responses = await Future.wait<Response<dynamic>>([
         api.getTvGenres(),
         api.getTvWatchProviders(watchRegion: state.filters.watchRegion),
-        api.getTvCertifications(),
       ]);
       final tvGenresResponse = responses[0];
       final tvWatchProvidersResponse = responses[1];
-      final tvCertificationsResponse = responses[2];
+
 
       final tvGenres = tvGenresResponse.body ?? [];
       final tvWatchProviders = tvWatchProvidersResponse.body ?? [];
-      final tvCertifications = tvCertificationsResponse.body?.certifications?['US'] ?? [];
+
 
       final tvGenresMap = <SeerrGenre, bool>{};
       for (var genre in tvGenres) {
@@ -271,12 +275,7 @@ class SeerrSearch extends _$SeerrSearch {
         tvWatchProvidersMap[provider] = false;
       }
 
-      final tvCertificationsMap = <SeerrCertification, bool>{};
-      for (var cert in tvCertifications) {
-        tvCertificationsMap[cert] = false;
-      }
-
-      return (tvGenresMap, tvWatchProvidersMap, tvCertificationsMap);
+      return (tvGenresMap, tvWatchProvidersMap, const <SeerrCertification, bool>{});
     } catch (error) {
       state = state.copyWith(isLoading: false);
       return (const <SeerrGenre, bool>{}, const <SeerrWatchProvider, bool>{}, const <SeerrCertification, bool>{});

@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 
+import 'package:chopper/chopper.dart' show Response;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:iconsax_plus/iconsax_plus.dart';
 
+import 'package:chudder/models/api_result.dart';
 import 'package:chudder/models/seerr/seerr_dashboard_model.dart';
 import 'package:chudder/providers/seerr_api_provider.dart';
 import 'package:chudder/providers/seerr_user_provider.dart';
@@ -14,6 +16,7 @@ import 'package:chudder/seerr/seerr_models.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:chudder/util/list_padding.dart';
 import 'package:chudder/util/localization_helper.dart';
+import 'package:chudder/util/settings_fields.dart';
 import 'package:chudder/widgets/shared/item_actions.dart';
 import 'package:chudder/widgets/shared/modal_bottom_sheet.dart';
 import 'package:chudder/widgets/shared/modal_side_sheet.dart';
@@ -97,19 +100,20 @@ class _MediaManagementActionsState extends ConsumerState<_MediaManagementActions
     }
 
     final actions = [
-      ItemActionButton(
-        icon: const Icon(IconsaxPlusBold.discover),
-        label: Text(context.localized.openInSeerr),
-        backgroundColor: Colors.deepPurpleAccent.shade700,
-        action: () {
-          final seerrUrl = ref.read(userProvider.select((value) => value?.seerrCredentials?.serverUrl));
-          if (isTvSeries) {
-            launchUrl(context, '$seerrUrl/tv/${widget.poster.tmdbId}');
-          } else {
-            launchUrl(context, '$seerrUrl/movie/${widget.poster.tmdbId}');
-          }
-        },
-      ),
+      if (DeviceCan.openLinks)
+        ItemActionButton(
+          icon: const Icon(IconsaxPlusBold.discover),
+          label: Text(context.localized.openInSeerr),
+          backgroundColor: Colors.deepPurpleAccent.shade700,
+          action: () {
+            final seerrUrl = ref.read(userProvider.select((value) => value?.seerrCredentials?.serverUrl));
+            if (isTvSeries) {
+              launchUrl(context, '$seerrUrl/tv/${widget.poster.tmdbId}');
+            } else {
+              launchUrl(context, '$seerrUrl/movie/${widget.poster.tmdbId}');
+            }
+          },
+        ),
       if (itemModel != null)
         ItemActionButton(
           icon: Icon(itemModel.type.icon),
@@ -121,11 +125,12 @@ class _MediaManagementActionsState extends ConsumerState<_MediaManagementActions
       if (canManageRequest) ...[
         if (mediaInfo.serviceUrl != null) ...[
           ItemActionDivider(),
-          ItemActionButton(
-            icon: const Icon(IconsaxPlusLinear.export_1),
-            label: Text(isTvSeries ? context.localized.openInSonarr : context.localized.openInRadarr),
-            action: _isLoading ? null : _openInExternalService,
-          ),
+          if (DeviceCan.openLinks)
+            ItemActionButton(
+              icon: const Icon(IconsaxPlusLinear.export_1),
+              label: Text(isTvSeries ? context.localized.openInSonarr : context.localized.openInRadarr),
+              action: _isLoading ? null : _openInExternalService,
+            ),
           ItemActionButton(
             icon: const Icon(IconsaxPlusLinear.close_circle),
             backgroundColor: theme.colorScheme.errorContainer,
@@ -204,19 +209,26 @@ class _MediaManagementActionsState extends ConsumerState<_MediaManagementActions
     );
   }
 
-  Future<void> _handleAction(Future<void> Function() action, String successMessage) async {
+  /// Asks Seerr for [action] on this title. Refused, the sheet stays open and
+  /// says so.
+  Future<void> _handleAction(Future<Response> Function(int mediaId) action, String successMessage) async {
     setState(() {
       _isLoading = true;
       _errorMessage = null;
     });
 
     try {
-      await action();
-      if (mounted) {
-        FladderSnack.show(successMessage);
-        Navigator.of(context).pop();
-        widget.onActionComplete();
+      final mediaId = widget.poster.mediaInfo?.id;
+      if (mediaId == null) throw Exception('Media ID is null');
+      final response = await action(mediaId);
+      if (!mounted) return;
+      if (!response.isSuccessful) {
+        setState(() => _errorMessage = response.refusal(context.localized));
+        return;
       }
+      FladderSnack.show(successMessage);
+      Navigator.of(context).pop();
+      widget.onActionComplete();
     } catch (e) {
       if (mounted) {
         setState(() {
@@ -253,12 +265,7 @@ class _MediaManagementActionsState extends ConsumerState<_MediaManagementActions
     if (confirmed != true || !mounted) return;
 
     await _handleAction(
-      () async {
-        final mediaId = widget.poster.mediaInfo?.id;
-        if (mediaId == null) throw Exception('Media ID is null');
-
-        await seerrService.deleteMediaFile(mediaId: mediaId);
-      },
+      (mediaId) => seerrService.deleteMediaFile(mediaId: mediaId),
       isTvSeries ? context.localized.removedFromSonarr : context.localized.removedFromRadarr,
     );
   }
@@ -276,15 +283,7 @@ class _MediaManagementActionsState extends ConsumerState<_MediaManagementActions
     if (confirmed != true || !mounted) return;
 
     await _handleAction(
-      () async {
-        final mediaId = widget.poster.mediaInfo?.id;
-        if (mediaId == null) throw Exception('Media ID is null');
-        await seerrService.updateMediaStatus(
-          mediaId: mediaId,
-          status: 'available',
-          body: {},
-        );
-      },
+      (mediaId) => seerrService.updateMediaStatus(mediaId: mediaId, status: 'available', body: {}),
       context.localized.markedAsAvailable,
     );
   }
@@ -302,11 +301,7 @@ class _MediaManagementActionsState extends ConsumerState<_MediaManagementActions
     if (confirmed != true || !mounted) return;
 
     await _handleAction(
-      () async {
-        final mediaId = widget.poster.mediaInfo?.id;
-        if (mediaId == null) throw Exception('Media ID is null');
-        await seerrService.deleteMedia(mediaId: mediaId);
-      },
+      (mediaId) => seerrService.deleteMedia(mediaId: mediaId),
       context.localized.dataDeleted,
     );
   }
