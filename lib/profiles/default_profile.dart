@@ -94,19 +94,26 @@ DeviceProfile defaultProfile(
     transcodingProfiles: [hlsTranscodingProfile(player, policy: policy, platform: platform)],
     containerProfiles: const [],
     codecProfiles: policy.codecProfiles,
-    subtitleProfiles: const [
-      SubtitleProfile(format: 'vtt', method: SubtitleDeliveryMethod.$external),
-      SubtitleProfile(format: 'ass', method: SubtitleDeliveryMethod.$external),
-      SubtitleProfile(format: 'ssa', method: SubtitleDeliveryMethod.$external),
-      SubtitleProfile(format: 'pgssub', method: SubtitleDeliveryMethod.$external),
+    subtitleProfiles: [
+      const SubtitleProfile(format: 'vtt', method: SubtitleDeliveryMethod.$external),
+      const SubtitleProfile(format: 'ass', method: SubtitleDeliveryMethod.$external),
+      const SubtitleProfile(format: 'ssa', method: SubtitleDeliveryMethod.$external),
+      // The app draws one from its file, but is not over the native player,
+      // which reads it only inside the film. Of a conversion the server then
+      // draws it into the picture.
+      SubtitleProfile(
+        format: 'pgssub',
+        method:
+            player == PlayerOptions.nativePlayer ? SubtitleDeliveryMethod.embed : SubtitleDeliveryMethod.$external,
+      ),
       // Picture subtitles stay in the file and the player draws them.
       //
       // A format the profile does not mention leaves the server no way to
       // deliver it, so it burns the track into the video instead - and a
       // burned-in track rules out direct play, so a DVD rip that would
       // have played untouched is transcoded end to end for its subtitle.
-      SubtitleProfile(format: 'dvdsub', method: SubtitleDeliveryMethod.embed),
-      SubtitleProfile(format: 'dvbsub', method: SubtitleDeliveryMethod.embed),
+      const SubtitleProfile(format: 'dvdsub', method: SubtitleDeliveryMethod.embed),
+      const SubtitleProfile(format: 'dvbsub', method: SubtitleDeliveryMethod.embed),
     ],
   );
 }

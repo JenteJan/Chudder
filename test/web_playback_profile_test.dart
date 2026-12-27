@@ -315,7 +315,8 @@ void main() {
               'vtt:${SubtitleDeliveryMethod.$external}',
               'ass:${SubtitleDeliveryMethod.$external}',
               'ssa:${SubtitleDeliveryMethod.$external}',
-              'pgssub:${SubtitleDeliveryMethod.$external}',
+              // Read from a file by the app, which is not over the native player.
+              'pgssub:${player == PlayerOptions.nativePlayer ? SubtitleDeliveryMethod.embed : SubtitleDeliveryMethod.$external}',
               'dvdsub:${SubtitleDeliveryMethod.embed}',
               'dvbsub:${SubtitleDeliveryMethod.embed}',
             ],
