@@ -812,7 +812,7 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
             ladder: _ladderFor(device),
             image: _currentItemImage(),
             onSessionEnded: handleExternalCastEnd,
-            initialAudioStreamIndex: current?.mediaStreams?.defaultAudioStreamIndex,
+            initialAudioStreamIndex: _audioIndex,
             initialSubtitleStreamIndex: serverSubtitleIndex(current?.mediaStreams?.defaultSubStreamIndex),
             initialMaxBitrate: castBitrateOf(current?.bitRateOptions),
           );
@@ -842,7 +842,7 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
             castServerBase: ref.read(clientSettingsProvider).castServerUrl,
             onSessionEnded: handleExternalCastEnd,
             initialAudioStreamIndex: _audioOverride,
-            initialSubtitleStreamIndex: current?.mediaStreams?.defaultSubStreamIndex,
+            initialSubtitleStreamIndex: serverSubtitleIndex(current?.mediaStreams?.defaultSubStreamIndex),
             initialMaxBitrate: castBitrateOf(current?.bitRateOptions),
             knownDuration: () => ref.read(playBackModel)?.item.overview.runTime,
             media: _remoteMedia,
@@ -1477,18 +1477,25 @@ class CastNotifier extends StateNotifier<CastState> with WidgetsBindingObserver 
       },
       // Without mediaSourceId the server ignores the track indexes entirely.
       mediaSourceId: current?.mediaSourceId,
-      audioStreamIndex: current?.mediaStreams?.defaultAudioStreamIndex,
+      audioStreamIndex: _audioIndex,
       subtitleStreamIndex: serverSubtitleIndex(current?.mediaStreams?.defaultSubStreamIndex),
       subtitleAppearance: receiverSubtitleAppearance(ref.read(subtitleSettingsProvider)),
       image: _currentItemImage(),
     );
   }
 
+  /// The audio track selected; none when the sound is off here (-1), which is
+  /// no track to ask a device for.
+  int? get _audioIndex => switch (ref.read(playBackModel)?.mediaStreams?.defaultAudioStreamIndex) {
+        final index? when index >= 0 => index,
+        _ => null,
+      };
+
   /// The audio track to ask for: the one selected, unless the device would
   /// start with that one anyway - then the file can go out as it is.
   int? get _audioOverride {
     final current = ref.read(playBackModel);
-    final selected = current?.mediaStreams?.defaultAudioStreamIndex;
+    final selected = _audioIndex;
     return selected != null && selected != _nativeDefaultAudioIndex(current) ? selected : null;
   }
 

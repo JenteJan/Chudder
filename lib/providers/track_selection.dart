@@ -54,16 +54,20 @@ int? pickedAudioIndex(PlaybackModel? model, PendingTrackPicks pending) =>
 ({int? lastOn, bool ask})? toggleSubtitles(ProviderReader read, {int? lastOn}) {
   final playbackModel = read(playBackModel);
   final subStreams = playbackModel?.subStreams;
-  final available = subStreams?.where((s) => s.index != -1).toList() ?? const <SubStreamModel>[];
+  // A television can't be given a file kept on this device.
+  final casting = read(videoPlayerProvider).isCasting;
+  final available =
+      subStreams?.where((s) => s.index != -1 && !(casting && s.isLocalFile)).toList() ?? const <SubStreamModel>[];
   if (subStreams == null || available.isEmpty) return null;
 
-  final current = pickedSubtitleIndex(playbackModel, read(trackSwitchProvider));
+  final picked = pickedSubtitleIndex(playbackModel, read(trackSwitchProvider));
+  final current = casting ? serverSubtitleIndex(picked) : picked;
   if (current != -1) {
     unawaited(selectSubtitleTrack(read, SubStreamModel.no()));
     return (lastOn: current, ask: false);
   }
   if (lastOn != null) {
-    unawaited(selectSubtitleTrack(read, subStreams.firstWhere((s) => s.index == lastOn, orElse: () => available.first)));
+    unawaited(selectSubtitleTrack(read, available.firstWhere((s) => s.index == lastOn, orElse: () => available.first)));
     return (lastOn: lastOn, ask: false);
   }
   if (available.length == 1) {
@@ -260,9 +264,10 @@ class TrackSwitcher extends Notifier<PendingTrackPicks> {
     var picked = model;
     if (audio != null && (audio.firm || audio.track.index != model.defaultAudioStream?.index)) {
       _lastAudio = audio;
-      picked = picked is TranscodePlaybackModel
+      picked = picked is TranscodePlaybackModel && !player.isCasting
           // The stream has only the track it was asked for: there is nothing
-          // for the player to pick, the reload brings the new one.
+          // for the player to pick, the reload brings the new one. A device cast
+          // to makes its own stream, and has to hear of it.
           ? picked.copyWith(mediaStreams: () => picked.mediaStreams?.copyWith(defaultAudioStreamIndex: audio.track.index))
           : await picked.setAudio(audio.track, player) ?? picked;
       _reloadOwed = true;

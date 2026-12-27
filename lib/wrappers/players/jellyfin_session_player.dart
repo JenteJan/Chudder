@@ -391,6 +391,12 @@ class JellyfinSessionPlayer extends BasePlayer implements ServerItemPlayer, Step
   bool get supportsPlaybackRate => false;
 
   @override
+  bool get takesQuality => false;
+
+  @override
+  bool get canTurnAudioOff => _takes.supports(GeneralCommandType.setaudiostreamindex);
+
+  @override
   Future<void> setSpeed(double speed) async {}
 
   @override

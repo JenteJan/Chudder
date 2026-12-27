@@ -1026,6 +1026,9 @@ class DlnaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPlayer,
   bool get supportsPlaybackRate => false;
 
   @override
+  bool get canTurnAudioOff => false;
+
+  @override
   Future<void> setSpeed(double speed) async {}
 
   @override

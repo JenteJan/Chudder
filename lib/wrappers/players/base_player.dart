@@ -62,6 +62,14 @@ abstract class BasePlayer {
   /// (SyncPlay drift correction) don't rely on a silent no-op.
   bool get supportsPlaybackRate => true;
 
+  /// Whether a quality can be picked for it. Not for another app under remote
+  /// control: that one plays by its own settings, and takes no command for it.
+  bool get takesQuality => true;
+
+  /// Whether the sound can be picked away ("Off" among the audio tracks). A
+  /// device that is sent a stream plays the sound in it.
+  bool get canTurnAudioOff => true;
+
   /// Whether [setSubtitleTiming] retimes the subtitles. Only mpv can; for
   /// the other backends the app draws them itself while they are retimed.
   bool get supportsSubtitleDelay => false;

@@ -369,6 +369,9 @@ class AirPlayVideoPlayer extends BasePlayer implements RemotePlayer {
   Future<void> setVolume(double volume) => _output.setVolume((volume / 100).clamp(0.0, 1.0));
 
   @override
+  bool get canTurnAudioOff => false;
+
+  @override
   Future<void> setSpeed(double speed) => _output.setSpeed(speed);
 
   @override

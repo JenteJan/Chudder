@@ -570,8 +570,8 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> with TickerPr
     final hasEpisodes = ref.watch(playBackModel.select(canBrowseEpisodes));
     final hasQueue = ref.watch(playBackModel.select(canShowPlayerQueue));
     final cultures = ref.watch(culturesProvider);
-    final subLanguage =
-        trackLanguage(context, ref.watch(playBackModel.select((value) => value?.mediaStreams?.currentSubStream)), cultures);
+    final sub = ref.watch(playBackModel.select((value) => value?.mediaStreams?.currentSubStream));
+    final subLanguage = trackLanguage(context, player.shownSubtitle(sub), cultures);
     final audioStream = ref.watch(playBackModel.select((value) => value?.mediaStreams?.currentAudioStream));
     final String? audioLanguage = audioStream == null ? null : trackLanguage(context, audioStream, cultures);
     final stacked = RemoteControlsPanel.stackedFor(context);
@@ -619,7 +619,7 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> with TickerPr
           value: audioLanguage,
           onPressed: () => showAudioSelection(context, anchorKey: _audioKey),
         ),
-        if (bitRateOptions?.isNotEmpty == true && player.hasPlayer)
+        if (bitRateOptions?.isNotEmpty == true && player.hasPlayer && player.takesQuality)
           PlayerValueButton(
             key: _qualityKey,
             stacked: stacked,
@@ -2551,7 +2551,7 @@ class _DesktopControlsState extends ConsumerState<DesktopControls> with TickerPr
     if (_speedBoostActive) return;
 
     final settings = ref.read(videoPlayerSettingsProvider);
-    if (!settings.enableSpeedBoost) return;
+    if (!settings.enableSpeedBoost || !ref.read(videoPlayerProvider).playbackRateSupported) return;
 
     _originalSpeed = ref.read(playbackRateProvider);
     _speedBoostActive = true;

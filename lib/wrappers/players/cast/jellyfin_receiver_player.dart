@@ -1495,6 +1495,9 @@ abstract class JellyfinReceiverPlayer extends BasePlayer implements ServerItemPl
   bool get supportsPlaybackRate => false;
 
   @override
+  bool get canTurnAudioOff => false;
+
+  @override
   Future<void> setSpeed(double speed) async {}
 
   @override

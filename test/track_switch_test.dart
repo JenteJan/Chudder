@@ -139,6 +139,10 @@ class _Picks extends FakePlayerWrapper {
   _Picks({required super.ref});
   final List<String> made = [];
   Completer<void>? hold;
+  bool casting = false;
+
+  @override
+  bool get isCasting => casting;
 
   Future<void> _wait(int index) async {
     final gate = hold;
@@ -308,6 +312,14 @@ void main() {
     expect(player.loads.single, contains('audio=2'));
     expect(playing().mediaStreams?.defaultAudioStreamIndex, 2);
     expect(pickedAudioIndex(playing(), read(trackSwitchProvider)), 2);
+  });
+
+  test('while casting the device hears of an audio pick, also where this one would convert', () async {
+    player.picks.casting = true;
+    await selectAudioTrack(container.read, audio(2));
+    expect(player.picks.made, ['audio 2']);
+    expect(playing().mediaStreams?.defaultAudioStreamIndex, 2);
+    expect(player.loads, isEmpty, reason: 'the device makes its own stream');
   });
 
   test('a pick made while another stream loads goes to that stream', () async {

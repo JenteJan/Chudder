@@ -98,7 +98,10 @@ class VideoPlayerSettingsProviderNotifier extends StateNotifier<VideoPlayerSetti
     value = _sanitizeCrossfade(value);
     final oldState = super.state;
     super.state = value;
-    ref.read(sharedUtilityProvider).videoPlayerSettings = value;
+    // Closed during a cast, the app comes back with its own volume, not the
+    // television's.
+    ref.read(sharedUtilityProvider).videoPlayerSettings =
+        _own == null ? value : value.copyWith(internalVolume: _own!.volume);
     DisplayHdr.paperWhiteNits.value = value.hdrBrightness.paperWhiteNits;
     DisplayHdr.enabled.value = value.hdrVideo;
     if (!oldState.playerSame(value)) {
@@ -199,9 +202,24 @@ class VideoPlayerSettingsProviderNotifier extends StateNotifier<VideoPlayerSetti
     if ((state.internalVolume - value).abs() > 0.1) state = state.copyWith(internalVolume: value);
   }
 
-  /// After a cast: the volume shown is the phone's own again.
-  Future<void> noteSystemVolume() async {
-    if (!usesSystemVolume) return;
+  /// This device's own volume while a cast shows the television's.
+  ({double volume, double? beforeMute})? _own;
+
+  /// A cast begins: [noteOwnVolume] puts back what is here now. Going from one
+  /// device to the next, that is still what was here before the first.
+  void keepOwnVolume() {
+    _own ??= (volume: state.internalVolume, beforeMute: _volumeBeforeMute);
+    _volumeBeforeMute = null;
+  }
+
+  /// After a cast: the volume shown is this device's own again. On a phone
+  /// that is the system's, elsewhere what the player here was left at.
+  Future<void> noteOwnVolume() async {
+    final own = _own;
+    _own = null;
+    if (own == null) return;
+    _volumeBeforeMute = own.beforeMute;
+    if (!usesSystemVolume) return noteVolume(own.volume);
     try {
       noteVolume(await VolumeController.instance.getVolume() * 100);
     } catch (_) {}
@@ -246,6 +264,8 @@ class VideoPlayerSettingsProviderNotifier extends StateNotifier<VideoPlayerSetti
   }
 
   void steppedSpeed(double i) {
+    // A television that knows no speed: the number would be all that changed.
+    if (!ref.read(videoPlayerProvider).playbackRateSupported) return;
     var value = double.parse(
       ((ref.read(playbackRateProvider) + i).clamp(0.25, 3)).toStringAsFixed(2),
     );

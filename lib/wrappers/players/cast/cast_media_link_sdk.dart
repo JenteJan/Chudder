@@ -62,6 +62,9 @@ class SdkCastMediaLink implements CastMediaLink {
       _subs.add(JellyfinCastChannel.instance.mediaStatus.listen(_onAndroidStatus));
       return;
     }
+    // Only as the session began. What the television's remote does to it later
+    // is not passed on.
+    _volume = GoogleCastSessionManager.instance.currentSession?.currentDeviceVolume.toDouble();
     _subs.add(_client.mediaStatusStream.listen(_onStatus));
     _subs.add(
       _client.playerPositionStream.listen((position) {
@@ -200,6 +203,7 @@ class SdkCastMediaLink implements CastMediaLink {
   }
 
   void _onAndroidStatus(Map<Object?, Object?> event) {
+    if (event['volume'] case final num volume) _volume = volume.toDouble();
     if (_stopOwed case final owed? when androidMediaStatus(event, contentId: owed.id, seen: false) != null) {
       _stopIfOwed(owed.id);
     }
@@ -279,10 +283,16 @@ class SdkCastMediaLink implements CastMediaLink {
   }
 
   @override
-  Future<void> setVolume(double level) => _session.setVolume(level);
+  Future<void> setVolume(double level) {
+    _volume = level;
+    return _session.setVolume(level);
+  }
+
+  /// The device's volume, 0 to 1, as last said or set.
+  double? _volume;
 
   @override
-  double? get volumeLevel => null;
+  double? get volumeLevel => _volume;
 
   @override
   ValueListenable<RemoteVolumeControl> get volumeControl => _session.volumeControl;

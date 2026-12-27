@@ -266,7 +266,11 @@ class MainActivity : AudioServiceFragmentActivity(), NativeVideoActivity {
     private fun sendCastMediaStatus() {
         val client = castMediaClient ?: return
         val status = client.mediaStatus ?: return
+        val volume = runCatching {
+            CastContext.getSharedInstance()?.sessionManager?.currentCastSession?.let { if (it.isMute) 0.0 else it.volume }
+        }.getOrNull()
         val event = mapOf(
+            "volume" to volume,
             "contentId" to status.mediaInfo?.contentId,
             "playerState" to status.playerState,
             "idleReason" to status.idleReason,

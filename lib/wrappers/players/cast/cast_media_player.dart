@@ -270,6 +270,9 @@ class CastMediaPlayer extends BasePlayer implements RemotePlayer, RemoteStreamPl
   bool get supportsPlaybackRate => false;
 
   @override
+  bool get canTurnAudioOff => false;
+
+  @override
   Future<void> init(VideoPlayerSettingsModel settings) async {
     _subs.add(_link.status.listen(_onStatus));
     _subs.add(

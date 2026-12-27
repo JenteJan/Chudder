@@ -276,7 +276,7 @@ class _VideoOptionsState extends ConsumerState<VideoOptions> {
     final player = ref.watch(videoPlayerProvider);
     final anchorKey = widget.anchorKey;
 
-    final sub = streams?.currentSubStream;
+    final sub = player.shownSubtitle(streams?.currentSubStream);
     final audio = streams?.currentAudioStream;
     final quality = bitRateOptions?.enabledFirst.keys.firstOrNull;
     // Turning the screen means something on a phone or tablet only, as the
@@ -308,7 +308,7 @@ class _VideoOptionsState extends ConsumerState<VideoOptions> {
         changed: audio != null && !audio.isDefault && (streams?.audioStreams.any((a) => a.isDefault) ?? false),
         onTap: () => _then((host) => showAudioSelection(host, anchorKey: anchorKey)),
       ),
-      if (bitRateOptions?.isNotEmpty == true)
+      if (bitRateOptions?.isNotEmpty == true && player.takesQuality)
         PlayerQuickTile(
           icon: const PlayerOptionGlyph(PlayerOptionIcon.quality),
           value: quality == null ? '' : qualityLabel(context, quality),
@@ -317,20 +317,23 @@ class _VideoOptionsState extends ConsumerState<VideoOptions> {
           changed: quality != null && quality.bitRate != null && quality.bitRate! > 0,
           onTap: () => _then((host) => openQualityOptions(host, anchorKey: anchorKey)),
         ),
-      PlayerQuickTile(
-        icon: const PlayerOptionGlyph(PlayerOptionIcon.speed),
-        value: speedLabel(speed),
-        label: localized.speed,
-        changed: speed != 1,
-        onTap: () => _then((host) => showSpeedPicker(host, anchorKey: anchorKey)),
-      ),
-      PlayerQuickTile(
-        icon: PlayerOptionGlyph(PlayerOptionIcon.forPicture(pictureShown)),
-        value: pictureShown.shortLabel(context),
-        label: localized.pictureSizeTitle,
-        changed: pictureShown != PictureSize.platformDefault,
-        onTap: () => _then((host) => showPictureSizePicker(host, anchorKey: anchorKey)),
-      ),
+      if (player.playbackRateSupported)
+        PlayerQuickTile(
+          icon: const PlayerOptionGlyph(PlayerOptionIcon.speed),
+          value: speedLabel(speed),
+          label: localized.speed,
+          changed: speed != 1,
+          onTap: () => _then((host) => showSpeedPicker(host, anchorKey: anchorKey)),
+        ),
+      // How this device draws the picture: a television has its own way.
+      if (!player.isCasting)
+        PlayerQuickTile(
+          icon: PlayerOptionGlyph(PlayerOptionIcon.forPicture(pictureShown)),
+          value: pictureShown.shortLabel(context),
+          label: localized.pictureSizeTitle,
+          changed: pictureShown != PictureSize.platformDefault,
+          onTap: () => _then((host) => showPictureSizePicker(host, anchorKey: anchorKey)),
+        ),
       if (showRotation)
         // Pressed it locks or frees the turning; held, it opens the choice
         // of every way round, as the menu had it before - over the menu,
@@ -400,7 +403,7 @@ class _VideoOptionsState extends ConsumerState<VideoOptions> {
         // On a phone or tablet, where the picture may be; how it is scaled is
         // the picture size's. The film's glow round the picture is set once, in
         // the player settings.
-        if (SettingFields.cameraArea.appliesHere)
+        if (SettingFields.cameraArea.appliesHere && !player.isCasting)
           _SwitchRow(
             icon: PlayerOptionIcon.camera,
             title: localized.cameraAreaTitle,
@@ -525,8 +528,9 @@ class _VideoOptionsState extends ConsumerState<VideoOptions> {
         // the reason under them, while they can do nothing - an SDR video, a
         // display not in HDR, HDR switched off. Hidden, they read as gone.
         // Greyed out they are no stops for the remote, as every row here
-        // with nothing to do.
-        ListenableBuilder(
+        // with nothing to do. Not while casting: the picture is not on this
+        // screen, and "this video is not HDR" was no reason.
+        if (!player.isCasting) ListenableBuilder(
           listenable: Listenable.merge([DisplayHdr.available, DisplayHdr.active, DisplayHdr.display]),
           builder: (context, _) {
             final hdr = PlayerHdrRows.of(
@@ -1185,9 +1189,15 @@ Future<void> _showSubSelectionDialog(BuildContext context, {GlobalKey? anchorKey
         final localized = context.localized;
         // subStreams builds a new list (and a new "Off" entry) on every
         // read, so read it once and pair rows with suffixes by position.
-        final streams = playbackModel?.subStreams ?? const <SubStreamModel>[];
+        // A file kept on this device is nothing the television can be given.
+        final streams = [
+          for (final sub in playbackModel?.subStreams ?? const <SubStreamModel>[])
+            if (!player.isCasting || !sub.isLocalFile) sub,
+        ];
         final suffixes = distinctSubtitleSuffixes(streams.map((s) => s.fileName).toList());
-        final subOn = (playbackModel?.mediaStreams?.currentSubStream?.index ?? -1) != -1;
+        final pickedSub = pickedSubtitleIndex(playbackModel, pending);
+        final picked = player.isCasting ? serverSubtitleIndex(pickedSub) : pickedSub;
+        final subOn = (player.shownSubtitle(playbackModel?.mediaStreams?.currentSubStream)?.index ?? -1) != -1;
         final online = playbackModel != null && playbackModel is! OfflinePlaybackModel;
         // A file from this device: the app's own player loads it, and a
         // television has nowhere to pick one from.
@@ -1203,7 +1213,7 @@ Future<void> _showSubSelectionDialog(BuildContext context, {GlobalKey? anchorKey
               ...streams.indexed.map((entry) {
                 final (position, subModel) = entry;
                 final suffix = suffixes.elementAtOrNull(position) ?? subModel.fileName;
-                final selected = pickedSubtitleIndex(playbackModel, pending) == subModel.index;
+                final selected = picked == subModel.index;
                 final off = subModel.index == -1;
                 final file = subtitleFileRefOf(playbackModel, subModel);
                 // A file played corrected says so first - on its line, which
@@ -1622,6 +1632,11 @@ Future<void> _showAudioSelectionDialog(BuildContext context, {GlobalKey? anchorK
         final player = ref.watch(videoPlayerProvider);
         final cultures = ref.watch(culturesProvider);
         final picker = ModalRoute.of(context);
+        final pickedAudio = pickedAudioIndex(playbackModel, pending);
+        // Turned off on this device, the television plays the film's own.
+        final picked = pickedAudio == -1 && !player.canTurnAudioOff
+            ? playbackModel?.mediaStreams?.fileAudioStream?.index
+            : pickedAudio;
         return ListView(
           // Every row built, not only those in sight: the chosen one is where
           // a remote's selection starts, however far down the list it is.
@@ -1629,8 +1644,8 @@ Future<void> _showAudioSelectionDialog(BuildContext context, {GlobalKey? anchorK
           shrinkWrap: true,
           padding: const EdgeInsets.symmetric(vertical: 8),
           children: [
-            ...?playbackModel?.audioStreams?.map((audioStream) {
-              final selected = pickedAudioIndex(playbackModel, pending) == audioStream.index;
+            ...?playbackModel?.audioStreams?.where((audio) => audio.index >= 0 || player.canTurnAudioOff).map((audioStream) {
+              final selected = picked == audioStream.index;
               // The language on top; the track's own name (a commentary),
               // codec and channels tell two of one language apart.
               final meta = [

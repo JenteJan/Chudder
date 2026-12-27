@@ -573,6 +573,17 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
       }
     }
 
+    final settings = ref.read(videoPlayerSettingsProvider.notifier);
+    // The volume shown is the television's from here on, and this device's
+    // again once it plays by itself.
+    if (newPlayer is RemotePlayer) {
+      settings.keepOwnVolume();
+      _remoteVolumeLevel = _unknownRemoteVolume;
+      _remoteVolumeKnown = false;
+    } else if (oldPlayer is RemotePlayer) {
+      unawaited(settings.noteOwnVolume());
+    }
+
     _player = newPlayer;
     if (newPlayer is LibMPV) newPlayer.subtitleCopyAddress = subtitleCopyAddress;
     // Whatever this player plays is a start of its own for the system.
@@ -584,6 +595,9 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
     _initPlayer();
     _subscribePlayerState();
     _syncRemoteProgressKeepAlive();
+    if (newPlayer is RemotePlayer) {
+      if ((newPlayer as RemotePlayer).remoteVolumeLevel case final reported?) _noteRemoteVolume(reported);
+    }
     _onVolumeControl();
     if (oldPlayer != null && oldPlayer != newPlayer) _playerNotifier.playerSwapped();
   }
@@ -591,7 +605,12 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
   /// Receiver device volume 0–100 while casting; backs the remote
   /// MediaSession volume provider. Synced from receiver reports when the
   /// device tells us its volume (Jellyfin Cast receiver does).
-  int _remoteVolumeLevel = 50;
+  int _remoteVolumeLevel = _unknownRemoteVolume;
+
+  /// What the keys step from on a device that has not said its volume: not
+  /// that of the device before it.
+  static const _unknownRemoteVolume = 50;
+  bool _remoteVolumeKnown = false;
 
   /// The player's word on whether its volume can be set; the media session is
   /// told again when it changes.
@@ -662,6 +681,7 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
   /// are the device's.
   void _noteRemoteVolume(int level) {
     _remoteVolumeLevel = level.clamp(0, 100);
+    _remoteVolumeKnown = true;
     ref.read(videoPlayerSettingsProvider.notifier).noteVolume(_remoteVolumeLevel.toDouble());
   }
 
@@ -771,7 +791,9 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
       // phone's volume UI/keys stay in step with the device.
       if (player is RemotePlayer) {
         final reported = (player as RemotePlayer).remoteVolumeLevel;
-        if (reported != null && reported != _remoteVolumeLevel && !_remoteVolumeSettling) {
+        if (reported != null &&
+            (reported != _remoteVolumeLevel || !_remoteVolumeKnown) &&
+            !_remoteVolumeSettling) {
           _noteRemoteVolume(reported);
           _syncAndroidPlaybackInfo();
         }
@@ -827,7 +849,7 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
         );
       } else if (activePlayer is AirPlayVideoPlayer) {
         activePlayer.syncTrackSelection(
-          audioStreamIndex: model.mediaStreams?.defaultAudioStreamIndex,
+          audioStreamIndex: _serverAudioIndex(model),
           subtitleStreamIndex: serverSubtitleIndex(model.mediaStreams?.defaultSubStreamIndex),
           maxBitrate: castBitrateOf(model.bitRateOptions),
         );
@@ -998,7 +1020,7 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
         audio: model.isAudioPlayback,
       ),
       mediaSourceId: model.mediaSourceId,
-      audioStreamIndex: model.mediaStreams?.defaultAudioStreamIndex,
+      audioStreamIndex: _serverAudioIndex(model),
       subtitleStreamIndex: serverSubtitleIndex(model.mediaStreams?.defaultSubStreamIndex),
       maxBitrate: switch (castBitrateOf(model.bitRateOptions)) {
         final cap? when cap < castOriginalBitrate => cap,
@@ -1045,9 +1067,16 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
   /// instead of forcing a needless transcode.
   int? _audioOverrideFor(PlaybackModel model) {
     final nativeDefault = model.mediaStreams?.fileAudioStream?.index;
-    final selected = model.mediaStreams?.defaultAudioStreamIndex;
+    final selected = _serverAudioIndex(model);
     return (selected != null && selected != nativeDefault) ? selected : null;
   }
+
+  /// The audio track to ask a device for: none for a film whose sound was
+  /// turned off here, or it was asked for a track -1 and got a conversion.
+  int? _serverAudioIndex(PlaybackModel model) => switch (model.mediaStreams?.defaultAudioStreamIndex) {
+    final index? when index >= 0 => index,
+    _ => null,
+  };
 
   Future<void> updateTVGuide(TVGuideModel guide) async {
     if (_player is NativePlayer) {
@@ -1125,8 +1154,16 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
   bool? get castTranscoding => _player is RemotePlayer ? (_player as RemotePlayer).transcoding : null;
 
   /// Whether the active player can actually change playback rate — SyncPlay
-  /// uses this to pick SpeedToSync vs SkipToSync drift correction.
+  /// uses this to pick SpeedToSync vs SkipToSync drift correction, and no
+  /// speed is offered without it.
   bool get playbackRateSupported => _player?.supportsPlaybackRate ?? true;
+
+  /// Whether a quality can be picked for what plays (see
+  /// [BasePlayer.takesQuality]).
+  bool get takesQuality => _player?.takesQuality ?? true;
+
+  /// Whether the sound can be picked away (see [BasePlayer.canTurnAudioOff]).
+  bool get canTurnAudioOff => _player?.canTurnAudioOff ?? true;
 
   /// Raised for the whole cast-handoff window: the local player's final
   /// pause/position events can fire after the phone's session is closed but
@@ -1197,6 +1234,13 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
       }
 
       await setup(remotePlayer);
+      if (!playbackRateSupported) {
+        // Said to be at 1.5x, a television that knows no speed played at 1x,
+        // and so did the end time. This device goes back to it as well: it is
+        // what plays on after the cast.
+        ref.read(playbackRateProvider.notifier).state = 1.0;
+        await _previousPlayer?.setSpeed(1.0);
+      }
       if (closeSession != null) await closeSession;
 
       // Belt-and-suspenders: the local player can occasionally resume from a late
@@ -1215,6 +1259,7 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
         await loadVideo(model, position, true);
         await play();
       }
+      await _matchSpeed();
     } catch (error) {
       // Roll back the half-finished handoff so isCasting and the reporting
       // suppression can't stay latched onto a session that never started.
@@ -1224,6 +1269,13 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
       _previousPlayer = null;
       rethrow;
     }
+  }
+
+  /// Gives the player that took over the speed that is shown. Only when it is
+  /// not the usual one, which every player starts at.
+  Future<void> _matchSpeed() async {
+    final speed = ref.read(playbackRateProvider);
+    if (speed != 1.0 && playbackRateSupported) await _player?.setSpeed(speed);
   }
 
   /// Tears down the remote session. With [resumeLocal] (a real disconnect) it
@@ -1266,8 +1318,9 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
     // Local playback owns the session again — resume reporting so play()
     // re-registers the phone with the server.
     _remoteSessionHandoff = false;
-    // And the volume shown is this device's again, not the television's.
-    unawaited(ref.read(videoPlayerSettingsProvider.notifier).noteSystemVolume());
+    // Also when it is the usual one: the next episode set that during the
+    // cast, while this player was still at the speed from before.
+    await _player?.setSpeed(ref.read(playbackRateProvider));
 
     if (!resumeLocal) {
       _castHandoffPosition = position;
@@ -1326,7 +1379,6 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
     castLog.info('Leaving "${(remote as RemotePlayer).deviceName}" playing');
     await (remote as RemotePlayer).leave();
     await _restorePreviousPlayer();
-    unawaited(ref.read(videoPlayerSettingsProvider.notifier).noteSystemVolume());
     await _stop(reportStopped: false);
     _remoteSessionHandoff = false;
   }
@@ -2402,6 +2454,8 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
   Future<int> setSubtitleTrack(SubStreamModel? model, PlaybackModel playbackModel) async {
     final player = _player;
     if (player == null) return -1;
+    // A file kept on this device is nothing another one can show.
+    if (isCasting && (model?.isLocalFile ?? false)) model = SubStreamModel.no();
     final wanted = model ?? playbackModel.defaultSubStream;
     final pgs = ref.read(pgsSubtitlesProvider.notifier);
     final appDraws = _appDrawsPictureSubtitles
@@ -2425,6 +2479,10 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
     }
     return index;
   }
+
+  /// The subtitle on the screen when [chosen] is the one picked: none for a
+  /// file kept on this device while another one plays.
+  SubStreamModel? shownSubtitle(SubStreamModel? chosen) => isCasting && (chosen?.isLocalFile ?? false) ? null : chosen;
 
   /// Where the server hands out [stream] of [playback], a text track inside
   /// the film, as a file (see [pickSubtitleServerCopy]).
