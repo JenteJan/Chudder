@@ -24,6 +24,7 @@ import 'package:chudder/screens/video_player/components/video_player_quality_con
 import 'package:chudder/screens/video_player/components/video_player_scaling_indicator.dart';
 import 'package:chudder/screens/video_player/components/video_player_screenshot_indicator.dart';
 import 'package:chudder/screens/video_player/components/video_player_seek_indicator.dart';
+import 'package:chudder/screens/video_player/components/video_player_speed_indicator.dart';
 import 'package:chudder/screens/video_player/components/video_player_volume_indicator.dart';
 import 'package:chudder/screens/video_player/components/video_progress_bar.dart';
 import 'package:chudder/screens/video_player/components/video_volume_slider.dart';
@@ -187,6 +188,7 @@ class _TvPlayerControlsState extends ConsumerState<TvPlayerControls> {
                   ),
                   const VideoPlayerSeekIndicator(),
                   const VideoPlayerVolumeIndicator(),
+                  const VideoPlayerSpeedIndicator(),
                   const VideoPlayerScreenshotIndicator(),
                   // A computer started as a media centre (--htpc) plays here.
                   if (VideoHotKeys.cycleUpscaling.appliesHere) const VideoPlayerScalingIndicator(),
@@ -852,6 +854,12 @@ class _TvPlayerControlsState extends ConsumerState<TvPlayerControls> {
         return true;
       case VideoHotKeys.prevChapter:
         ref.read(videoPlayerSettingsProvider.notifier).prevChapter();
+        return true;
+      case VideoHotKeys.seekForwardInstant:
+        seekForward(ref, seconds: playerSkipSeconds(ref, forward: true));
+        return true;
+      case VideoHotKeys.seekBackInstant:
+        seekBack(ref, seconds: playerSkipSeconds(ref, forward: false));
         return true;
       case VideoHotKeys.subtitlesEarlier:
         ref.read(subtitleTimingProvider.notifier).nudge(-1);
