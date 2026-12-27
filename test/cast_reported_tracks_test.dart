@@ -107,6 +107,18 @@ void main() {
         expect(shown, [3, 5, 3], reason: 'picked back there after that');
       });
     });
+
+    test('just after a pick made here is not taken, though it was not heard before', () {
+      fakeAsync((async) {
+        tracks.sent();
+        async.elapse(const Duration(seconds: 2));
+        says(3);
+        expect(shown, isEmpty);
+        async.elapse(ReportedTracks.hold);
+        says(5);
+        expect(shown, [5]);
+      });
+    });
   });
 
   test('a track picked on the television is ticked here', () async {
