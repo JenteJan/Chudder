@@ -54,8 +54,9 @@ class FakePlayer extends VideoPlayerNotifier {
   @override
   Future<void> init() async {}
 
-  /// The queue of every start of music, and where in it that was.
-  final music = <({List<String> queue, int at, PlaybackModel model})>[];
+  /// The queue of every start of music, where in it that was, and how far into
+  /// that song.
+  final music = <({List<String> queue, int at, Duration from, PlaybackModel model})>[];
 
   @override
   Future<bool> loadAudioPlaybackItem(
@@ -64,7 +65,7 @@ class FakePlayer extends VideoPlayerNotifier {
     int currentIndex,
     Duration startPosition,
   ) async {
-    music.add((queue: [for (final song in queue) song.id], at: currentIndex, model: model));
+    music.add((queue: [for (final song in queue) song.id], at: currentIndex, from: startPosition, model: model));
     ref.read(playBackModel.notifier).state = model;
     return true;
   }

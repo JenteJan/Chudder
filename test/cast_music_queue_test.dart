@@ -377,4 +377,10 @@ void main() {
     expect(playing(), isNull, reason: 'nothing follows it: stopped');
     expect(link.plays.map((play) => play.$1), ['a', 'film']);
   });
+
+  test('a song that comes from another device goes on where it was', () async {
+    await start();
+    await playAlbum(at: const Duration(minutes: 2));
+    expect(wrapper.music.single.lastState.position, const Duration(minutes: 2));
+  });
 }

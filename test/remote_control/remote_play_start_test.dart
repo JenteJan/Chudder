@@ -2,7 +2,9 @@
 // and with the tracks it picked: the playback here starts at that item, in
 // that version, with those tracks - and the items before it stay queued.
 
+import 'package:chopper/chopper.dart' show Response;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
 
 import 'package:chudder/models/item_base_model.dart';
 import 'package:chudder/models/items/item_shared_models.dart';
@@ -11,6 +13,7 @@ import 'package:chudder/models/items/movie_model.dart';
 import 'package:chudder/models/items/overview_model.dart';
 import 'package:chudder/providers/remote_control/remote_commands.dart';
 import 'package:chudder/providers/remote_control/remote_play_runner.dart';
+import 'package:chudder/providers/service_provider.dart';
 
 AudioStreamModel _audio(int index) => AudioStreamModel(
   displayTitle: 'Track $index',
@@ -70,6 +73,29 @@ MovieModel _movie(String id, {bool versions = true}) => MovieModel(
   canDelete: null,
 );
 
+/// Lists come without versions, as the server gives them; an item by itself
+/// comes whole.
+class _Service implements JellyService {
+  final alone = <String>[];
+  bool fails = false;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) {
+    final named = invocation.namedArguments;
+    switch (invocation.memberName) {
+      case #usersUserIdItemsItemIdGet:
+        final id = named[#itemId] as String;
+        alone.add(id);
+        if (fails) return Future<Response<ItemBaseModel>>.error(StateError('gone'));
+        return Future.value(Response<ItemBaseModel>(http.Response('', 200), _movie(id)));
+      case #itemsGet:
+        final items = [for (final id in named[#ids] as List<String>) _movie(id, versions: false)];
+        return Future.value(Response(http.Response('', 200), ServerQueryResult(items: items)));
+    }
+    return super.noSuchMethod(invocation);
+  }
+}
+
 void main() {
   final films = <ItemBaseModel>[_movie('a'), _movie('b'), _movie('c')];
 
@@ -111,6 +137,20 @@ void main() {
     final streams = start.items.first.streamModel!;
     expect(streams.currentVersionStream?.id, 'uhd');
     expect(streams.defaultAudioStreamIndex, 3);
+  });
+
+  test('the item a list starts at is fetched whole, so the version asked for can be found', () async {
+    final service = _Service();
+    const play = RemotePlay(mode: RemotePlayMode.now, itemIds: ['a', 'b', 'c'], startIndex: 1, mediaSourceId: 'uhd');
+    final items = await remotePlayItems(service, play.itemIds, startId: play.startId);
+    expect(items.map((item) => item.id), ['a', 'b', 'c']);
+    expect(service.alone, ['b']);
+    final start = remotePlayStart(items, play);
+    expect(start.choiceApplied, isTrue);
+    expect(start.items[1].streamModel!.currentVersionStream?.id, 'uhd');
+
+    service.fails = true;
+    expect(await remotePlayItems(service, play.itemIds, startId: play.startId), hasLength(3), reason: 'the list then');
   });
 
   test('an item without versions to choose from has its tracks switched once it plays instead', () {

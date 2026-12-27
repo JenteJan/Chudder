@@ -1405,6 +1405,8 @@ class VideoPlayerNotifier extends StateNotifier<MediaControlsWrapper> {
     }));
   }
 
+  /// [startPosition] is taken as it is: a song starts at its start, whatever
+  /// place the server has for it, unless it comes from another device.
   Future<bool> loadAudioPlaybackItem(
     PlaybackModel model,
     List<ItemBaseModel> queue,
@@ -1422,7 +1424,6 @@ class VideoPlayerNotifier extends StateNotifier<MediaControlsWrapper> {
       repeatMode: playbackSettings.repeatMode,
     );
     final queuedModel = model.updatePlaybackQueue(initializedQueueState);
-    final effectiveStartPosition = await queuedModel.resolvedStartPosition(startPosition);
 
     ref.read(playBackModel.notifier).update((state) => queuedModel);
     _normalSpeed();
@@ -1435,13 +1436,13 @@ class VideoPlayerNotifier extends StateNotifier<MediaControlsWrapper> {
           duration: queuedModel.item.overview.runTime ?? Duration.zero,
         ));
 
-    await state.loadAudioQueue(queue, currentIndex, effectiveStartPosition, true);
+    await state.loadAudioQueue(queue, currentIndex, startPosition, true);
     await _volumeForLoad();
 
     mediaState.update((state) => state.copyWith(
           buffering: false,
           playing: true,
-          position: effectiveStartPosition,
+          position: startPosition,
           duration: queuedModel.item.overview.runTime ?? Duration.zero,
         ));
     return true;

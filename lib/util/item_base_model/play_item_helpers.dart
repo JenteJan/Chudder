@@ -1218,7 +1218,15 @@ extension ItemBaseModelsBooleans on List<ItemBaseModel> {
   /// Plays these as music, in order or mixed. [startId] starts at that track
   /// instead of the first, with the ones before it kept in the queue (not
   /// when shuffled).
-  Future<void> playMusicItems(BuildContext context, WidgetRef ref, {bool shuffle = false, String? startId}) async {
+  /// [startPosition] is how far into the song at [startId] it goes on, for
+  /// music that comes from another device; any other play starts at its start.
+  Future<void> playMusicItems(
+    BuildContext context,
+    WidgetRef ref, {
+    bool shuffle = false,
+    String? startId,
+    Duration? startPosition,
+  }) async {
     if (isEmpty) return;
     final site = ActionSite.of(context);
 
@@ -1267,7 +1275,8 @@ extension ItemBaseModelsBooleans on List<ItemBaseModel> {
 
     final currentIndex =
         expandedList.indexWhere((element) => element.id == model.item.id).clamp(0, expandedList.length - 1);
-    final actualStartPosition = await model.startDuration() ?? Duration.zero;
+    final goesOn = !shuffle && startPosition != null && (startId == null || model.item.id == startId);
+    final actualStartPosition = goesOn ? startPosition : await model.startDuration() ?? Duration.zero;
 
     await site.read(videoPlayerProvider.notifier).loadAudioPlaybackItem(
           model,

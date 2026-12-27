@@ -495,4 +495,20 @@ void main() {
       expect(songs, containsAll(s.queue));
     });
   });
+
+  testWidgets('music another app sends goes on where it was there', (tester) async {
+    await withLibrary(tester, 'lib-movies', (s) async {
+      final page = tester.element(find.byType(LibrarySearchScreen).first);
+      List<ItemBaseModel> some(BaseItemKind kind) => [
+        for (final item in s.r.cat.all.where((item) => item.type == kind).take(3)) ItemBaseModel.fromBaseDto(item, null),
+      ];
+      final songs = some(BaseItemKind.audio);
+
+      const at = Duration(minutes: 2);
+      unawaited(songs.playMusicItems(page, page as WidgetRef, startId: songs[1].id, startPosition: at));
+      await s.r.settle(rounds: 12);
+      expect(s.playing?.item.id, songs[1].id);
+      expect((s.r.container.read(videoPlayerProvider.notifier) as FakePlayer).music.single.from, at);
+    });
+  });
 }

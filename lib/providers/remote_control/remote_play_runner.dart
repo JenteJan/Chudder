@@ -31,7 +31,11 @@ Future<void> runRemotePlay(WidgetRef ref, RemotePlay play, {required bool queue}
   if (context == null || !context.mounted) return;
   // Queued, from where it says on; played, the whole list, so the items
   // before the one it starts at stay in the queue.
-  final fetched = await _itemsInOrder(ref, queue ? play.orderedIds : play.itemIds);
+  final fetched = await remotePlayItems(
+    ref.read(jellyApiProvider),
+    queue ? play.orderedIds : play.itemIds,
+    startId: queue ? null : play.startId,
+  );
   if (fetched.isEmpty) {
     _log.warning('Remote play: none of its ${play.itemIds.length} item(s) could be found');
     return;
@@ -43,10 +47,10 @@ Future<void> runRemotePlay(WidgetRef ref, RemotePlay play, {required bool queue}
     return;
   }
 
-  final start = remotePlayStart(fetched, play);
-  final items = start.items;
-  final first = items[start.index];
-  if (!start.choiceApplied && (play.audioStreamIndex != null || play.subtitleStreamIndex != null)) {
+  final startsAt = remotePlayStart(fetched, play);
+  final items = startsAt.items;
+  final first = items[startsAt.index];
+  if (!startsAt.choiceApplied && (play.audioStreamIndex != null || play.subtitleStreamIndex != null)) {
     // An item that carries no versions to choose from: its tracks are
     // switched once it plays.
     unawaited(
@@ -60,15 +64,14 @@ Future<void> runRemotePlay(WidgetRef ref, RemotePlay play, {required bool queue}
   }
   if (!context.mounted) return;
   final shuffle = play.mode == RemotePlayMode.shuffle;
-  // Each returns once the player is left again; nothing waits on that here.
+  final at = play.startPosition;
+  // Returns once the player is left again; nothing waits on that here.
   if (items.every((item) => item is AudioModel)) {
-    unawaited(items.playMusicItems(context, ref, shuffle: shuffle, startId: first.id));
+    unawaited(items.playMusicItems(context, ref, shuffle: shuffle, startId: first.id, startPosition: at));
   } else if (items.length == 1 && !shuffle) {
-    unawaited(first.play(context, ref, startPosition: play.startPosition));
+    unawaited(first.play(context, ref, startPosition: at));
   } else {
-    unawaited(
-      items.playLibraryItems(context, ref, shuffle: shuffle, startPosition: play.startPosition, startId: first.id),
-    );
+    unawaited(items.playLibraryItems(context, ref, shuffle: shuffle, startPosition: at, startId: first.id));
   }
 }
 
@@ -115,15 +118,19 @@ ItemBaseModel? _withChoice(ItemBaseModel item, RemotePlay play) {
   };
 }
 
-Future<List<ItemBaseModel>> _itemsInOrder(WidgetRef ref, List<String> ids) async {
-  final api = ref.read(jellyApiProvider);
+/// The items with [ids]. A list of them comes without versions and tracks, so
+/// the one at [startId] is asked for by itself as well.
+@visibleForTesting
+Future<List<ItemBaseModel>> remotePlayItems(JellyService api, List<String> ids, {String? startId}) async {
   try {
     if (ids.length == 1) return [?await api.itemOrNull(ids.first)];
+    final starting = startId == null ? null : api.itemOrNull(startId);
     final answers =
         await ids.slices(idsPerRequest).mapConcurrent(3, (some) => api.itemsGet(ids: some, recursive: true));
     final byId = {
       for (final answer in answers) for (final item in answer.body?.items ?? const <ItemBaseModel>[]) item.id: item,
     };
+    if (await starting case final full?) byId[full.id] = full;
     return ids.map((id) => byId[id]).nonNulls.toList();
   } catch (error) {
     _log.warning('Remote play: could not fetch its items: $error');
