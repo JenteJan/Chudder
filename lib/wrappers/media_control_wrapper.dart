@@ -128,6 +128,7 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
   MediaControlsWrapper({required this.ref}) {
     ref.listen(clientSettingsProvider.select((value) => value.enableMediaKeys), (_, enabled) {
       if (smtc != null) unawaited(_windowsControlsSwitched(enabled));
+      if (!enabled) unawaited(thumbnailControls.hide());
     });
   }
 
@@ -231,12 +232,16 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
   /// Transport buttons under the taskbar thumbnail preview. Windows builds
   /// these from nothing but what we publish - SMTC doesn't feed them.
   @visibleForTesting
-  late final WindowsThumbnailControls thumbnailControls = WindowsThumbnailControls(
+  late WindowsThumbnailControls thumbnailControls = WindowsThumbnailControls(
     // Same route as the media keys: past the next-up / skip prompts first.
     onPlayPause: () => _handleMediaButtonLater(playbackState.value.playing ? pause : play),
     // Not that way: a stop is no press to skip the intro with.
     onStop: () => Future(stop),
   );
+
+  void _showThumbnailControls({required bool playing}) {
+    if (ref.read(clientSettingsProvider).enableMediaKeys) unawaited(thumbnailControls.show(playing: playing));
+  }
 
   /// Android audio focus. Held from the first play until playback stops, so
   /// other apps' audio pauses and stays paused for the whole session.
@@ -1672,7 +1677,7 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
           controls?.setPosition(value.position);
           controls?.setPlaybackStatus(status);
         }
-        unawaited(thumbnailControls.show(playing: value.playing));
+        _showThumbnailControls(playing: value.playing);
       } catch (error, stack) {
         _log.warning('Updating the Windows media controls failed', error, stack);
       }
@@ -2206,7 +2211,7 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
 
     smtc?.enableSmtc();
     smtc?.setPlaybackStatus(playing ? PlaybackStatus.playing : PlaybackStatus.paused);
-    unawaited(thumbnailControls.show(playing: playing));
+    _showThumbnailControls(playing: playing);
   }
 
   /// Silences the player and tears the media session down. Split out of

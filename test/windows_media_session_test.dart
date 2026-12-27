@@ -14,8 +14,22 @@ import 'package:smtc_windows/smtc_windows.dart';
 import 'package:chudder/providers/settings/client_settings_provider.dart';
 import 'package:chudder/providers/video_player_provider.dart';
 import 'package:chudder/wrappers/media_control_wrapper.dart';
+import 'package:chudder/wrappers/windows_thumbnail_controls.dart';
 
 import 'syncplay_sim/sim_world.dart';
+
+class _Taskbar implements WindowsThumbnailControls {
+  bool shown = false;
+
+  @override
+  Future<void> show({required bool playing}) async => shown = true;
+
+  @override
+  Future<void> hide() async => shown = false;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
 
 class _Session implements SMTCWindows {
   final places = <Duration>[];
@@ -108,6 +122,7 @@ void main() {
       final settings = member.container.read(clientSettingsProvider.notifier)..setMediaKeys(false);
       final controls = member.container.read(videoPlayerProvider);
       final session = controls.smtc = _Session();
+      final taskbar = controls.thumbnailControls = _Taskbar();
       async.elapse(const Duration(milliseconds: 100));
       unawaited(
         member.player.loadPlaybackItem(
@@ -118,19 +133,20 @@ void main() {
       );
       async.elapse(const Duration(seconds: 10));
       expect(member.sim.lastState.playing, isTrue);
-      expect((session.on, session.titled), (false, false));
+      expect((session.on, session.titled, taskbar.shown), (false, false, false));
       expect(session.statuses, isNot(contains(PlaybackStatus.playing)));
       expect(session.places, isEmpty);
 
       settings.setMediaKeys(true);
       async.elapse(const Duration(seconds: 1));
       expect((session.on, session.titled, session.statuses.last), (true, true, PlaybackStatus.playing));
+      expect(taskbar.shown, isTrue);
 
       settings.setMediaKeys(false);
       async.elapse(const Duration(seconds: 1));
       session.statuses.clear();
       async.elapse(const Duration(seconds: 10));
-      expect((session.on, session.titled), (false, false));
+      expect((session.on, session.titled, taskbar.shown), (false, false, false));
       expect(session.statuses, isEmpty);
       expect(member.sim.lastState.playing, isTrue, reason: 'the film goes on');
       world.server.close();
