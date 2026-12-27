@@ -260,10 +260,8 @@ class SeerrSearch extends _$SeerrSearch {
       final tvGenresResponse = responses[0];
       final tvWatchProvidersResponse = responses[1];
 
-
       final tvGenres = tvGenresResponse.body ?? [];
       final tvWatchProviders = tvWatchProvidersResponse.body ?? [];
-
 
       final tvGenresMap = <SeerrGenre, bool>{};
       for (var genre in tvGenres) {

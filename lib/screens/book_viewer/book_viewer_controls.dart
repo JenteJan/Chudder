@@ -409,7 +409,6 @@ class _BookViewerControlsState extends ConsumerState<BookViewerControls> {
         icon: Icon(icon),
       );
 
-
   Future<void> nextPage() async =>
       throttler.run(() async => await widget.controller.nextPage(duration: pageAnimDuration, curve: pageAnimCurve));
 

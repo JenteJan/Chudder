@@ -287,6 +287,7 @@ abstract final class SettingFields {
     appliesWhere: _handheld,
     fixed: FixedValue(null),
   );
+
   /// The downloader looks at it on a phone or a tablet only.
   static const requireWifi = SettingField(
     SettingsSection.app,
