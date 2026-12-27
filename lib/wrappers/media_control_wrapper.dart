@@ -359,6 +359,10 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
   /// play is asked of the server meanwhile.
   Future<void>? _settingUp;
 
+  /// A player for music on this device: always mpv, which has the playlist.
+  @visibleForTesting
+  LibMPV newMusicPlayer() => LibMPV();
+
   /// A player for this device, of the kind the settings ask for.
   @visibleForTesting
   BasePlayer newLocalPlayer() => switch (ref.read(videoPlayerSettingsProvider).wantedPlayer) {
@@ -913,6 +917,8 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
     _lastLoadPosition = startPosition;
     _loadedAt = clock.now();
     _pausedForSound = false;
+    // A film sent to the device after music there: its end is a film's.
+    if (isCasting && !model.isAudioPlayback) _leaveAudioQueue();
     try {
       await bringPlayerBack();
       if (_player is NativePlayer) {
@@ -924,37 +930,8 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
           subtitleUrls: await correctedSubtitleFiles(ref, model),
         );
       }
-      // The cast player's item context is frozen at connect time; point it at
-      // the model being loaded so switching media mid-cast reaches the receiver.
       final activePlayer = _player;
-      // Same for DLNA: without this, an item started after connecting (or an
-      // episode change) loads with the previous item's subtitle selection —
-      // or none at all when the cast began idle.
-      if (activePlayer is DlnaPlayer) {
-        activePlayer.updateTrackSelection(
-          audioStreamIndex: _audioOverrideFor(model),
-          subtitleStreamIndex: serverSubtitleIndex(model.mediaStreams?.defaultSubStreamIndex),
-          maxBitrate: castBitrateOf(model.bitRateOptions),
-        );
-      }
-      // Same for the default Chromecast receiver and AirPlay: both bake the
-      // track selection into the stream they build, so a previous episode's
-      // indexes (which may not exist, or mean a different track, on the new
-      // media source) must not carry over.
-      if (activePlayer is CastMediaPlayer) {
-        activePlayer.updateTrackSelection(
-          audioStreamIndex: _audioOverrideFor(model),
-          subtitleStreamIndex: serverSubtitleIndex(model.mediaStreams?.defaultSubStreamIndex),
-          maxBitrate: castBitrateOf(model.bitRateOptions),
-        );
-      } else if (activePlayer is AirPlayVideoPlayer) {
-        activePlayer.syncTrackSelection(
-          audioStreamIndex: _serverAudioIndex(model),
-          subtitleStreamIndex: serverSubtitleIndex(model.mediaStreams?.defaultSubStreamIndex),
-          maxBitrate: castBitrateOf(model.bitRateOptions),
-        );
-      }
-      if (activePlayer is ServerItemPlayer) pointReceiverAt(activePlayer as ServerItemPlayer, model);
+      _pointCastAt(model);
       _isNewPlayback = play;
       // Not where the film before ended, should it say something before it
       // knows better (see [reloadPosition]).
@@ -1102,6 +1079,41 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
     } catch (error) {
       log('loudness of $id not known: $error');
     }
+  }
+
+  /// Points the device cast to at [model]. Its player's item is frozen at
+  /// connect time, and an item or a song loaded since goes out by this one's
+  /// number and tracks.
+  void _pointCastAt(PlaybackModel model) {
+    final activePlayer = _player;
+    // Without this, an item started after connecting (or an episode change)
+    // loads with the previous item's subtitle selection —
+    // or none at all when the cast began idle.
+    if (activePlayer is DlnaPlayer) {
+      activePlayer.updateTrackSelection(
+        audioStreamIndex: _audioOverrideFor(model),
+        subtitleStreamIndex: serverSubtitleIndex(model.mediaStreams?.defaultSubStreamIndex),
+        maxBitrate: castBitrateOf(model.bitRateOptions),
+      );
+    }
+    // Same for the default Chromecast receiver and AirPlay: both bake the
+    // track selection into the stream they build, so a previous episode's
+    // indexes (which may not exist, or mean a different track, on the new
+    // media source) must not carry over.
+    if (activePlayer is CastMediaPlayer) {
+      activePlayer.updateTrackSelection(
+        audioStreamIndex: _audioOverrideFor(model),
+        subtitleStreamIndex: serverSubtitleIndex(model.mediaStreams?.defaultSubStreamIndex),
+        maxBitrate: castBitrateOf(model.bitRateOptions),
+      );
+    } else if (activePlayer is AirPlayVideoPlayer) {
+      activePlayer.syncTrackSelection(
+        audioStreamIndex: _serverAudioIndex(model),
+        subtitleStreamIndex: serverSubtitleIndex(model.mediaStreams?.defaultSubStreamIndex),
+        maxBitrate: castBitrateOf(model.bitRateOptions),
+      );
+    }
+    if (activePlayer is ServerItemPlayer) pointReceiverAt(activePlayer as ServerItemPlayer, model);
   }
 
   /// Tells the player that plays the server's item itself (the Jellyfin
@@ -1506,8 +1518,12 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
   /// subtitle may be the app's to draw: without a pick the first stayed away
   /// and the second was left to the player.
   Future<void> _loadBack(PlaybackModel model, Duration position, bool play) async {
+    final music = _isAudioQueueMode && model.isAudioPlayback;
+    // Begun on the television, music has no player here yet.
+    if (music && _player is! LibMPV) await _setupMusicPlayer();
     await loadVideo(model, position, play);
     if (isCasting) return;
+    if (music) await _queueBackHere(model.item);
     // Not waited for: a subtitle file comes from the server, and the film
     // need not wait for it.
     for (final pick in [setAudioTrack(null, model), setSubtitleTrack(null, model)]) {
@@ -2413,6 +2429,18 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
     if (player is NativePlayer && !isCasting) await player.closeScreen();
   }
 
+  void _leaveAudioQueue() {
+    _isAudioQueueMode = false;
+    _playlistIndexSub?.cancel();
+    _playlistIndexSub = null;
+    _prefetchBuffer?.invalidate();
+    _prefetchBuffer = null;
+    _mpvPlaylistItems = [];
+    _mpvPlaylistCurrentIndex = 0;
+    _syncingPlaylist = false;
+    _syncPlaylistPending = false;
+  }
+
   Future<void> _stop({bool reportStopped = true}) async {
     if (isCasting) {
       castLog.info('stop() invoked while casting — the receiver will be told to stop', null, StackTrace.current);
@@ -2466,16 +2494,10 @@ class MediaControlsWrapper extends BaseAudioHandler with WidgetsBindingObserver 
     ref.read(mediaPlaybackProvider.notifier).update((state) => state.copyWith(position: Duration.zero));
 
     if (_isAudioQueueMode) {
-      _isAudioQueueMode = false;
-      _playlistIndexSub?.cancel();
-      _playlistIndexSub = null;
-      _prefetchBuffer?.invalidate();
-      _prefetchBuffer = null;
-      _mpvPlaylistItems = [];
-      _mpvPlaylistCurrentIndex = 0;
-      _syncingPlaylist = false;
-      _syncPlaylistPending = false;
-      await _restorePreviousPlayer();
+      _leaveAudioQueue();
+      // Casting, the player from before is this device's own, for when the
+      // cast is over: stopping the music leaves the device connected.
+      if (!isCasting) await _restorePreviousPlayer();
     }
 
     mediaItem.value = null;

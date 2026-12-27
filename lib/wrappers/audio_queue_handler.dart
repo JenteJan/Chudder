@@ -8,6 +8,29 @@ extension AudioQueueHandler on MediaControlsWrapper {
     unawaited(_syncMpvPlaylist());
   }
 
+  /// Music plays in mpv, whatever plays the films here; that one waits.
+  Future<void> _setupMusicPlayer() async {
+    _previousPlayer = _player;
+    await _player?.stop();
+    await setup(newMusicPlayer());
+  }
+
+  void _followMpvPlaylist() {
+    _playlistIndexSub?.cancel();
+    _playlistIndexSub = (_player is LibMPV ? (_player as LibMPV).playlistIndexStream : const Stream<int>.empty())
+        .listen(_onMpvPlaylistIndexChanged);
+  }
+
+  /// Back from a cast with [item] alone in mpv: the songs after it follow.
+  Future<void> _queueBackHere(ItemBaseModel item) async {
+    _mpvPlaylistItems = [item];
+    _mpvPlaylistCurrentIndex = 0;
+    _prefetchBuffer ??= AudioPrefetchBuffer();
+    _followMpvPlaylist();
+    await _applyReplayGain(item);
+    unawaited(_syncMpvPlaylist());
+  }
+
   /// With the settings as they are now: the queue's player was set up when it
   /// began.
   Future<void> _applyReplayGain(ItemBaseModel item) async {
@@ -36,12 +59,11 @@ extension AudioQueueHandler on MediaControlsWrapper {
     bool startPlayback,
   ) async {
     _betweenItems = false;
-    if (!_isAudioQueueMode) {
-      _previousPlayer = _player;
-      await _player?.stop();
-      await setup(LibMPV());
-      _isAudioQueueMode = true;
-    }
+    // Cast to a device, that is where music plays too. This device's own
+    // player stays the one to come back to.
+    final casting = isCasting;
+    if (!casting && (!_isAudioQueueMode || _player is! LibMPV)) await _setupMusicPlayer();
+    _isAudioQueueMode = true;
 
     _playlistIndexSub?.cancel();
     _prefetchBuffer?.invalidate();
@@ -53,21 +75,28 @@ extension AudioQueueHandler on MediaControlsWrapper {
     _audioQueueNextStartIndex = queue.length;
     ref.read(mediaPlaybackProvider.notifier).update((state) => state.copyWith(queueRefilling: false));
 
-    final resolver = AudioUrlResolver(ref);
     final currentItem = queue[initialIndex.clamp(0, queue.length - 1)];
-    _prefetchBuffer!.prefetch(queue.sublist(initialIndex.clamp(0, queue.length - 1)), resolver);
+    if (casting) {
+      _mpvPlaylistItems = [currentItem];
+      final model = ref.read(playBackModel) ?? await _modelForQueue(queue, currentItem);
+      if (model == null) return;
+      await loadVideo(model, startPosition, true);
+    } else {
+      final resolver = AudioUrlResolver(ref);
+      _prefetchBuffer!.prefetch(queue.sublist(initialIndex.clamp(0, queue.length - 1)), resolver);
 
-    final firstUrl = await _prefetchBuffer!.getUrl(currentItem.id) ?? await AudioUrlResolver(ref).resolve(currentItem);
-    _mpvPlaylistItems = [currentItem];
+      final firstUrl =
+          await _prefetchBuffer!.getUrl(currentItem.id) ?? await AudioUrlResolver(ref).resolve(currentItem);
+      _mpvPlaylistItems = [currentItem];
 
-    await _applyReplayGain(currentItem);
-    await _player?.loadVideo(firstUrl, false, startPosition: startPosition);
-    _player?.applySubtitleSettings(ref.read(subtitleSettingsProvider));
+      await _applyReplayGain(currentItem);
+      await _player?.loadVideo(firstUrl, false, startPosition: startPosition);
+      _player?.applySubtitleSettings(ref.read(subtitleSettingsProvider));
 
-    _playlistIndexSub = (_player is LibMPV ? (_player as LibMPV).playlistIndexStream : const Stream<int>.empty())
-        .listen(_onMpvPlaylistIndexChanged);
+      _followMpvPlaylist();
 
-    unawaited(_syncMpvPlaylist());
+      unawaited(_syncMpvPlaylist());
+    }
 
     final context = ref.read(localizationContextProvider);
     if (context != null) {
@@ -84,6 +113,15 @@ extension AudioQueueHandler on MediaControlsWrapper {
     if (startPlayback) {
       await play();
     }
+  }
+
+  /// Music queued with nothing playing has no model yet, and a device is sent
+  /// the item of that.
+  Future<PlaybackModel?> _modelForQueue(List<ItemBaseModel> queue, ItemBaseModel first) async {
+    final made = await ref.read(playbackModelHelper).createPlaybackModel(null, first, libraryQueue: queue);
+    final model = made?.updatePlaybackQueue(PlaybackQueueState.fromQueue(queue, initialItemId: first.id));
+    ref.read(playBackModel.notifier).update((_) => model);
+    return model;
   }
 
   Future<void> setShuffleEnabled(bool enabled) async {
@@ -151,8 +189,9 @@ extension AudioQueueHandler on MediaControlsWrapper {
   }
 
   Future<void> _onAudioTrackCompleted() async {
+    // A device cast to has none of the songs lined up here.
     final remainingItems = _mpvPlaylistItems.length - _mpvPlaylistCurrentIndex - 1;
-    if (remainingItems > 0) return;
+    if (_player is LibMPV && remainingItems > 0) return;
     final playbackModel = ref.read(playBackModel);
     if (playbackModel == null || !_isAudioQueueMode) return;
 
@@ -267,6 +306,11 @@ extension AudioQueueHandler on MediaControlsWrapper {
         _playlistIndexSub = mpvPlayer.playlistIndexStream.listen(_onMpvPlaylistIndexChanged);
       } else {
         await _applyReplayGain(item);
+        if (isCasting) {
+          _pointCastAt(updatedModel);
+          _lastLoadPosition = startPosition;
+          _loadedAt = clock.now();
+        }
         await _player?.loadVideo(url, true, startPosition: startPosition);
       }
       _player?.applySubtitleSettings(ref.read(subtitleSettingsProvider));
