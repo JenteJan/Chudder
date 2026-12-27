@@ -551,6 +551,7 @@
     "settingsPlayerNativeLibassAccelTitle": "Eigen opmaak van ondertitels gebruiken",
     "settingsPlayerTitle": "Speler",
     "settingsPlayerVideoHWAccelDesc": "Gebruik de gpu om video weer te geven (aanbevolen)",
+    "settingsPlayerOnceReopened": "Werkt zodra de speler gesloten en opnieuw geopend is",
     "settingsPlayerVideoHWAccelTitle": "Hardwareversnelling",
     "settingsPosterPinch": "Knijp-zoom om posters te schalen",
     "settingsPosterSize": "Poster grootte",

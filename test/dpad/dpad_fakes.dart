@@ -31,6 +31,10 @@ class AdminUser extends User {
 /// session, no native player.
 class IdlePlayer extends VideoPlayerNotifier {
   IdlePlayer(super.ref);
+
+  /// No mpv is set up when a setting it is made with changes.
+  @override
+  Future<void> init() async {}
 }
 
 List<Override> get playerFakes => [

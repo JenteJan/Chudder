@@ -112,7 +112,10 @@ class VideoPlayerSettingsProviderNotifier extends StateNotifier<VideoPlayerSetti
         _own == null ? value : value.copyWith(internalVolume: _own!.volume);
     DisplayHdr.paperWhiteNits.value = value.hdrBrightness.paperWhiteNits;
     DisplayHdr.enabled.value = value.hdrVideo;
-    if (!oldState.playerSame(value)) {
+    // Setting the player up anew stops what plays, minimised or a cast
+    // included: that waits for the next time it is opened, which sets it up
+    // by the settings of then (see [LibMPV.init]).
+    if (!oldState.playerSame(value) && ref.read(playBackModel) == null) {
       ref.read(videoPlayerProvider.notifier).init();
     }
   }

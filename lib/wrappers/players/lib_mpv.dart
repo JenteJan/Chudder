@@ -644,9 +644,15 @@ class LibMPV extends BasePlayer implements SaysVolumeControl {
   /// The settings as they are now, for the next file. The player is set up
   /// once and reused, so a setting changed since - passthrough, its formats -
   /// would otherwise only count after a restart. What the mpv context itself
-  /// was built with is left alone: a change there sets the player up anew.
+  /// was built with ([_sameContext]) stays what it is: a change there counts
+  /// once the player is set up anew.
   void refreshSettings(VideoPlayerSettingsModel settings) {
-    if (_sameContext(settings, _settings)) _settings = settings;
+    _settings = settings.copyWith(
+      bufferSize: _settings.bufferSize,
+      useLibass: _settings.useLibass,
+      hardwareAccel: _settings.hardwareAccel,
+      compatibilityRenderer: _settings.compatibilityRenderer,
+    );
     _passthroughVolume.refresh();
   }
 

@@ -20,6 +20,7 @@ import 'package:chudder/wrappers/players/cast/cast_media_link.dart';
 import 'package:chudder/providers/connectivity_provider.dart';
 import 'package:chudder/providers/settings/video_player_settings_provider.dart';
 import 'package:chudder/providers/user_provider.dart';
+import 'package:chudder/providers/video_player_provider.dart';
 import 'package:chudder/services/default_player.dart';
 import 'package:chudder/screens/settings/device_formats_dialog.dart';
 import 'package:chudder/screens/settings/settings_list_tile.dart';
@@ -183,6 +184,11 @@ List<Widget> buildPlayerSettingsItems(BuildContext context, WidgetRef ref) {
   final currentPlayer = videoSettings.wantedPlayer;
   final crossfadeSupported = videoSettings.canUseCrossfade;
 
+  // What the player is made with, changed while one is open: it plays on.
+  final playerOpen = ref.watch(playBackModel.select((value) => value != null));
+  String onceReopened(String description) =>
+      playerOpen ? '$description · ${context.localized.settingsPlayerOnceReopened}' : description;
+
   // Holding to speed up needs a hold: not on a television's remote. With no
   // touch gestures either, the group is left out rather than shown empty.
   final gestures = [
@@ -262,7 +268,7 @@ List<Widget> buildPlayerSettingsItems(BuildContext context, WidgetRef ref) {
           SettingsListTileEnum.choice<PlayerOptions?>(
             context,
             label: Text(context.localized.playerSettingsBackendTitle),
-            subLabel: Text(context.localized.playerSettingsBackendDesc),
+            subLabel: Text(onceReopened(context.localized.playerSettingsBackendDesc)),
             value: videoSettings.playerOptions,
             choices: [null, ...PlayerOptions.available],
             labelOf: (context, player) =>
@@ -515,7 +521,7 @@ List<Widget> buildPlayerSettingsItems(BuildContext context, WidgetRef ref) {
             if (SettingFields.hardwareDecoding.appliesHere)
               SettingsListTile(
                 label: Text(context.localized.settingsPlayerVideoHWAccelTitle),
-                subLabel: Text(context.localized.settingsPlayerVideoHWAccelDesc),
+                subLabel: Text(onceReopened(context.localized.settingsPlayerVideoHWAccelDesc)),
                 onTap: () => provider.setHardwareAccel(!videoSettings.hardwareAccel),
                 trailing: LookStateMark(kind: LookMarkKind.toggle, value: videoSettings.hardwareAccel),
               ),
@@ -524,7 +530,7 @@ List<Widget> buildPlayerSettingsItems(BuildContext context, WidgetRef ref) {
             if (!kIsWeb && mpvDrawsPicture(videoSettings))
               SettingsListTile(
                 label: Text(context.localized.settingsPlayerNativeLibassAccelTitle),
-                subLabel: Text(context.localized.settingsPlayerNativeLibassAccelDesc),
+                subLabel: Text(onceReopened(context.localized.settingsPlayerNativeLibassAccelDesc)),
                 onTap: () => provider.setUseLibass(!videoSettings.useLibass),
                 trailing: LookStateMark(kind: LookMarkKind.toggle, value: videoSettings.useLibass),
               ),
@@ -579,7 +585,7 @@ List<Widget> buildPlayerSettingsItems(BuildContext context, WidgetRef ref) {
           if (currentPlayer == PlayerOptions.nativePlayer)
             SettingsListTile(
               label: Text(context.localized.mediaTunnelingTitle),
-              subLabel: Text(context.localized.mediaTunnelingDesc),
+              subLabel: Text(onceReopened(context.localized.mediaTunnelingDesc)),
               onTap: () => provider.setMediaTunneling(!videoSettings.enableTunneling),
               trailing: LookStateMark(kind: LookMarkKind.toggle, value: videoSettings.enableTunneling),
             ),
@@ -623,7 +629,7 @@ List<Widget> buildPlayerSettingsItems(BuildContext context, WidgetRef ref) {
             SettingsListTileEnum.choice(
               context,
               label: Text(context.localized.settingsPlayerBufferSizeTitle),
-              subLabel: Text(context.localized.settingsPlayerBufferSizeDesc),
+              subLabel: Text(onceReopened(context.localized.settingsPlayerBufferSizeDesc)),
               value: videoSettings.bufferSize,
               choices: _bufferSizeChoices,
               labelOf: (context, megabytes) => '$megabytes MB',

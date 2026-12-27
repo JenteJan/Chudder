@@ -199,6 +199,16 @@ void main() {
     expect(await player.setAudioTrack(AudioStreamModel.no(), model), -1);
   });
 
+  test('a setting the player is made with does not hold the others back', () async {
+    final (:player, :native) = withMpv();
+    // libass waits for the next player; the level is heard in the next song.
+    player.refreshSettings(
+      VideoPlayerSettingsModel(useLibass: true, replayGainVolumeLevel: ReplayGainVolumeLevel.loud),
+    );
+    await player.applyReplayGainForItem(_song('one', -9));
+    expect(native.told['replaygain-preamp'], '8.0');
+  });
+
   test('without hardware decoding the layer is told so', () {
     VideoOutputPlan plan({required bool hardwareAccel, bool macos = false}) => VideoOutputPlan.of(
       android: !macos,

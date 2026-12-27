@@ -1053,6 +1053,7 @@
   "settingsPlayerTitle": "Player",
   "@settingsPlayerTitle": {},
   "settingsPlayerVideoHWAccelDesc": "Use the GPU to render video (recommended)",
+  "settingsPlayerOnceReopened": "Takes effect once the player is closed and opened again",
   "@settingsPlayerVideoHWAccelDesc": {},
   "settingsPlayerVideoHWAccelTitle": "Hardware acceleration",
   "@settingsPlayerVideoHWAccelTitle": {},

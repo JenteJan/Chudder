@@ -51,6 +51,8 @@ Future<bool> loadLocalMedia(ActionSite site, LocalMediaEntry entry, {bool fromSt
   }
   final start = fromStart ? Duration.zero : await model.startDuration() ?? Duration.zero;
 
+  // As any other start: by the player settings as they are now.
+  if (site.read(playBackModel) == null) await site.read(videoPlayerProvider.notifier).init();
   final loaded = await site.read(videoPlayerProvider.notifier).loadPlaybackItem(model, start, openFullScreen: true);
   if (!loaded) {
     // Never taken up by the player, which would let go of it as it stops.
