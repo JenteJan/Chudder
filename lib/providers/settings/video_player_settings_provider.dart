@@ -39,15 +39,13 @@ final upscalingSubjectProvider = StateProvider<UpscalingSubject>((ref) => const 
 
 class VideoPlayerSettingsProviderNotifier extends StateNotifier<VideoPlayerSettingsModel> {
   VideoPlayerSettingsProviderNotifier(this.ref) : super(_sanitizeCrossfade(VideoPlayerSettingsModel())) {
-    // Lean-back mode can come later than this: ticked by hand, or put on
-    // once the first screen is up.
-    ref.listen(argumentsStateProvider.select((value) => value.leanBackMode), (_, _) => _noteVolumeKnob());
+    // Lean-back mode can come or go later than this: ticked by hand, or put
+    // on once the first screen is up.
+    ref.listen(argumentsStateProvider.select((value) => value.leanBackMode), (_, _) => _initVolumeSync());
     _initVolumeSync();
   }
 
   final Ref ref;
-
-  void _noteVolumeKnob() => VideoPlayerSettingsModel.systemVolumeIsTheKnob = usesSystemVolume;
 
   /// Whether the volume control is the device's own volume: on a phone or a
   /// tablet. A television's is not to be had - a box on HDMI is a full-volume
@@ -63,7 +61,7 @@ class VideoPlayerSettingsProviderNotifier extends StateNotifier<VideoPlayerSetti
   bool _hearsSystemVolume = false;
 
   void _initVolumeSync() async {
-    _noteVolumeKnob();
+    VideoPlayerSettingsModel.systemVolumeIsTheKnob = usesSystemVolume;
     // Initialize volume from system volume on mobile/supported platforms
     if (usesSystemVolume) {
       VolumeController.instance.showSystemUI = false;
