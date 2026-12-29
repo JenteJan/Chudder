@@ -32,16 +32,23 @@ Future<void> makeLabelOfFilters(
 }) async {
   final container = ProviderScope.containerOf(context, listen: false);
   final router = context.router;
-  final rule = filters.toLabelRule(shown: shown, libraries: container.read(labelLibrariesProvider));
+  final byHand = _byHand(container.read(labelsProvider).labels);
+  final rule = filters.toLabelRule(shown: shown, libraries: container.read(labelLibrariesProvider), byHand: byHand);
   final id = await showNewLabel(
     context,
     name: name,
     rule: rule.isEmpty ? null : rule,
     sort: rule.isEmpty ? LabelSort.added : filters.labelSort,
-    note: filters.hasMoreThanLabelRule ? context.localized.labelLeftOut : null,
+    note: filters.hasMoreThanLabelRule(byHand: byHand) ? context.localized.labelLeftOut : null,
   );
   if (id != null) router.push(LabelRoute(labelId: id));
 }
+
+/// The labels a rule can ask about.
+Set<String> _byHand(Iterable<MediaLabel> labels) => {
+  for (final label in labels)
+    if (label.rule == null) label.id,
+};
 
 /// The account's labels in a library's filter row: to narrow by, to make one
 /// of the filters that are on, and the way to all of them.
@@ -61,7 +68,11 @@ class LibraryLabelChip extends ConsumerWidget {
     final on = results.filters.labels.included.toSet();
     final picked = labels.where((label) => on.contains(label.id)).toList();
     final shown = results.views.included.map((view) => view.id).toList();
-    final rule = results.filters.toLabelRule(shown: shown, libraries: ref.watch(labelLibrariesProvider));
+    final rule = results.filters.toLabelRule(
+      shown: shown,
+      libraries: ref.watch(labelLibrariesProvider),
+      byHand: _byHand(labels),
+    );
 
     return AnchoredPopover(
       width: 340,
@@ -124,7 +135,7 @@ class LibraryLabelChip extends ConsumerWidget {
             if (results.folderOverwrite.isEmpty)
               LookActionRow(
                 title: rule.isEmpty ? l10n.labelNewWithFilters : l10n.labelFromFilters,
-                subtitle: rule.isEmpty ? null : rule.describe(l10n),
+                subtitle: rule.isEmpty ? null : rule.describe(l10n, ref.read(labelsProvider).names(l10n)),
                 leading: const Icon(IconsaxPlusLinear.add),
                 onTap: () => leave(() => makeLabelOfFilters(page, filters: results.filters, shown: shown)),
               ),

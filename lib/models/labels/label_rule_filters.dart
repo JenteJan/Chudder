@@ -11,7 +11,14 @@ import 'package:chudder/util/map_bool_helper.dart';
 extension LabelRuleFilters on LibraryFilterModel {
   /// These filters over the libraries [shown], of all the [libraries] with
   /// films and shows. Asks nothing ([LabelRule.isEmpty]) when no filter is on.
-  LabelRule toLabelRule({required Iterable<String> shown, required List<ViewModel> libraries}) {
+  ///
+  /// [byHand] are the labels that are filled by hand: only those can be asked
+  /// about.
+  LabelRule toLabelRule({
+    required Iterable<String> shown,
+    required List<ViewModel> libraries,
+    Set<String> byHand = const {},
+  }) {
     final ids = shown.toSet();
     final mine = libraries.where((library) => ids.contains(library.id)).toList();
     final films = types[FladderItemType.movie] == true, shows = types[FladderItemType.series] == true;
@@ -24,7 +31,6 @@ extension LabelRuleFilters on LibraryFilterModel {
     final onlyFilms = only(CollectionType.movies), onlyShows = only(CollectionType.tvshows);
     final series = films != shows ? shows : (onlyFilms ? false : (onlyShows ? true : null));
 
-    final years = this.years.included.toList()..sort();
     final watched = itemFilters.included;
     return LabelRule()
         .withSeries(series)
@@ -37,7 +43,8 @@ extension LabelRuleFilters on LibraryFilterModel {
         .withTags(tags.included)
         .withStudios(studios.included.map((studio) => studio.name))
         .withAges(officialRatings.included)
-        .withYears(years.firstOrNull, years.lastOrNull)
+        .withYears(_runs(years.included))
+        .withLabels(labels.included.where(byHand.contains))
         .withScore(minCommunityRating)
         .withCritics(minCriticRating)
         .withWatched(
@@ -53,8 +60,22 @@ extension LabelRuleFilters on LibraryFilterModel {
         .withText(searchQuery);
   }
 
+  /// Years that follow each other as one span.
+  static List<(int?, int?)> _runs(Iterable<int> years) {
+    final runs = <(int, int)>[];
+    for (final year in years.toList()..sort()) {
+      if (runs.isNotEmpty && year <= runs.last.$2 + 1) {
+        runs.last = (runs.last.$1, year);
+      } else {
+        runs.add((year, year));
+      }
+    }
+    return runs;
+  }
+
   /// Whether something narrows here that a label cannot keep.
-  bool get hasMoreThanLabelRule => filtersHere || nameStartsWith != null || favourites == false;
+  bool hasMoreThanLabelRule({Set<String> byHand = const {}}) =>
+      hasLanguageFilters || !labels.included.every(byHand.contains) || nameStartsWith != null || favourites == false;
 
   /// The order a label takes over from these.
   LabelSort get labelSort => switch (sortingOption) {

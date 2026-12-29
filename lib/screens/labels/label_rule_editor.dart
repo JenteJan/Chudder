@@ -5,14 +5,19 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:iconsax_plus/iconsax_plus.dart';
 
 import 'package:chudder/models/item_base_model.dart';
+import 'package:chudder/models/labels/label_book.dart';
+import 'package:chudder/models/labels/label_contents.dart';
 import 'package:chudder/models/labels/label_rule.dart';
 import 'package:chudder/models/labels/media_label.dart';
 import 'package:chudder/providers/labels/label_matches_provider.dart';
 import 'package:chudder/providers/labels/labels_provider.dart';
+import 'package:chudder/screens/labels/label_actions.dart';
 import 'package:chudder/screens/labels/label_text.dart';
 import 'package:chudder/screens/shared/adaptive_dialog.dart';
 import 'package:chudder/screens/shared/default_alert_dialog.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
+import 'package:chudder/util/action_site.dart';
+import 'package:chudder/util/fladder_image.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/screens/shared/fladder_notification_overlay.dart';
 import 'package:chudder/widgets/shared/alert_content.dart';
@@ -27,9 +32,12 @@ import 'package:chudder/widgets/shared/modal_bottom_sheet.dart';
 /// The filters [label] fills itself by, or only its [part]; every press counts
 /// at once, and afterwards there is the way back to what it was.
 Future<void> showLabelFilters(BuildContext context, MediaLabel label, {LabelRulePart? part}) async {
-  final container = ProviderScope.containerOf(context, listen: false);
+  // The chip this was opened from may be gone once it closes.
+  final site = ActionSite.of(context);
+  final container = site.container;
   final labels = container.read(labelsProvider.notifier);
   final l10n = context.localized;
+  var cleared = false;
   final before = container.read(labelsProvider).label(label.id)?.rule;
   final remote = AdaptiveLayout.inputDeviceOf(context) == InputDevice.dPad;
   await showLabelRule(
@@ -37,14 +45,21 @@ Future<void> showLabelFilters(BuildContext context, MediaLabel label, {LabelRule
     title: part?.label(l10n) ?? l10n.labelFiltersOf(label.title(context)),
     rule: before,
     part: part,
-    onChanged: (rule) => labels.setRule(label.id, rule),
+    own: label.id,
+    onChanged: (rule) {
+      // Without any filters left it is one to fill by hand, starting from what
+      // was in it. That is looked up as this closes; until then they stand.
+      cleared = rule.isEmpty && before != null;
+      if (!cleared) labels.setRule(label.id, rule);
+    },
   );
+  if (cleared) return stopFilling(site, label, before!, remote: remote);
   final after = container.read(labelsProvider).label(label.id);
   // A remote cannot reach a button in a toast.
-  if (after == null || after.rule == before || remote || !context.mounted) return;
+  if (after == null || after.rule == before || remote) return;
   FladderSnack.show(
     l10n.labelFiltersChanged(after.titleIn(l10n)),
-    context: context,
+    context: site.context,
     tag: LabelRuleEditor,
     actionLabel: l10n.labelUndo,
     onActionPressed: () => labels.setRule(label.id, before),
@@ -57,6 +72,7 @@ Future<void> showLabelRule(
   required LabelRule? rule,
   required ValueChanged<LabelRule> onChanged,
   LabelRulePart? part,
+  String? own,
   String? title,
 }) {
   title ??= context.localized.labelFilters;
@@ -65,7 +81,7 @@ Future<void> showLabelRule(
       context: context,
       builder: (_) => LookSheet(
         title: title,
-        child: LabelRuleEditor(rule: rule ?? LabelRule(), part: part, onChanged: onChanged, dialog: false),
+        child: LabelRuleEditor(rule: rule ?? LabelRule(), part: part, own: own, onChanged: onChanged, dialog: false),
       ),
     );
   }
@@ -78,14 +94,21 @@ Future<void> showLabelRule(
           alignment: AlignmentDirectional.centerStart,
           child: Text(title!, style: LookPanel.titleStyle(dialog)),
         ),
-        child: LabelRuleEditor(rule: rule ?? LabelRule(), part: part, onChanged: onChanged, dialog: true),
+        child: LabelRuleEditor(rule: rule ?? LabelRule(), part: part, own: own, onChanged: onChanged, dialog: true),
       ),
     ),
   );
 }
 
 class LabelRuleEditor extends ConsumerStatefulWidget {
-  const LabelRuleEditor({required this.rule, required this.onChanged, required this.dialog, this.part, super.key});
+  const LabelRuleEditor({
+    required this.rule,
+    required this.onChanged,
+    required this.dialog,
+    this.part,
+    this.own,
+    super.key,
+  });
 
   final LabelRule rule;
   final ValueChanged<LabelRule> onChanged;
@@ -93,6 +116,9 @@ class LabelRuleEditor extends ConsumerStatefulWidget {
 
   /// The one thing to choose here, or null for all of them.
   final LabelRulePart? part;
+
+  /// The label these are for, which cannot ask about itself.
+  final String? own;
 
   @override
   ConsumerState<LabelRuleEditor> createState() => _LabelRuleEditorState();
@@ -102,11 +128,14 @@ class _LabelRuleEditorState extends ConsumerState<LabelRuleEditor> {
   late LabelRule _rule = widget.rule;
 
   /// Genres that were on when this opened stay where they are.
-  late final List<String> _first = widget.rule.genres;
+  late final List<String> _first = [...widget.rule.genres, ...widget.rule.notGenres];
   bool _allGenres = false;
 
   /// How many matched before the last press, until it is known how many now.
   int? _count;
+
+  /// The first of them, as [_count].
+  List<ItemBaseModel> _shown = const [];
 
   static const _genresAtFirst = 12;
 
@@ -119,6 +148,16 @@ class _LabelRuleEditorState extends ConsumerState<LabelRuleEditor> {
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
       if (widget.part == null) LookSectionLabel(part.label(context.localized)),
+      if (part == LabelRulePart.genres || part == LabelRulePart.labels)
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+          child: Text(
+            context.localized.labelRuleNotHint,
+            style: Theme.of(
+              context,
+            ).textTheme.bodySmall?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
+          ),
+        ),
       Padding(
         padding: LookRowMetrics.inset,
         child: Wrap(spacing: 8, runSpacing: 8, children: chips),
@@ -138,30 +177,63 @@ class _LabelRuleEditorState extends ConsumerState<LabelRuleEditor> {
     ),
   );
 
+  /// One of several to have or, chosen once more, to have none of: on, left
+  /// out, off.
+  Widget _eitherWay(
+    String value,
+    String name, {
+    required List<String> on,
+    required List<String> not,
+    required LabelRule Function(List<String> on, List<String> not) next,
+    Widget? icon,
+  }) {
+    List<String> without(List<String> values) => [
+      for (final other in values)
+        if (other != value) other,
+    ];
+    final isOn = on.contains(value), isNot = not.contains(value);
+    return _chip(
+      isNot ? context.localized.labelRuleNot(name) : name,
+      isOn || isNot,
+      () => isOn
+          ? next(without(on), [...not, value])
+          : isNot
+          ? next(on, without(not))
+          : next([...on, value], not),
+      icon: isNot ? const Icon(IconsaxPlusLinear.minus_cirlce) : icon,
+    );
+  }
+
   List<Widget> _genreChips() {
     final here = ref.watch(labelGenresProvider).value ?? const <String>[];
-    final all = {..._first, ..._rule.genres, ...here}.toList();
+    final chosen = {..._rule.genres, ..._rule.notGenres};
+    final all = {..._first, ...chosen, ...here}.toList();
     final short = !_allGenres && all.length > _genresAtFirst + 2;
     final shown = short
         ? [
             for (final (index, genre) in all.indexed)
-              if (index < _genresAtFirst || _rule.genres.contains(genre)) genre,
+              if (index < _genresAtFirst || chosen.contains(genre)) genre,
           ]
         : all;
     return [
       for (final genre in shown)
-        _chip(
+        _eitherWay(
           genre,
-          _rule.genres.contains(genre),
-          () => _rule.withGenres(
-            _rule.genres.contains(genre) ? _rule.genres.where((other) => other != genre) : [..._rule.genres, genre],
-          ),
+          genre,
+          on: _rule.genres,
+          not: _rule.notGenres,
+          next: (on, not) => _rule.withGenres(on).withNotGenres(not),
         ),
       if (short)
-        LookChip(
-          icon: const Icon(IconsaxPlusLinear.arrow_down_1),
-          label: Text(context.localized.labelRuleMoreGenres),
-          onTap: () => setState(() => _allGenres = true),
+        Builder(
+          builder: (cell) => LookChip(
+            icon: const Icon(IconsaxPlusLinear.arrow_down_1),
+            label: Text(context.localized.labelRuleMoreGenres),
+            onFocusChanged: (focused) {
+              if (focused) cell.ensureVisible();
+            },
+            onTap: () => setState(() => _allGenres = true),
+          ),
         ),
     ];
   }
@@ -174,14 +246,13 @@ class _LabelRuleEditorState extends ConsumerState<LabelRuleEditor> {
       for (var from = decade - 10; from >= decade - 40; from -= 10) (from, from + 9),
       (null, decade - 41),
     ];
-    final own = (_rule.from, _rule.to);
-    final known = own == (null, null) || spans.contains(own);
+    final own = _rule.years;
     return [
-      for (final span in [if (!known) own, ...spans])
+      for (final span in [...own.where((span) => !spans.contains(span)), ...spans])
         _chip(
           labelYears(l10n, span.$1, span.$2)!,
-          own == span,
-          () => own == span ? _rule.withYears(null, null) : _rule.withYears(span.$1, span.$2),
+          own.contains(span),
+          () => _rule.withYears(own.contains(span) ? own.where((other) => other != span) : [...own, span]),
         ),
     ];
   }
@@ -196,6 +267,35 @@ class _LabelRuleEditorState extends ConsumerState<LabelRuleEditor> {
     for (final step in [if (own != null && !steps.contains(own)) own, ...steps])
       _chip(label(step), step == own, () => next(step == own ? null : step)),
   ];
+
+  /// The labels filled by hand, and those asked about that are so no more.
+  List<Widget> _labelChips() {
+    final l10n = context.localized;
+    final book = ref.watch(labelsProvider);
+    final chosen = {..._rule.labels, ..._rule.notLabels};
+    return [
+      for (final label in book.labels)
+        if (label.id != widget.own && (label.rule == null || chosen.remove(label.id)))
+          _eitherWay(
+            label.id,
+            label.title(context),
+            on: _rule.labels,
+            not: _rule.notLabels,
+            next: (on, not) => _rule.withLabels(on).withNotLabels(not),
+            icon: Icon(label.lineIcon),
+          ),
+      for (final id in chosen)
+        if (book.label(id) == null)
+          _chip(
+            l10n.labelRuleGone,
+            true,
+            () => _rule
+                .withLabels(_rule.labels.where((other) => other != id))
+                .withNotLabels(_rule.notLabels.where((other) => other != id)),
+            icon: const Icon(IconsaxPlusLinear.minus_cirlce),
+          ),
+    ];
+  }
 
   /// What came from a library's filters and is only taken out here.
   List<Widget> _others() {
@@ -238,9 +338,17 @@ class _LabelRuleEditorState extends ConsumerState<LabelRuleEditor> {
           ),
         _chip(l10n.favorites, _rule.favourite, () => _rule.withFavourite(!_rule.favourite)),
       ],
+      LabelRulePart.status => [
+        for (final status in LabelRuleStatus.values)
+          _chip(
+            status.label(l10n),
+            _rule.status == status,
+            () => _rule.withStatus(_rule.status == status ? null : status),
+          ),
+      ],
       LabelRulePart.genres => _genreChips(),
       LabelRulePart.score => _numbers<double>(
-        const [6, 7, 8],
+        const [6, 7, 7.5, 8],
         _rule.score,
         (value) => l10n.filterScoreFrom(scoreText(value)),
         _rule.withScore,
@@ -252,12 +360,22 @@ class _LabelRuleEditorState extends ConsumerState<LabelRuleEditor> {
         _rule.withCritics,
       ),
       LabelRulePart.year => _yearChips(),
-      LabelRulePart.length => _numbers<int>(
-        const [60, 90, 120],
-        _rule.minutes,
-        l10n.labelRuleMinutes,
-        _rule.withMinutes,
-      ),
+      LabelRulePart.length => [
+        ..._numbers<int>(
+          const [30, 60, 90, 120],
+          _rule.minutes,
+          l10n.labelRuleMinutes,
+          (minutes) => _rule.withMinutes(minutes).withLonger(null),
+        ),
+        ..._numbers<int>(
+          const [120],
+          _rule.longer,
+          l10n.labelRuleLonger,
+          (minutes) => _rule.withLonger(minutes).withMinutes(null),
+        ),
+      ],
+      LabelRulePart.added => _numbers<int>(const [7, 30, 90], _rule.days, l10n.labelRuleDays, _rule.withDays),
+      LabelRulePart.labels => _labelChips(),
       LabelRulePart.other => _others(),
     };
     return [
@@ -271,11 +389,24 @@ class _LabelRuleEditorState extends ConsumerState<LabelRuleEditor> {
     final l10n = context.localized;
     final theme = Theme.of(context);
     final remote = AdaptiveLayout.inputDeviceOf(context) == InputDevice.dPad;
+    final titles = <ItemBaseModel>[];
     if (_rule.isEmpty) {
       _count = null;
+      _shown = const [];
     } else {
       final matches = ref.watch(labelMatchesProvider((rule: _rule, sort: LabelSort.added, row: false)));
-      if (!matches.loading) _count = matches.total;
+      if (!matches.loading) {
+        _count = matches.total;
+        _shown = LabelContents.filtered(
+          LabelBook.empty,
+          MediaLabel(id: '', rule: _rule, rowSort: LabelSort.added),
+          const LabelItemsState(),
+          matches,
+          clock.now(),
+          limit: _Preview.titles,
+        ).items;
+      }
+      titles.addAll(_shown);
     }
     final count = _count;
 
@@ -303,6 +434,12 @@ class _LabelRuleEditorState extends ConsumerState<LabelRuleEditor> {
             ],
           ),
         ),
+        // Where there is height for both the choices and what comes of them.
+        if (MediaQuery.sizeOf(context).height >= 640)
+          Padding(
+            padding: EdgeInsets.fromLTRB(widget.dialog ? 0 : LookSheet.gutter, 8, widget.dialog ? 0 : LookSheet.gutter, 0),
+            child: _Preview(items: titles),
+          ),
         Padding(
           padding: EdgeInsets.fromLTRB(
             widget.dialog ? 0 : LookSheet.gutter,
@@ -365,4 +502,52 @@ class _FirstChoiceState extends State<_FirstChoice> {
 
   @override
   Widget build(BuildContext context) => Focus(focusNode: _scope, child: widget.child);
+}
+
+/// The posters of the first titles the filters let in. As high without any,
+/// so nothing moves under a finger that is choosing.
+class _Preview extends StatelessWidget {
+  const _Preview({required this.items});
+
+  static const titles = 12;
+  static const _height = 84.0;
+  static const _gap = 6.0;
+
+  final List<ItemBaseModel> items;
+
+  @override
+  Widget build(BuildContext context) => ExcludeSemantics(
+    child: SizedBox(
+      height: _height,
+      child: LayoutBuilder(
+        builder: (context, box) {
+          const width = _height * 2 / 3;
+          final room = ((box.maxWidth + _gap) / (width + _gap)).floor().clamp(1, titles);
+          return Row(
+            spacing: _gap,
+            children: [
+              for (var at = 0; at < room; at++)
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(8),
+                  child: SizedBox(
+                    width: width,
+                    height: _height,
+                    child: ColoredBox(
+                      color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.06),
+                      child: at < items.length
+                          ? FladderImage(
+                              key: ValueKey(items[at].id),
+                              image: items[at].getPosters?.primary ?? items[at].images?.primary,
+                              decodeToLayout: true,
+                            )
+                          : null,
+                    ),
+                  ),
+                ),
+            ],
+          );
+        },
+      ),
+    ),
+  );
 }

@@ -3,13 +3,18 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 
 import 'package:chudder/models/item_base_model.dart';
+import 'package:chudder/models/items/series_model.dart';
 import 'package:chudder/providers/library_cache/library_entry.dart' show cleanSearchText;
 
 /// What a rule asks of what has been watched.
 enum LabelRuleWatched { unwatched, started, watched }
 
+/// Whether a show is still being made.
+enum LabelRuleStatus { continuing, ended }
+
 /// The filters a label fills itself by: a title is in when all of them fit,
-/// and of the genres, studios, tags and age ratings one is enough.
+/// and of the genres, years, studios, tags, age ratings and labels one is
+/// enough.
 ///
 /// Kept as it is stored, so what a later version adds to a rule survives a
 /// change made in this one. Two rules that say the same are equal.
@@ -44,10 +49,18 @@ class LabelRule {
   static const _watched = 'w';
   static const _favourite = 'f';
   static const _text = 'q';
+  static const _notGenres = 'x';
+  static const _spans = 'd';
+  static const _longer = 'm';
+  static const _days = 'a';
+  static const _status = 'e';
+  static const _labels = 'i';
+  static const _notLabels = 'n';
 
   /// What narrows. Only films, or only one library, is no choice yet.
   static const _narrowing = {
     _genres, _tags, _studios, _ages, _from, _to, _score, _critics, _minutes, _watched, _favourite, _text, //
+    _notGenres, _spans, _longer, _days, _status, _labels, _notLabels, //
   };
 
   static bool _blank(Object? value) =>
@@ -73,8 +86,31 @@ class LabelRule {
   List<String> get tags => _strings(_tags);
   List<String> get studios => _strings(_studios);
   List<String> get ages => _strings(_ages);
-  int? get from => _int(_from);
-  int? get to => _int(_to);
+
+  /// None of these may be among a title's own.
+  List<String> get notGenres => _strings(_notGenres);
+
+  /// The years it asks for, each from and up to and including; open at an end
+  /// that is null.
+  List<(int?, int?)> get years => switch (json[_spans]) {
+    final List<Object?> spans => [
+      for (final span in spans)
+        if (span case [final int? from, final int? to] when from != null || to != null) (from, to),
+    ],
+    _ => [if (_int(_from) != null || _int(_to) != null) (_int(_from), _int(_to))],
+  };
+
+  /// Of labels, by id, what was put in them by hand: in one of [labels], and
+  /// in none of [notLabels].
+  List<String> get labels => _strings(_labels);
+  List<String> get notLabels => _strings(_notLabels);
+
+  /// Added to the server in the last so many days.
+  int? get days => _int(_days);
+  LabelRuleStatus? get status => LabelRuleStatus.values.asNameMap()[json[_status]];
+
+  /// Longer than so many minutes.
+  int? get longer => _int(_longer);
 
   /// The least the audience gives it, out of ten.
   double? get score => _double(_score);
@@ -104,7 +140,33 @@ class LabelRule {
   LabelRule withTags(Iterable<String> tags) => _with({_tags: tags.toList()});
   LabelRule withStudios(Iterable<String> studios) => _with({_studios: studios.toList()});
   LabelRule withAges(Iterable<String> ages) => _with({_ages: ages.toList()});
-  LabelRule withYears(int? from, int? to) => _with({_from: from, _to: to});
+  LabelRule withNotGenres(Iterable<String> genres) => _with({_notGenres: genres.toList()});
+  LabelRule withLabels(Iterable<String> ids) => _with({_labels: ids.toList()});
+  LabelRule withNotLabels(Iterable<String> ids) => _with({_notLabels: ids.toList()});
+  LabelRule withDays(int? days) => _with({_days: days});
+  LabelRule withStatus(LabelRuleStatus? status) => _with({_status: status?.name});
+  LabelRule withLonger(int? minutes) => _with({_longer: minutes});
+
+  /// One span is kept as it always was, several as a list.
+  LabelRule withYears(Iterable<(int?, int?)> spans) {
+    final all = spans.toSet().toList()..sort((a, b) => (a.$1 ?? 0).compareTo(b.$1 ?? 0));
+    final one = all.length == 1 ? all.single : null;
+    return _with({
+      _from: one?.$1,
+      _to: one?.$2,
+      _spans: all.length > 1 ? [for (final (from, to) in all) [from, to]] : null,
+    });
+  }
+
+  /// What of this the server cannot be asked, to be seen to here; null when it
+  /// can be asked everything. [labelsAsked] when it was given the titles of
+  /// [labels].
+  LabelRule? unasked({bool labelsAsked = false}) {
+    final rest = LabelRule({
+      for (final key in [_minutes, _longer, _notGenres, _days, _notLabels, if (!labelsAsked) _labels]) key: json[key],
+    });
+    return rest.isEmpty ? null : rest;
+  }
   LabelRule withScore(num? score) => _with({_score: _whole(score)});
   LabelRule withCritics(num? percent) => _with({_critics: _whole(percent)});
   LabelRule withMinutes(int? minutes) => _with({_minutes: minutes});
@@ -114,13 +176,25 @@ class LabelRule {
 
   /// Says of each title whether it is in. To be used for many: what the rule
   /// asks is read once.
-  bool Function(LabelFact title) get matcher {
+  bool Function(LabelFact title) get matcher => matcherWith();
+
+  /// [matcher], with what was put in a label by hand from [inLabel] and the
+  /// days counted back from [now].
+  bool Function(LabelFact title) matcherWith({Set<String> Function(String label)? inLabel, DateTime? now}) {
     if (!understood) return (_) => false;
+    Set<String> titlesOf(List<String> labels) => {
+      if (inLabel != null)
+        for (final label in labels) ...inLabel(label),
+    };
+    final asksLabels = labels.isNotEmpty, inside = titlesOf(labels), outside = titlesOf(notLabels);
+    final status = this.status, longer = this.longer, years = this.years, days = this.days;
+    final since = days == null ? null : (now ?? DateTime.now()).subtract(Duration(days: days));
     final cleaned = <String, String>{};
     String clean(String name) => cleaned[name] ??= cleanSearchText(name);
-    final series = this.series, from = this.from, to = this.to, score = this.score, critics = this.critics;
+    final series = this.series, score = this.score, critics = this.critics;
     final minutes = this.minutes, watched = this.watched, favourite = this.favourite;
     final genres = this.genres.map(clean).toSet();
+    final notGenres = this.notGenres.map(clean).toSet();
     final tags = this.tags.map(clean).toSet();
     final studios = this.studios.map((studio) => studio.toLowerCase()).toSet();
     final ages = this.ages.toSet();
@@ -139,13 +213,21 @@ class LabelRule {
       }
       if (score != null && (title.score ?? -1) < score) return false;
       if (critics != null && (title.critics ?? -1) < critics) return false;
-      final year = title.year;
-      if (from != null && (year == null || year < from)) return false;
-      if (to != null && (year == null || year > to)) return false;
-      if (minutes != null) {
-        final length = title.runTime;
-        if (length == null || length <= Duration.zero || length > Duration(minutes: minutes, seconds: 59)) return false;
+      if (asksLabels && !inside.contains(title.id)) return false;
+      if (outside.contains(title.id)) return false;
+      if (status != null && title.status != status) return false;
+      if (since != null && !(title.added?.isAfter(since) ?? false)) return false;
+      if (years.isNotEmpty) {
+        final year = title.year;
+        if (year == null || !years.any((span) => year >= (span.$1 ?? year) && year <= (span.$2 ?? year))) return false;
       }
+      if (minutes != null || longer != null) {
+        final length = title.runTime;
+        if (length == null || length <= Duration.zero) return false;
+        if (minutes != null && length > Duration(minutes: minutes, seconds: 59)) return false;
+        if (longer != null && length <= Duration(minutes: longer, seconds: 59)) return false;
+      }
+      if (notGenres.isNotEmpty && title.genres.any((genre) => notGenres.contains(clean(genre)))) return false;
       if (ages.isNotEmpty && !ages.contains(title.age)) return false;
       if (genres.isNotEmpty && !title.genres.any((genre) => genres.contains(clean(genre)))) return false;
       if (studios.isNotEmpty && !title.studios.any((studio) => studios.contains(studio.toLowerCase()))) return false;
@@ -177,6 +259,7 @@ class LabelFact {
     required this.name,
     required this.sortName,
     this.series = false,
+    this.status,
     this.year,
     this.runTime,
     this.score,
@@ -204,6 +287,7 @@ class LabelFact {
       name: item.name,
       sortName: (overview.sortName ?? item.name).toLowerCase(),
       series: item.type == FladderItemType.series,
+      status: item is SeriesModel ? statusOf(item.status) : null,
       year: overview.productionYear ?? overview.yearAired,
       runTime: overview.runTime,
       score: overview.communityRating,
@@ -220,6 +304,13 @@ class LabelFact {
     );
   }
 
+  /// The server's word for whether a show is still being made.
+  static LabelRuleStatus? statusOf(String? status) => switch (status) {
+    'Continuing' => LabelRuleStatus.continuing,
+    'Ended' => LabelRuleStatus.ended,
+    _ => null,
+  };
+
   final String id;
 
   /// What it was read from: the same source is the same title, unchanged.
@@ -228,6 +319,7 @@ class LabelFact {
   final String name;
   final String sortName;
   final bool series;
+  final LabelRuleStatus? status;
   final int? year;
   final Duration? runTime;
   final double? score;

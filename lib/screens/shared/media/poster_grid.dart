@@ -31,11 +31,19 @@ class SliverPosterGrid extends ConsumerWidget {
   /// The kind most of them are, where that is known: finding out goes past
   /// every one of [posters].
   final FladderItemType? type;
+
+  /// Those chosen, by id, while several are being chosen; null otherwise.
+  final Set<String>? selected;
+
+  /// In place of a poster's own menu.
+  final VoidCallback? onOptions;
   const SliverPosterGrid({
     this.name,
     required this.posters,
     this.onPressed,
     this.type,
+    this.selected,
+    this.onOptions,
     super.key,
   });
 
@@ -56,6 +64,8 @@ class SliverPosterGrid extends ConsumerWidget {
         builder: (cell) => PosterWidget(
           poster: posters[index],
           onPressed: onPressed,
+          selected: selected?.contains(posters[index].id),
+          onOptions: onOptions,
           onFocusChanged: (focused) {
             if (focused) cell.ensureVisible();
           },

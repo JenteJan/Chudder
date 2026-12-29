@@ -15,6 +15,7 @@ import 'package:chudder/providers/connectivity_provider.dart';
 import 'package:chudder/providers/sync_provider.dart';
 import 'package:chudder/providers/unsent_progress_provider.dart';
 import 'package:chudder/routes/auto_router.gr.dart';
+import 'package:chudder/screens/labels/label_keys.dart';
 import 'package:chudder/screens/labels/labels_sync_host.dart';
 import 'package:chudder/screens/settings/client_sections/client_settings_sync.dart';
 import 'package:chudder/screens/shared/fladder_notification_overlay.dart';
@@ -184,7 +185,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     return NotificationManagerInitializer(
       child: SettingsSyncHost(
         child: LabelsSyncHost(
-          child: GlobalHotkeys(
+          child: LabelKeys(child: GlobalHotkeys(
             enabledHotkeys: GlobalHotKeys.values.toSet(),
             // No hero controller up here: every tab is a navigator of its own, and
             // each brings its own controller (routes/tab_stack.dart).
@@ -233,7 +234,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                 );
               },
             ),
-          ),
+          )),
         ),
       ),
     );

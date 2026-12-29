@@ -24,6 +24,9 @@ abstract final class LabelFields {
   static const deleted = 'x';
   static const mergedInto = 'm';
   static const rule = 'f';
+
+  /// The filters it filled itself by until those were turned off.
+  static const keptRule = 'p';
 }
 
 /// What a label does with something once it has been watched.
@@ -85,6 +88,7 @@ class MediaLabel {
     this.rowSort,
     this.created = 0,
     this.rule,
+    this.keptRule,
   });
 
   /// [fields] as a label; what is missing or unknown to this version is what
@@ -104,6 +108,7 @@ class MediaLabel {
       rowSort: LabelSort.of(fields[LabelFields.homeSort]?.value),
       created: created is int ? created : 0,
       rule: later ? null : LabelRule.read(fields[LabelFields.rule]?.value),
+      keptRule: later ? null : LabelRule.read(fields[LabelFields.keptRule]?.value),
     );
   }
 
@@ -123,6 +128,9 @@ class MediaLabel {
   /// The filters it fills itself by; null when everything in it was put there
   /// by hand.
   final LabelRule? rule;
+
+  /// The filters to fill itself by once more, when those were turned off.
+  final LabelRule? keptRule;
 
   /// The order of the row on Home. Of everything the filters let in a row
   /// shows only a few: others every day, unless another order was chosen. One
@@ -145,10 +153,11 @@ class MediaLabel {
       other.sort == sort &&
       other.rowSort == rowSort &&
       other.created == created &&
+      other.keptRule == keptRule &&
       other.rule == rule;
 
   @override
-  int get hashCode => Object.hash(id, name, icon, onHome, watched, sort, rowSort, created, rule);
+  int get hashCode => Object.hash(id, name, icon, onHome, watched, sort, rowSort, created, rule, keptRule);
 }
 
 /// A label's name with the spaces round it gone and those in it single, no

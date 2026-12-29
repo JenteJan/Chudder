@@ -77,6 +77,10 @@ enum LookChoiceMark {
   /// is (this device, the profile it follows).
   check,
 
+  /// A box, ticked on every chosen row, with a dash where it is so of part of
+  /// what is asked about: any number of them.
+  checkbox,
+
   /// Nothing; the selected fill alone says it.
   none,
 }
@@ -138,6 +142,7 @@ class LookChoiceRow extends StatefulWidget {
     required this.onTap,
     this.subtitle,
     this.tags = const [],
+    this.partly = false,
     this.mark = LookChoiceMark.radio,
     this.trailing,
     this.menu,
@@ -151,6 +156,9 @@ class LookChoiceRow extends StatefulWidget {
   final String? subtitle;
   final List<String> tags;
   final bool selected;
+
+  /// With [LookChoiceMark.checkbox], not [selected]: chosen for some.
+  final bool partly;
   final VoidCallback? onTap;
   final LookChoiceMark mark;
 
@@ -179,6 +187,10 @@ class _LookChoiceRowState extends State<LookChoiceRow> {
   Widget? _mark() => switch (widget.mark) {
     LookChoiceMark.radio => LookStateMark(kind: LookMarkKind.radio, value: widget.selected),
     LookChoiceMark.check => LookStateMark(kind: LookMarkKind.check, value: widget.selected),
+    LookChoiceMark.checkbox => LookStateMark(
+      kind: LookMarkKind.checkbox,
+      value: widget.selected ? true : (widget.partly ? null : false),
+    ),
     LookChoiceMark.none => null,
   };
 

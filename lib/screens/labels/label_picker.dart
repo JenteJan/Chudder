@@ -89,9 +89,21 @@ class _LabelPickerState extends ConsumerState<LabelPicker> {
   late final Set<String> _onTop = _has(ref.read);
 
   /// The labels all of them have, by hand or by their filters.
-  Set<String> _has(List<MediaLabel> Function(ProviderListenable<List<MediaLabel>>) labels) => widget.targets
-      .map((target) => {for (final label in labels(labelsOfItemProvider(target.id))) label.id})
-      .reduce((all, some) => all.intersection(some));
+  Set<String> _has(List<MediaLabel> Function(ProviderListenable<List<MediaLabel>>) labels) => {
+    for (final MapEntry(key: label, value: count) in _counts(labels).entries)
+      if (count == widget.targets.length) label,
+  };
+
+  /// How many of them have each label.
+  Map<String, int> _counts(List<MediaLabel> Function(ProviderListenable<List<MediaLabel>>) labels) {
+    final counts = <String, int>{};
+    for (final target in widget.targets) {
+      for (final label in labels(labelsOfItemProvider(target.id))) {
+        counts[label.id] = (counts[label.id] ?? 0) + 1;
+      }
+    }
+    return counts;
+  }
 
   @override
   void dispose() {
@@ -141,7 +153,12 @@ class _LabelPickerState extends ConsumerState<LabelPicker> {
   @override
   Widget build(BuildContext context) {
     final book = ref.watch(labelsProvider);
-    final has = _has(ref.watch);
+    final counts = _counts(ref.watch);
+    final all = widget.targets.length;
+    final has = {
+      for (final entry in counts.entries)
+        if (entry.value == all) entry.key,
+    };
     final text = _query.text;
     final typed = foldLabelName(text).isNotEmpty;
     final found = _found(text);
@@ -177,7 +194,12 @@ class _LabelPickerState extends ConsumerState<LabelPicker> {
                 LookChoiceRow(
                   key: ValueKey(label.id),
                   title: label.title(context),
-                  mark: LookChoiceMark.check,
+                  mark: all > 1 ? LookChoiceMark.checkbox : LookChoiceMark.check,
+                  partly: counts.containsKey(label.id),
+                  subtitle: switch (counts[label.id]) {
+                    final some? when some < all => context.localized.labelOnSome(some, all),
+                    _ => null,
+                  },
                   selected: has.contains(label.id),
                   autofocus: device == InputDevice.dPad && index == 0 && !typed,
                   onTap: () => _set(label.id, !has.contains(label.id)),

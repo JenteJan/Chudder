@@ -238,6 +238,7 @@ class LabelsNotifier extends Notifier<LabelBook> {
       rule: from?.rule,
     );
     if (from?.rowSort case final sort?) setHomeSort(made, sort);
+    if (from?.keptRule case final rule?) _set(made, {LabelFields.keptRule: rule.json});
     _change(
       (book) => book.withMarks(made, {
         for (final entry in book.contents(id)) entry.key: entry.value.state,
@@ -258,7 +259,21 @@ class LabelsNotifier extends Notifier<LabelBook> {
   /// put there by hand.
   void setRule(String id, LabelRule? rule) {
     if (id == kWatchLaterId) return;
-    _set(id, {LabelFields.rule: rule == null || rule.isEmpty ? null : rule.json});
+    if (rule == null || rule.isEmpty) return _set(id, {LabelFields.rule: null});
+    if (state.label(id)?.rule != null) return _set(id, {LabelFields.rule: rule.json});
+    _change((book) => book.filling(id, rule, clock.now()));
+  }
+
+  /// Stops [id] filling itself by [rule]: [titles], all that let in with the
+  /// newest first, stay in it, and the filters are remembered.
+  void stopFilling(String id, LabelRule rule, Iterable<String> titles) =>
+      _change((book) => book.filled(id, rule, titles, clock.now()));
+
+  /// Takes everything out of [id] and returns what puts it back. Filters it
+  /// is given later may let any of it in again.
+  void Function() empty(String id) {
+    final items = {for (final entry in state.contents(id)) entry.key};
+    return setItems(id, items, inside: false, cleared: items);
   }
 
   /// Deletes a label; [restore] puts it back, with everything in it.

@@ -29,6 +29,7 @@ LabelFact fact(
   bool started = false,
   bool favourite = false,
   DateTime? added,
+  LabelRuleStatus? status,
 }) => LabelFact(
   id: id,
   source: id,
@@ -36,6 +37,7 @@ LabelFact fact(
   name: id,
   sortName: id,
   series: series,
+  status: status,
   year: year,
   runTime: minutes == null ? null : Duration(minutes: minutes),
   score: score,
@@ -82,9 +84,9 @@ void main() {
     final rule = LabelRule();
     expect(fits(rule.withFavourite(true).withSeries(true), fact('a', favourite: true)), isFalse);
     expect(fits(rule.withFavourite(true).withSeries(true), fact('a', favourite: true, series: true)), isTrue);
-    expect(fits(rule.withYears(1980, 1989), fact('a', year: 1989)), isTrue);
-    expect(fits(rule.withYears(1980, 1989), fact('a', year: 1990)), isFalse);
-    expect(fits(rule.withYears(1980, null), fact('a')), isFalse);
+    expect(fits(rule.withYears([(1980, 1989)]), fact('a', year: 1989)), isTrue);
+    expect(fits(rule.withYears([(1980, 1989)]), fact('a', year: 1990)), isFalse);
+    expect(fits(rule.withYears([(1980, null)]), fact('a')), isFalse);
     expect(fits(rule.withMinutes(90), fact('a', minutes: 90)), isTrue);
     expect(fits(rule.withMinutes(90), fact('a', minutes: 91)), isFalse);
     expect(fits(rule.withMinutes(90), fact('a')), isFalse);
@@ -98,6 +100,38 @@ void main() {
     expect(fits(rule.withWatched(LabelRuleWatched.started), fact('a', started: true)), isTrue);
     expect(fits(rule.withWatched(LabelRuleWatched.started), fact('a')), isFalse);
     expect(fits(rule.withWatched(LabelRuleWatched.watched), fact('a', played: true)), isTrue);
+  });
+
+  test('years apart, a long film, none of a genre, new, and a show that goes on', () {
+    final rule = LabelRule();
+    final years = rule.withYears([(2000, 2009), (1980, 1989)]);
+    expect(LabelRule.read(years.json)!.years, [(1980, 1989), (2000, 2009)]);
+    expect([for (final year in [1985, 1995, 2005]) fits(years, fact('a', year: year))], [true, false, true]);
+    expect(years.withYears([(1980, 1989)]).json, {'y': 1980, 'z': 1989}, reason: 'one is kept as it always was');
+    expect(fits(rule.withLonger(120), fact('a', minutes: 121)), isTrue);
+    expect(fits(rule.withLonger(120), fact('a', minutes: 120)), isFalse);
+    expect(fits(rule.withLonger(120), fact('a')), isFalse);
+    final calm = rule.withNotGenres(['Science-Fiction']);
+    expect(calm.isEmpty, isFalse);
+    expect(fits(calm, fact('a', genres: ['Drama', 'Science Fiction'])), isFalse);
+    expect(fits(calm, fact('a', genres: ['Drama'])), isTrue);
+    final now = DateTime(2026, 12, 29);
+    final fresh = rule.withDays(7).matcherWith(now: now);
+    expect(fresh(fact('a', added: DateTime(2026, 12, 23))), isTrue);
+    expect(fresh(fact('a', added: DateTime(2026, 12, 21))), isFalse);
+    expect(fresh(fact('a')), isFalse);
+    final running = rule.withStatus(LabelRuleStatus.continuing);
+    expect(fits(running, fact('a', series: true, status: LabelRuleStatus.continuing)), isTrue);
+    expect(fits(running, fact('a', series: true, status: LabelRuleStatus.ended)), isFalse);
+    expect(fits(running, fact('a')), isFalse, reason: 'a film is no show');
+  });
+
+  test('in one label and not in another', () {
+    final marks = {'kids': {'a', 'b'}, 'seen': {'b'}};
+    final rule = LabelRule().withLabels(['kids']).withNotLabels(['seen']);
+    final matches = rule.matcherWith(inLabel: (label) => marks[label] ?? const {});
+    expect([for (final id in ['a', 'b', 'c']) matches(fact(id))], [true, false, false]);
+    expect(LabelRule().withLabels(['gone']).matcherWith(inLabel: (_) => const {})(fact('a')), isFalse);
   });
 
   test('a rule that asks nothing lets nothing in', () {
@@ -140,6 +174,44 @@ void main() {
       final read = LabelBook.decode(book().encode());
       expect(read.label('scary')!.rule, rule);
       expect(read.label('scary'), book().label('scary'));
+    });
+
+    test('turned off, what was let in stays, and turned on again the filters decide', () {
+      final later = now.add(const Duration(seconds: 1)), last = now.add(const Duration(seconds: 2));
+      final marked = book().withMarks('scary', {
+        'out': LabelMark.removed,
+        'own': LabelMark.inside,
+        'left': LabelMark.cleared,
+      }, now);
+      final off = marked.filled('scary', rule, ['new', 'out', 'own', 'left', 'old'], later);
+      expect(off.label('scary')!.rule, isNull);
+      expect(off.label('scary')!.keptRule, rule);
+      expect({for (final entry in off.contents('scary')) entry.key}, {'new', 'own', 'left', 'old'});
+      expect(off.contents('scary').first.key, 'new');
+      final read = LabelBook.decode(off.encode());
+      expect(read.contents('scary'), hasLength(4));
+      expect(read.label('scary')!.keptRule, rule);
+
+      final on = off.filling('scary', rule, last);
+      expect(on.label('scary')!.rule, rule);
+      expect(on.label('scary')!.keptRule, isNull);
+      expect(on.contents('scary').single.key, 'own', reason: 'only what was put in by hand');
+      expect(on.mark('scary', 'out')?.state, LabelMark.removed);
+    });
+
+    test('turned off here and changed there: the filters that stand decide', () {
+      final off = book().filled('scary', rule, ['a', 'b'], now.add(const Duration(minutes: 1)));
+      final other = LabelRule().withScore(7);
+      final changed = book().withFields('scary', {LabelFields.rule: other.json}, now.add(const Duration(minutes: 5)));
+      for (final both in [off.merge(changed), changed.merge(off)]) {
+        expect(both.label('scary')!.rule, other);
+        expect(both.contents('scary'), isEmpty);
+        expect(both.labelsOf('a'), isEmpty);
+        expect(both.contains('scary', 'a'), isFalse);
+        // And turned off again only what those let in stays.
+        final again = both.filled('scary', other, ['b', 'c'], now.add(const Duration(minutes: 9)));
+        expect({for (final entry in again.contents('scary')) entry.key}, {'b', 'c'});
+      }
     });
 
     test('merged, the label that stays takes the filters over', () {
@@ -223,7 +295,7 @@ void main() {
       final rule = const LibraryFilterModel(
         genres: {'Horror': true, 'Comedy': false},
         itemFilters: {ItemFilter.isunplayed: true},
-        years: {1984: true, 1980: true},
+        years: {1984: true, 1980: true, 1981: true},
         minCommunityRating: 7,
         minCriticRating: 60,
       ).toLabelRule(shown: ['shows'], libraries: libraries);
@@ -231,7 +303,7 @@ void main() {
       expect(rule.libraries, isEmpty);
       expect(rule.genres, ['Horror']);
       expect(rule.watched, LabelRuleWatched.unwatched);
-      expect((rule.from, rule.to), (1980, 1984));
+      expect(rule.years, [(1980, 1981), (1984, 1984)]);
       expect((rule.score, rule.critics), (7, 60));
     });
 
@@ -243,8 +315,11 @@ void main() {
 
     test('nothing on is no rule, and what a label cannot keep is told', () {
       expect(const LibraryFilterModel().toLabelRule(shown: ['films'], libraries: libraries).isEmpty, isTrue);
-      expect(const LibraryFilterModel(nameStartsWith: 'A').hasMoreThanLabelRule, isTrue);
-      expect(const LibraryFilterModel(labels: {'x': true}).hasMoreThanLabelRule, isTrue);
+      expect(const LibraryFilterModel(nameStartsWith: 'A').hasMoreThanLabelRule(), isTrue);
+      const labelled = LibraryFilterModel(labels: {'x': true});
+      expect(labelled.hasMoreThanLabelRule(), isTrue, reason: 'one that fills itself');
+      expect(labelled.hasMoreThanLabelRule(byHand: {'x'}), isFalse);
+      expect(labelled.toLabelRule(shown: ['films'], libraries: libraries, byHand: {'x'}).labels, ['x']);
       expect(const LibraryFilterModel(sortingOption: SortingOptions.communityRating).labelSort, LabelSort.rating);
       expect(
         const LibraryFilterModel(

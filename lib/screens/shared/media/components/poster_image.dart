@@ -45,6 +45,9 @@ class PosterImage extends ConsumerStatefulWidget {
   final Function(ItemBaseModel newItem)? onItemUpdated;
   final Function(ItemBaseModel oldItem)? onItemRemoved;
   final Function(Function() action, ItemBaseModel item)? onPressed;
+
+  /// In place of the item's own menu.
+  final VoidCallback? onOptions;
   final List<jelly.ImageType>? imagePriority;
   final Function(bool focus)? onFocusChanged;
 
@@ -66,6 +69,7 @@ class PosterImage extends ConsumerStatefulWidget {
     this.excludeActions = const {},
     this.otherActions = const [],
     this.onPressed,
+    this.onOptions,
     this.onUserDataChanged,
     this.imagePriority,
     this.onFocusChanged,
@@ -93,6 +97,16 @@ class PosterImage extends ConsumerStatefulWidget {
       if (image != null) return image;
     }
 
+    return null;
+  }
+
+  /// The poster the pointer or the selection is on, on the page in front, and
+  /// where it stands.
+  static (BuildContext, ItemBaseModel)? pointedAt() {
+    for (final state in [_PosterImageState._underPointer, _PosterImageState._selected]) {
+      if (state == null || !state.mounted || !(ModalRoute.of(state.context)?.isCurrent ?? true)) continue;
+      return (state.context, state.poster);
+    }
     return null;
   }
 
@@ -129,6 +143,10 @@ class _PosterImageState extends ConsumerState<PosterImage> {
   bool _hovered = false;
   bool _focused = false;
   bool _highlighted = false;
+
+  /// The poster under the pointer and the one with the selection, for the
+  /// keys that go by that; see [PosterImage.pointedAt].
+  static _PosterImageState? _underPointer, _selected;
 
   /// What a wide card plays its preview on; see [CardPreview].
   final PreviewSelection _selection = PreviewSelection();
@@ -180,6 +198,16 @@ class _PosterImageState extends ConsumerState<PosterImage> {
     _selection
       ..hovered = _hovered
       ..focused = _focused;
+    if (_hovered) {
+      _underPointer = this;
+    } else if (identical(_underPointer, this)) {
+      _underPointer = null;
+    }
+    if (_focused) {
+      _selected = this;
+    } else if (identical(_selected, this)) {
+      _selected = null;
+    }
     final highlighted = _hovered || _focused;
     if (highlighted == _highlighted) return;
     _highlighted = highlighted;
@@ -242,8 +270,9 @@ class _PosterImageState extends ConsumerState<PosterImage> {
         _updateHighlight();
         onFocusChanged?.call(focused);
       },
-      onLongPress: () => _showBottomSheet(context, ref),
-      onSecondaryTapDown: (details) => _showContextMenu(context, ref),
+      onLongPress: widget.onOptions ?? () => _showBottomSheet(context, ref),
+      onSecondaryTapDown: (details) =>
+          widget.onOptions != null ? widget.onOptions!() : _showContextMenu(context, ref),
       // Two decorated boxes rather than a container given both: it builds
       // these same two, around a padding of nothing.
       child: DecoratedBox(
@@ -309,7 +338,7 @@ class _PosterImageState extends ConsumerState<PosterImage> {
           ),
       ],
       focusedOverlays: [
-        if (AdaptiveLayout.inputDeviceOf(context) == InputDevice.pointer) ...[
+        if (AdaptiveLayout.inputDeviceOf(context) == InputDevice.pointer && widget.onOptions == null) ...[
           //  Play Button
           if (poster.playAble)
             Align(

@@ -371,6 +371,7 @@ class LibraryEntry {
   LibraryEntry._(this.id, this.data, Map<String, dynamic> fields, LibraryTerms terms)
     : name = fields['n'] is String ? fields['n'] as String : '',
       type = fields['t'] is String ? fields['t'] as String : null,
+      status = fields['st'] is String ? fields['st'] as String : null,
       isFolder = fields['f'] == 1,
       serverSortName = fields['sn'] is String
           ? fields['sn'] as String
@@ -439,6 +440,9 @@ class LibraryEntry {
 
   /// The server's kind of thing: "Movie", "Series".
   final String? type;
+
+  /// Of a show: "Continuing" or "Ended".
+  final String? status;
   final bool isFolder;
   final String? serverSortName;
   final String? originalTitle;

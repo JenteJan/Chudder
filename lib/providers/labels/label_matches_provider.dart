@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:chudder/jellyfin/jellyfin_open_api.swagger.dart';
 import 'package:chudder/models/item_base_model.dart';
 import 'package:chudder/models/items/item_shared_models.dart';
+import 'package:chudder/models/labels/label_book.dart';
 import 'package:chudder/models/labels/label_contents.dart';
 import 'package:chudder/models/labels/label_rule.dart';
 import 'package:chudder/models/labels/media_label.dart';
@@ -85,6 +86,7 @@ LabelFact labelFactOf(LibraryList list, LibraryEntry entry, Ref ref) {
     name: entry.name,
     sortName: entry.nameKey.sortName,
     series: entry.type == 'Series',
+    status: LabelFact.statusOf(entry.status),
     year: entry.year,
     runTime: ticks == null ? null : Duration(microseconds: ticks ~/ 10),
     score: entry.communityRating,
@@ -123,6 +125,9 @@ class LabelMatcher extends Notifier<LabelMatches> {
   static const firstPage = 60;
   static const pageSize = 200;
 
+  /// How many titles are asked for by name in one go.
+  static const _named = 100;
+
   /// And at most when what is here is asked for again.
   static const _mostAgain = 1000;
 
@@ -141,6 +146,26 @@ class LabelMatcher extends Notifier<LabelMatches> {
   static const _hearDelay = Duration(milliseconds: 400);
 
   late bool Function(LabelFact title) _matches;
+
+  /// The day [_matches] counts back from.
+  String? _judged;
+
+  bool get _asksLabels => query.rule.labels.isNotEmpty || query.rule.notLabels.isNotEmpty;
+
+  void _judge() {
+    final now = clock.now();
+    _judged = labelDay(now);
+    _matches = query.rule.matcherWith(inLabel: ref.read(labelsProvider).titlesIn, now: now);
+  }
+
+  /// "In the last week" is another week every day.
+  void _countDays() {
+    if (query.rule.days == null || _judged == labelDay(clock.now())) return;
+    _judge();
+    _kept.clear();
+    _pages == null ? _changed() : _askSoon();
+  }
+
   int _run = 0;
   bool _asleep = false;
   bool _stale = false;
@@ -168,7 +193,22 @@ class LabelMatcher extends Notifier<LabelMatches> {
     ref.watch(labelsOwnerProvider);
     ref.watch(settledOfflineProvider);
     final libraries = ref.watch(labelLibrariesProvider);
-    _matches = query.rule.matcher;
+    _judge();
+    // What is put in a label the filters ask about, or taken out of it.
+    if (_asksLabels) {
+      ref.listen(labelsProvider.select((book) => _Titles(book, [...query.rule.labels, ...query.rule.notLabels])), (_, _) {
+        _judge();
+        _kept.clear();
+        if (_pages == null) return _changed();
+        // What is here goes by it at once; what may come in is asked for.
+        if (!state.loading) {
+          final titles = state.titles.where(_matches).toList();
+          final gone = state.titles.length - titles.length;
+          _set(LabelMatches(titles: titles, more: state.more, failed: state.failed, total: state.total - gone));
+        }
+        _askSoon();
+      });
+    }
     _pages = null;
     _paging = null;
     _turn = Future.value();
@@ -186,6 +226,7 @@ class LabelMatcher extends Notifier<LabelMatches> {
     ref.onCancel(() => _asleep = true);
     ref.onResume(() {
       _asleep = false;
+      _countDays();
       if (_staleThere) _askSoon();
       if (_stale) _changed();
     });
@@ -294,6 +335,7 @@ class LabelMatcher extends Notifier<LabelMatches> {
   /// Brought up to date with the rest of Home.
   Future<void> refreshRow() async {
     if (_first?.isActive ?? false) return;
+    _countDays();
     if (_stays) return;
     if (_pages != null || state.failed) return _load(again: true);
     for (final library in _wanted()) {
@@ -394,8 +436,22 @@ class LabelMatcher extends Notifier<LabelMatches> {
     // Offline for a moment says nothing about what is on the server.
     if (inOfflineBlip(ref)) throw StateError('no connection');
     final offline = ref.read(settledOfflineProvider);
-    final from = rule.from, to = rule.to, score = rule.score, critics = rule.critics;
     final now = DateTime.now().year;
+    // The titles of a small label are asked for by name; those of a large one
+    // are looked for among all that come.
+    final named = offline || rule.labels.isEmpty
+        ? null
+        : {for (final label in rule.labels) ...ref.read(labelsProvider).titlesIn(label)}.toList();
+    // Nor is a film ever still being made.
+    if ((named != null && named.isEmpty) || (rule.status != null && rule.series == false)) {
+      _pages = const {};
+      return _set(const LabelMatches());
+    }
+    final ids = named != null && named.length <= _named ? named : null;
+    final rest = rule
+        .unasked(labelsAsked: ids != null)
+        ?.matcherWith(inLabel: ref.read(labelsProvider).titlesIn, now: clock.now());
+    final since = rule.days == null ? null : clock.now().subtract(Duration(days: rule.days!));
     final found = <LabelFact>[];
     final read = <String?, ({int read, int total})>{};
     await Future.wait([
@@ -414,18 +470,27 @@ class LabelMatcher extends Notifier<LabelMatches> {
                 parentId: offline ? null : library,
                 recursive: true,
                 includeItemTypes: [
-                  if (rule.series != true) BaseItemKind.movie,
+                  if (rule.series != true && rule.status == null) BaseItemKind.movie,
                   if (rule.series != false) BaseItemKind.series,
                 ],
                 genres: rule.genres.isEmpty ? null : rule.genres,
                 tags: rule.tags.isEmpty ? null : rule.tags,
                 studios: rule.studios.isEmpty ? null : rule.studios,
                 officialRatings: rule.ages.isEmpty ? null : rule.ages,
-                years: from == null && to == null
+                years: rule.years.isEmpty
                     ? null
-                    : [for (var year = from ?? 1900; year <= (to ?? now + 1); year++) year],
-                minCommunityRating: score,
-                minCriticRating: critics,
+                    : [
+                        for (final (from, to) in rule.years)
+                          for (var year = from ?? 1900; year <= (to ?? now + 1); year++) year,
+                      ],
+                seriesStatus: switch (rule.status) {
+                  LabelRuleStatus.continuing => const [SeriesStatus.continuing],
+                  LabelRuleStatus.ended => const [SeriesStatus.ended],
+                  null => null,
+                },
+                ids: ids,
+                minCommunityRating: rule.score,
+                minCriticRating: rule.critics,
                 isFavorite: rule.favourite ? true : null,
                 filters: switch (rule.watched) {
                   LabelRuleWatched.unwatched => const [ItemFilter.isunplayed],
@@ -434,7 +499,7 @@ class LabelMatcher extends Notifier<LabelMatches> {
                   null => null,
                 },
                 searchTerm: rule.text.isEmpty ? null : rule.text,
-                sortBy: switch (query.sort) {
+                sortBy: switch (since == null ? query.sort : LabelSort.added) {
                   LabelSort.name => const [ItemSortBy.sortname],
                   LabelSort.newest => const [ItemSortBy.productionyear, ItemSortBy.premieredate, ItemSortBy.sortname],
                   LabelSort.shortest => const [ItemSortBy.runtime, ItemSortBy.sortname],
@@ -444,7 +509,7 @@ class LabelMatcher extends Notifier<LabelMatches> {
                   LabelSort.added || LabelSort.daily => const [ItemSortBy.datecreated, ItemSortBy.sortname],
                 },
                 sortOrder: [
-                  query.sort == LabelSort.name || query.sort == LabelSort.shortest
+                  since == null && (query.sort == LabelSort.name || query.sort == LabelSort.shortest)
                       ? SortOrder.ascending
                       : SortOrder.descending,
                 ],
@@ -461,9 +526,12 @@ class LabelMatcher extends Notifier<LabelMatches> {
           final titles = body.items.map(LabelFact.of);
           // The server knows no longest length, and the downloads know only
           // some of the filters.
-          found.addAll(offline ? titles.where(_matches) : titles.where(_short));
+          found.addAll(titles.where(offline ? _matches : rest ?? (_) => true));
           final got = (page?.read ?? 0) + body.items.length;
-          final whole = offline || body.items.length < limit;
+          // The newest come first: past the first one too old there are no more.
+          final last = body.items.lastOrNull?.overview.dateAdded;
+          final past = since != null && last != null && last.isBefore(since);
+          final whole = offline || past || body.items.length < limit;
           read[library] = (read: got, total: whole ? got : (body.totalRecordCount ?? got));
         }(),
     ]);
@@ -477,13 +545,7 @@ class LabelMatcher extends Notifier<LabelMatches> {
     if (query.row && query.sort == LabelSort.daily) _drawn = labelDay(clock.now());
     final total = read.values.fold(0, (sum, page) => sum + page.total);
     final more = read.values.any((page) => page.read < page.total);
-    _set(LabelMatches(titles: titles, more: more, total: more && rule.minutes == null ? total : titles.length));
-  }
-
-  bool _short(LabelFact title) {
-    final minutes = query.rule.minutes, length = title.runTime;
-    return minutes == null ||
-        (length != null && length > Duration.zero && length <= Duration(minutes: minutes, seconds: 59));
+    _set(LabelMatches(titles: titles, more: more, total: more && rest == null ? total : titles.length));
   }
 
   /// Something was watched or marked. The libraries in memory say so
@@ -566,6 +628,8 @@ final labelsByRuleProvider = FutureProvider.autoDispose.family<Set<String>, Stri
     labelsProvider.select((book) => _Rules({for (final label in book.labels) label.id: ?label.rule})),
   );
   if (rules.byLabel.isEmpty) return const {};
+  final asked = {for (final rule in rules.byLabel.values) ...rule.labels, for (final rule in rules.byLabel.values) ...rule.notLabels};
+  if (asked.isNotEmpty) ref.watch(labelsProvider.select((book) => _Titles(book, asked.toList())));
   listenToUserData(ref, (update) {
     if (update.byId.containsKey(item)) ref.invalidateSelf();
   });
@@ -576,7 +640,7 @@ final labelsByRuleProvider = FutureProvider.autoDispose.family<Set<String>, Stri
   return {
     for (final MapEntry(key: label, value: rule) in rules.byLabel.entries)
       if (rule.libraries.isEmpty || library == null || rule.libraries.contains(library))
-        if (rule.matcher(title)) label,
+        if (rule.matcherWith(inLabel: ref.read(labelsProvider).titlesIn, now: clock.now())(title)) label,
   };
 });
 
@@ -630,6 +694,21 @@ class _Facts {
       }
     }
   }
+}
+
+/// What was put in [labels] by hand; equal while that is the same.
+class _Titles {
+  _Titles(LabelBook book, List<String> labels) : _in = [for (final label in labels) book.titlesIn(label)];
+
+  final List<Set<String>> _in;
+
+  static const _equality = ListEquality<Set<String>>(SetEquality<String>());
+
+  @override
+  bool operator ==(Object other) => other is _Titles && _equality.equals(_in, other._in);
+
+  @override
+  int get hashCode => _equality.hash(_in);
 }
 
 class _Rules {

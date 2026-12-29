@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:chudder/models/settings/client_settings_model.dart';
 import 'package:chudder/providers/settings/client_settings_provider.dart';
+import 'package:chudder/screens/labels/label_keys.dart';
 import 'package:chudder/screens/settings/widgets/key_listener.dart';
 import 'package:chudder/screens/settings/widgets/settings_label_divider.dart';
 import 'package:chudder/screens/settings/widgets/settings_list_group.dart';
@@ -44,7 +45,32 @@ List<Widget> buildClientSettingsShortCuts(
             ],
           ),
         ),
-      )
+      ),
+      // Fixed, for the poster pointed at: named here to be found.
+      for (final (key, what) in [
+        (LabelKeys.later, context.localized.labelKeyLater),
+        (LabelKeys.labels, context.localized.labelKeyLabels),
+      ])
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(what, style: Theme.of(context).textTheme.titleMedium),
+                    Text(context.localized.labelKeysTitle, style: Theme.of(context).textTheme.bodySmall),
+                  ],
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                child: Text(key.keyLabel, style: Theme.of(context).textTheme.titleMedium),
+              ),
+            ],
+          ),
+        ),
     ],
   );
 }

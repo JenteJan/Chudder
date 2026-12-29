@@ -35,19 +35,20 @@ class _Library {
   final List<ItemSortBy> sorts = [];
   bool down = false;
 
-  void add(int from, int to, {bool played = false, int minutes = 90}) {
+  void add(int from, int to, {bool played = false, int minutes = 90, DateTime? added}) {
     for (var i = from; i < to; i++) {
-      films['f$i'] = film('f$i', played: played, minutes: minutes);
+      films['f$i'] = film('f$i', played: played, minutes: minutes, added: added);
     }
   }
 }
 
-BaseItemDto film(String id, {String? name, bool played = false, int year = 2000, int minutes = 90, String? tmdb}) =>
+BaseItemDto film(String id, {String? name, bool played = false, int year = 2000, int minutes = 90, String? tmdb, DateTime? added}) =>
     BaseItemDto(
       id: id,
       name: name ?? 'Film $id',
       type: BaseItemKind.movie,
       productionYear: year,
+      dateCreated: added,
       runTimeTicks: minutes * 60 * 10000000,
       providerIds: {'Tmdb': ?tmdb},
       userData: UserItemDataDto(played: played, key: id, itemId: id),
@@ -226,6 +227,68 @@ void main() {
     await matcher(id).more();
     expect(matches(id).titles, hasLength(10));
     expect(matches(id).more, isFalse);
+  });
+
+  test('in another label: asked for by name, and what comes in there comes in here', () async {
+    library.add(0, 400);
+    final kids = labels.create('Kinderen');
+    labels.setItems(kids, ['f1', 'f2'], inside: true);
+    final id = await shown(rule: LabelRule().withLabels([kids]));
+    expect(ids(whole(id)).toSet(), {'f1', 'f2'});
+    expect(library.pages, isEmpty, reason: 'only those are asked for');
+    labels.setItems(kids, ['f3'], inside: true);
+    await settle(2200);
+    expect(ids(whole(id)).toSet(), {'f1', 'f2', 'f3'});
+    labels.setItems(kids, ['f1', 'f2', 'f3'], inside: false);
+    await settle(2200);
+    expect(matches(id).titles, isEmpty);
+    expect(matches(id).loading, isFalse);
+  });
+
+  test('not in another label', () async {
+    library.add(0, 10);
+    final kids = labels.create('Kinderen');
+    labels.setItems(kids, ['f1'], inside: true);
+    final id = await shown(rule: LabelRule().withNotLabels([kids]));
+    expect(matches(id).titles, hasLength(9));
+    labels.setItems(kids, ['f2'], inside: true);
+    await settle(2200);
+    expect(ids(whole(id)), isNot(contains('f2')));
+  });
+
+  test('added lately: the newest first, and no further than the first too old', () async {
+    final now = DateTime.now();
+    library
+      ..add(0, 3, added: now.subtract(const Duration(days: 2)))
+      ..add(3, 900, added: now.subtract(const Duration(days: 60)));
+    final id = await shown(rule: LabelRule().withDays(7));
+    expect(library.sorts.first, ItemSortBy.datecreated);
+    expect(matches(id).titles, hasLength(3));
+    expect(matches(id).more, isFalse);
+    expect(library.pages, hasLength(1));
+  });
+
+  test('turned off, all of it stays, also what no longer fits', () async {
+    library.add(0, 300);
+    final id = await shown();
+    final all = await matcher(id).whole();
+    labels.stopFilling(id, unwatched, [for (final title in all.titles) title.id]);
+    nowPlayed('f1');
+    await settle();
+    expect(labels.state.contents(id), hasLength(300));
+    labels.setRule(id, unwatched);
+    expect(labels.state.contents(id), isEmpty);
+    await settle(500);
+    expect(matches(id).titles.map((title) => title.id), isNot(contains('f1')));
+  });
+
+  test('emptied, and put back', () {
+    labels.setItems(kWatchLaterId, ['f1', 'f2'], inside: true);
+    final undo = labels.empty(kWatchLaterId);
+    expect(labels.state.contents(kWatchLaterId), isEmpty);
+    expect(labels.state.takenOut(kWatchLaterId), isEmpty, reason: 'filters may let them in later');
+    undo();
+    expect(labels.state.contents(kWatchLaterId), hasLength(2));
   });
 
   test('no answer is told, and asked again once there is a connection', () async {

@@ -7,10 +7,13 @@ import 'package:iconsax_plus/iconsax_plus.dart';
 import 'package:chudder/models/item_base_model.dart';
 import 'package:chudder/models/labels/label_book.dart';
 import 'package:chudder/models/labels/label_contents.dart';
+import 'package:chudder/models/labels/label_rule.dart';
 import 'package:chudder/models/labels/media_label.dart';
+import 'package:chudder/providers/connectivity_provider.dart';
 import 'package:chudder/providers/labels/label_matches_provider.dart';
 import 'package:chudder/providers/labels/label_items_provider.dart';
 import 'package:chudder/providers/labels/labels_provider.dart';
+import 'package:chudder/providers/settled_offline_provider.dart';
 import 'package:chudder/routes/auto_router.gr.dart';
 import 'package:chudder/screens/arrange/home_row_menu.dart';
 import 'package:chudder/screens/labels/label_picker.dart';
@@ -169,6 +172,86 @@ Future<bool> deleteLabel(BuildContext context, MediaLabel label) async {
     onActionPressed: remote ? null : () => labels.restore(label.id),
   );
   return true;
+}
+
+/// The labels whose titles are being looked up to be left in them.
+final _stopping = <String>{};
+
+/// Turns off the filters [rule] of [label], and leaves in it what they let in
+/// now. When not all of that can be known - away from the server only the
+/// downloads are - they stay on, and [rule] is what they are. Changed
+/// meanwhile, here or on another device, that change stands.
+Future<void> stopFilling(ActionSite site, MediaLabel label, LabelRule rule, {required bool remote}) async {
+  if (!_stopping.add(label.id)) return;
+  try {
+    await _stopFilling(site, label, rule, remote: remote);
+  } finally {
+    _stopping.remove(label.id);
+  }
+}
+
+Future<void> _stopFilling(ActionSite site, MediaLabel label, LabelRule rule, {required bool remote}) async {
+  final labels = site.container.read(labelsProvider.notifier);
+  LabelRule? current() => site.container.read(labelsProvider).label(label.id)?.rule;
+  bool away() => site.container.read(offlineStateProvider) || site.container.read(settledOfflineProvider);
+  final asked = current();
+  if (asked == null) return;
+  var known = !away();
+  final name = label.titleIn(site.l10n);
+  final query = labelMatchesProvider(labelQueryOf(label, rule));
+  final hold = site.container.listen(query, (_, _) {});
+  var matches = const LabelMatches();
+  try {
+    if (known) matches = await site.container.read(query.notifier).whole();
+  } catch (_) {
+    known = false;
+  } finally {
+    hold.close();
+  }
+  if (current() != asked) return;
+  if (!known || away() || matches.failed || matches.loading || matches.more) {
+    labels.setRule(label.id, rule);
+    site.snack(site.l10n.labelStopFailed(name));
+    return;
+  }
+  final newest = [...matches.titles]
+    ..sort((a, b) => (b.added?.millisecondsSinceEpoch ?? 0).compareTo(a.added?.millisecondsSinceEpoch ?? 0));
+  labels.stopFilling(label.id, rule, [for (final title in newest) title.id]);
+  FladderSnack.show(
+    site.l10n.labelStopped(
+      name,
+      site.l10n.labelTitleCount(site.container.read(labelsProvider).contents(label.id).length),
+    ),
+    context: site.context,
+    tag: LabelScope,
+    actionLabel: remote ? null : site.l10n.labelUndo,
+    onActionPressed: remote ? null : () => labels.setRule(label.id, rule),
+  );
+}
+
+/// Takes everything out of [label]. With a way back, but for a remote, which
+/// is asked first.
+Future<void> emptyLabel(BuildContext context, MediaLabel label) async {
+  final site = ActionSite.of(context);
+  final name = label.titleIn(site.l10n);
+  final remote = AdaptiveLayout.inputDeviceOf(context) == InputDevice.dPad;
+  if (remote &&
+      !await showLookConfirm(
+        context,
+        title: site.l10n.labelEmptyTitle(name),
+        message: site.l10n.labelEmptyBody,
+        confirmLabel: site.l10n.labelEmptyOut,
+      )) {
+    return;
+  }
+  final undo = site.container.read(labelsProvider.notifier).empty(label.id);
+  FladderSnack.show(
+    site.l10n.labelEmptied(name),
+    context: site.context,
+    tag: LabelScope,
+    actionLabel: remote ? null : site.l10n.labelUndo,
+    onActionPressed: remote ? null : undo,
+  );
 }
 
 /// The labels in an item's menu: Watch later with its tick, the list of all

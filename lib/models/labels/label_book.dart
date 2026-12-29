@@ -79,13 +79,17 @@ class LabelMark {
   /// Neither put in nor taken out any more: the label's filters decide.
   static const cleared = 3;
 
+  /// Left in by the label's filters when those were turned off: gone again
+  /// once they are back on and do not let it in.
+  static const kept = 4;
+
   final int at;
   final int state;
 
   /// What a later version keeps with it, as it came.
   final List<Object?> rest;
 
-  bool get isIn => state == inside || state == insideAgain;
+  bool get isIn => state == inside || state == insideAgain || state == kept;
 
   bool beats(LabelMark? other) => other == null || at > other.at || (at == other.at && state > other.state);
 
@@ -158,7 +162,14 @@ class LabelBook {
 
   static final _views = Expando<List<MediaLabel>>();
   static final _orders = Expando<List<MapEntry<String, LabelMark>>>();
-  static final _indexes = Expando<Map<String, Set<String>>>();
+  static final _ordersFilled = Expando<List<MapEntry<String, LabelMark>>>();
+  static final _indexes = Expando<(Object, Map<String, Set<String>>)>();
+
+  /// Whether [label] fills itself. What its filters left in it when they were
+  /// turned off does not count then, also when two devices, one of which
+  /// turned them off and the other of which changed them, came together.
+  bool _fills(String label) => records[label]?[LabelFields.rule]?.value != null;
+  static bool _in(LabelMark mark, {required bool fills}) => mark.isIn && !(fills && mark.state == LabelMark.kept);
 
   /// The labels there are, Watch later first and then as they were made.
   List<MediaLabel> get labels => _views[records] ??= [
@@ -216,12 +227,18 @@ class LabelBook {
   List<MapEntry<String, LabelMark>> contents(String label) {
     final entries = marks[label];
     if (entries == null) return const [];
-    return _orders[entries] ??= entries.entries.where((entry) => entry.value.isIn).toList()
+    final fills = _fills(label);
+    return (fills ? _ordersFilled : _orders)[entries] ??=
+        entries.entries.where((entry) => _in(entry.value, fills: fills)).toList()
       ..sort((a, b) {
         final newest = b.value.at.compareTo(a.value.at);
         return newest != 0 ? newest : a.key.compareTo(b.key);
       });
   }
+
+  /// The titles put in [label] by hand, also when that has become part of
+  /// another one since.
+  Set<String> titlesIn(String label) => {for (final entry in contents(_target(label))) entry.key};
 
   /// What was taken out of [label] by hand, though its filters let it in; the
   /// last one first.
@@ -233,20 +250,25 @@ class LabelBook {
 
   /// What was done by hand with [item] in [label], if anything.
   LabelMark? mark(String label, String item) => switch (marks[label]?[item]) {
-    final mark? when mark.state != LabelMark.cleared => mark,
+    final mark? when mark.state != LabelMark.cleared && (mark.state != LabelMark.kept || !_fills(label)) => mark,
     _ => null,
   };
 
   bool contains(String label, String item) => mark(label, item)?.isIn ?? false;
 
   /// The labels [item] has, looked up in one table for all titles together.
-  Set<String> labelsOf(String item) => (_indexes[marks] ??= _index())[item] ?? const {};
+  Set<String> labelsOf(String item) {
+    var index = _indexes[marks];
+    if (index == null || !identical(index.$1, records)) index = _indexes[marks] = (records, _index());
+    return index.$2[item] ?? const {};
+  }
 
   Map<String, Set<String>> _index() {
     final index = <String, Set<String>>{};
     marks.forEach((label, entries) {
+      final fills = _fills(label);
       entries.forEach((item, mark) {
-        if (mark.isIn) (index[item] ??= {}).add(label);
+        if (_in(mark, fills: fills)) (index[item] ??= {}).add(label);
       });
     });
     return index;
@@ -288,6 +310,35 @@ class LabelBook {
         },
       },
     );
+  }
+
+  /// [label] fills itself by [rule] from now on. What its filters had left in
+  /// it when they were turned off is theirs to decide again.
+  LabelBook filling(String label, LabelRule rule, DateTime now) =>
+      withFields(label, {LabelFields.rule: rule.json, LabelFields.keptRule: null}, now).withMarks(label, {
+        for (final MapEntry(key: item, value: mark) in (marks[label] ?? const {}).entries)
+          if (mark.state == LabelMark.kept) item: LabelMark.cleared,
+      }, now);
+
+  /// [label] no longer fills itself by [rule], which is remembered. [titles],
+  /// all it let in and the first of them on top, stay in it.
+  LabelBook filled(String label, LabelRule rule, Iterable<String> titles, DateTime now) {
+    final states = {
+      for (final title in titles)
+        if (switch (marks[label]?[title]?.state) {
+          null || LabelMark.cleared || LabelMark.kept => true,
+          _ => false,
+        })
+          title: LabelMark.kept,
+    };
+    // Left from an earlier time, and not let in any more.
+    (marks[label] ?? const <String, LabelMark>{}).forEach((title, mark) {
+      if (mark.state == LabelMark.kept) states.putIfAbsent(title, () => LabelMark.cleared);
+    });
+    return withFields(label, {
+      LabelFields.rule: null,
+      LabelFields.keptRule: rule.json,
+    }, now).withMarks(label, states, now);
   }
 
   /// What [more] says of titles, where that is more than was known.

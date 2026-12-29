@@ -12,6 +12,8 @@ import 'package:flutter_test/flutter_test.dart';
 /// placeholders.
 const _sameInDutch = {
   'arrangeChipHome',
+  'tag',
+  'labelSpoken',
   'arrangeGenres',
   'labelSortHomeIs',
   'labelsTitle',

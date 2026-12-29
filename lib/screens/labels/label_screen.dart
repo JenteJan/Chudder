@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'package:auto_route/auto_route.dart';
+import 'package:chopper/chopper.dart' show Response;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:iconsax_plus/iconsax_plus.dart';
 
@@ -18,10 +19,12 @@ import 'package:chudder/providers/labels/label_items_provider.dart';
 import 'package:chudder/providers/labels/label_matches_provider.dart';
 import 'package:chudder/providers/labels/labels_provider.dart';
 import 'package:chudder/providers/settled_offline_provider.dart';
+import 'package:chudder/providers/user_provider.dart';
 import 'package:chudder/routes/auto_router.gr.dart';
 import 'package:chudder/screens/details_screens/components/overview_header.dart';
 import 'package:chudder/screens/labels/label_actions.dart';
 import 'package:chudder/screens/labels/label_editor.dart';
+import 'package:chudder/screens/labels/label_picker.dart';
 import 'package:chudder/screens/labels/label_rule_editor.dart';
 import 'package:chudder/screens/labels/label_text.dart';
 import 'package:chudder/screens/shared/add_titles/add_titles_dialog.dart';
@@ -37,12 +40,15 @@ import 'package:chudder/theme/button_look.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:chudder/util/focus_provider.dart';
 import 'package:chudder/util/item_base_model/play_item_helpers.dart';
+import 'package:chudder/util/list_extensions.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/widgets/shared/empty_state.dart';
 import 'package:chudder/widgets/shared/enum_selection.dart';
 import 'package:chudder/widgets/shared/item_actions.dart';
 import 'package:chudder/widgets/shared/look_button.dart';
 import 'package:chudder/widgets/shared/look_choice_chips.dart';
+import 'package:chudder/widgets/shared/look_icon_button.dart';
+import 'package:chudder/widgets/shared/look_panel.dart';
 import 'package:chudder/widgets/shared/look_spinner.dart';
 import 'package:chudder/widgets/shared/scroll_when_short.dart';
 import 'package:chudder/widgets/shared/size_select.dart';
@@ -69,13 +75,22 @@ class _LabelScreenState extends ConsumerState<LabelScreen> {
   List<ItemBaseModel> _picks = const [];
 
   /// Kept from one turn to the next: only the top changes then.
-  final _grid = KeptWidget<(List<ItemBaseModel>, bool?)>();
+  final _grid = KeptWidget<(List<ItemBaseModel>, bool?, Set<String>?)>();
   final _watchedGrid = KeptWidget<List<ItemBaseModel>>();
 
   /// Films or shows alone; null for both.
   bool? _series;
 
   bool _showWatched = false;
+
+  /// Those chosen, while several are being chosen to do something with.
+  Set<String>? _chosen;
+
+  void _toggle(ItemBaseModel item) => setState(() {
+    final id = LabelTarget.of(item)?.id ?? item.id;
+    final chosen = _chosen ?? const {};
+    _chosen = chosen.contains(id) ? chosen.difference({id}) : {...chosen, id};
+  });
 
   LabelView get _view => (id: widget.labelId, row: false);
 
@@ -170,7 +185,8 @@ class _LabelScreenState extends ConsumerState<LabelScreen> {
         ),
     ];
 
-    return LabelScope(
+    final remote = AdaptiveLayout.inputDeviceOf(context) == InputDevice.dPad;
+    final page = LabelScope(
       id: label.id,
       child: DetailScaffold(
         label: label.title(context),
@@ -200,13 +216,29 @@ class _LabelScreenState extends ConsumerState<LabelScreen> {
           onEdit: () => showLabelEditor(context, label),
         ),
         slivers: (context, padding) => [
+          if (_chosen != null && remote)
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: padding.copyWith(top: 12),
+                child: Text(
+                  '${context.localized.selectedCount(_chosenOf(shown).length)}. ${context.localized.labelChooseRemote}',
+                  style: Theme.of(context).textTheme.titleSmall,
+                ),
+              ),
+            ),
           if (shown.isNotEmpty)
             SliverPadding(
               padding: padding,
-              sliver: _grid.of((
-                contents.items,
-                series,
-              ), () => SliverPosterGrid(posters: shown, type: FladderItemType.movie)),
+              sliver: _grid.of(
+                (contents.items, series, _chosen),
+                () => SliverPosterGrid(
+                  posters: shown,
+                  type: FladderItemType.movie,
+                  selected: _chosen,
+                  onPressed: _chosen == null ? null : (_, item) => _toggle(item),
+                  onOptions: _chosen == null ? null : () => showItemActions(context, _chosenActions(contents, shown)),
+                ),
+              ),
             ),
           if (contents.more && !contents.loading && !contents.failed)
             // Built once the end of the grid comes near.
@@ -236,10 +268,112 @@ class _LabelScreenState extends ConsumerState<LabelScreen> {
                 ),
               ),
           ],
-          const SliverToBoxAdapter(child: SizedBox(height: 48)),
+          SliverToBoxAdapter(child: SizedBox(height: _chosen == null ? 48 : 128)),
         ],
       ),
     );
+    final chosen = _chosen;
+    // Back puts the choosing away first.
+    return PopScope(
+      canPop: chosen == null,
+      onPopInvokedWithResult: (popped, _) {
+        if (!popped) setState(() => _chosen = null);
+      },
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          page,
+          if (chosen != null && !remote)
+            Align(
+              alignment: Alignment.bottomCenter,
+              child: _ChosenBar(count: _chosenOf(shown).length, actions: _chosenActions(contents, shown)),
+            ),
+        ],
+      ),
+    );
+  }
+
+  List<ItemBaseModel> _chosenOf(List<ItemBaseModel> shown) => [
+    for (final item in shown)
+      if (_chosen?.contains(LabelTarget.of(item)?.id ?? item.id) ?? false) item,
+  ];
+
+  /// What can be done with those chosen: in a bar under the page, and on a
+  /// remote behind a held OK.
+  List<ItemAction> _chosenActions(LabelContents contents, List<ItemBaseModel> shown) {
+    final l10n = context.localized;
+    final items = _chosenOf(shown);
+    final none = items.isEmpty;
+    final watched = !none && items.every((item) => item.userData.played);
+    final favourite = !none && items.every((item) => item.userData.isFavourite);
+    final all = items.length == shown.length;
+    return [
+      ItemActionButton(
+        icon: const Icon(IconsaxPlusLinear.tag),
+        label: Text(l10n.labelsTitle),
+        action: none
+            ? null
+            : () => showLabelPickerFor(context, items.map(LabelTarget.of).nonNulls.toList()),
+      ),
+      ItemActionButton(
+        icon: const Icon(IconsaxPlusLinear.tag_cross),
+        label: Text(l10n.labelTakeOut),
+        action: none ? null : () => _takeOut(contents.label, items),
+      ),
+      ItemActionButton(
+        icon: Icon(watched ? IconsaxPlusLinear.eye_slash : IconsaxPlusLinear.eye),
+        label: Text(watched ? l10n.markAsUnwatched : l10n.markAsWatched),
+        action: none ? null : () => _each(items, (user, id) => user.markAsPlayed(!watched, id)),
+      ),
+      ItemActionButton(
+        icon: Icon(favourite ? IconsaxPlusBold.heart : IconsaxPlusLinear.heart),
+        label: Text(favourite ? l10n.removeAsFavorite : l10n.addAsFavorite),
+        action: none ? null : () => _each(items, (user, id) => user.setAsFavorite(!favourite, id)),
+      ),
+      ItemActionButton(
+        icon: Icon(all ? IconsaxPlusLinear.minus_square : IconsaxPlusLinear.tick_square),
+        label: Text(all ? l10n.clearSelection : l10n.selectAll),
+        action: () => setState(() => _chosen = all ? {} : LabelTitles.idsOf(shown).toSet()),
+      ),
+      ItemActionButton(
+        icon: const Icon(LookCloseButton.glyph),
+        label: Text(l10n.done),
+        action: () => setState(() => _chosen = null),
+      ),
+    ];
+  }
+
+  void _takeOut(MediaLabel label, List<ItemBaseModel> items) {
+    final undo = setAllLabelled(
+      ProviderScope.containerOf(context, listen: false),
+      label.id,
+      items.map(LabelTarget.of).nonNulls.toList(),
+      inside: false,
+    );
+    final remote = AdaptiveLayout.inputDeviceOf(context) == InputDevice.dPad;
+    setState(() => _chosen = null);
+    FladderSnack.show(
+      context.localized.labelRemovedFrom(label.title(context)),
+      context: context,
+      tag: LabelScope,
+      actionLabel: remote ? null : context.localized.labelUndo,
+      onActionPressed: remote ? null : undo,
+    );
+  }
+
+  /// A few at a time; one the server refuses does not stop the rest.
+  Future<void> _each(List<ItemBaseModel> items, Future<Object?> Function(User user, String id) change) async {
+    final user = ref.read(userProvider.notifier);
+    final failed = context.localized.somethingWentWrong;
+    final went = await items.mapConcurrent(4, (item) async {
+      try {
+        final answer = await change(user, item.id);
+        return answer is! Response || answer.isSuccessful;
+      } catch (_) {
+        return false;
+      }
+    });
+    if (went.contains(false) && mounted) FladderSnack.show(failed, context: context);
   }
 
   /// Plays what is shown of it mixed, the titles the server still has among
@@ -341,6 +475,12 @@ class _LabelScreenState extends ConsumerState<LabelScreen> {
         label: Text(context.localized.labelEdit),
         action: () => showLabelEditor(this.context, label),
       ),
+      if (contents.items.isNotEmpty)
+        ItemActionButton(
+          icon: const Icon(IconsaxPlusLinear.tick_square),
+          label: Text(context.localized.labelChoose),
+          action: () => setState(() => _chosen = {}),
+        ),
       ...labelPlaceActions(this.context, ref, label.id),
       if (!label.isWatchLater)
         ItemActionButton(
@@ -359,6 +499,12 @@ class _LabelScreenState extends ConsumerState<LabelScreen> {
         label: Text(context.localized.labelsMine),
         action: () => this.context.router.push(const LabelsRoute()),
       ),
+      if (label.rule == null && contents.marked > 0)
+        ItemActionButton(
+          icon: const Icon(IconsaxPlusLinear.broom),
+          label: Text(context.localized.labelEmptyOut),
+          action: () => emptyLabel(this.context, label),
+        ),
       if (!label.isWatchLater)
         ItemActionButton(
           icon: const Icon(IconsaxPlusLinear.trash),
@@ -500,19 +646,58 @@ class _Head extends StatelessWidget {
   }
 }
 
+/// How many titles are chosen, and what can be done with them.
+class _ChosenBar extends StatelessWidget {
+  const _ChosenBar({required this.count, required this.actions});
+
+  final int count;
+  final List<ItemAction> actions;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: EdgeInsets.fromLTRB(12, 12, 12, 12 + MediaQuery.paddingOf(context).bottom),
+    child: LookPanel(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Flexible(
+            child: Padding(
+              padding: const EdgeInsetsDirectional.only(start: 12, end: 8),
+              child: Text(
+                context.localized.selectedCount(count),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: Theme.of(context).textTheme.titleSmall,
+              ),
+            ),
+          ),
+          for (final action in actions.whereType<ItemActionButton>())
+            LookIconButton(
+              icon: action.icon!,
+              tooltip: (action.label as Text).data,
+              onTap: action.action == null ? null : () => action.action!(),
+            ),
+        ],
+      ),
+    ),
+  );
+}
+
 /// The filters of a label that fills itself, each opening its own choices.
-class _RuleChips extends StatelessWidget {
+class _RuleChips extends ConsumerWidget {
   const _RuleChips({required this.label, required this.rule});
 
   final MediaLabel label;
   final LabelRule rule;
 
   @override
-  Widget build(BuildContext context) => Wrap(
+  Widget build(BuildContext context, WidgetRef ref) => Wrap(
     spacing: 8,
     runSpacing: 8,
     children: [
-      for (final MapEntry(key: part, value: asked) in rule.parts(context.localized).entries)
+      for (final MapEntry(key: part, value: asked)
+          in rule.parts(context.localized, ref.watch(labelsProvider).names(context.localized)).entries)
         LookChip(
           key: ValueKey(part),
           selected: true,

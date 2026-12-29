@@ -194,7 +194,7 @@ class LabelContents {
     final byHand = <String, LabelFact>{};
     for (final fact in matches.titles) {
       final mark = marks[fact.id];
-      if (mark == null || mark.state == LabelMark.cleared) {
+      if (mark == null || mark.state == LabelMark.cleared || mark.state == LabelMark.kept) {
         put(fact, matched, fact.added?.millisecondsSinceEpoch ?? 0);
       } else if (mark.isIn) {
         byHand[fact.id] = fact;

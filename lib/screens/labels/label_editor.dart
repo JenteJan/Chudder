@@ -71,6 +71,9 @@ class _Draft {
   bool onHome = true;
   bool hideWatched = false;
   LabelRule? rule;
+
+  /// The filters it had until those were turned off here.
+  LabelRule? kept;
   LabelSort sort = LabelSort.added;
   String? note;
 
@@ -146,6 +149,37 @@ class _LabelEditorState extends ConsumerState<_LabelEditor> {
           onChanged: (rule) => setState(() => draft.rule = rule.isEmpty ? null : rule),
         );
 
+  /// Its titles are being looked up, to be left in it.
+  bool _stopping = false;
+
+  /// Whether it fills itself. On without filters to go back to, those are
+  /// chosen first; off, what is in it now stays.
+  Future<void> _fill(MediaLabel? label, bool on) async {
+    if (label == null) {
+      if (!on) {
+        setState(() {
+          draft.kept = draft.rule;
+          draft.rule = null;
+        });
+      } else if (draft.kept case final kept?) {
+        setState(() => draft.rule = kept);
+      } else {
+        _filters(null);
+      }
+      return;
+    }
+    if (!on) {
+      if (_stopping) return;
+      setState(() => _stopping = true);
+      final remote = AdaptiveLayout.inputDeviceOf(context) == InputDevice.dPad;
+      await stopFilling(ActionSite.of(context), label, label.rule!, remote: remote);
+      if (mounted) setState(() => _stopping = false);
+      return;
+    }
+    if (label.keptRule case final kept?) return _labels.setRule(label.id, kept);
+    _filters(label);
+  }
+
   /// Everything goes to the label that has the name already.
   void _merge(MediaLabel into) {
     final site = ActionSite.of(context);
@@ -168,6 +202,7 @@ class _LabelEditorState extends ConsumerState<_LabelEditor> {
     final onHome = label == null ? draft.onHome : ref.watch(homeRowsProvider).shows(key);
     final inBar = label != null && ref.watch(barArrangementProvider(kind)).shows(key);
     final rule = label == null ? draft.rule : label.rule;
+    final kept = label == null ? draft.kept : label.keptRule;
     final hides = label == null ? draft.hideWatched : label.watched == LabelWatched.hide;
     final device = AdaptiveLayout.inputDeviceOf(context);
     final fresh = id == null;
@@ -205,14 +240,25 @@ class _LabelEditorState extends ConsumerState<_LabelEditor> {
                   leading: const Icon(IconsaxPlusLinear.tag),
                   onTap: () => _merge(taken),
                 ),
-              if (id != kWatchLaterId)
+              if (id != kWatchLaterId) ...[
                 LookActionRow(
-                  title: l10n.labelFilters,
-                  subtitle: rule?.describe(l10n) ?? l10n.labelFiltersNone,
-                  leading: Icon(rule == null ? IconsaxPlusLinear.filter : IconsaxPlusBold.filter),
-                  chevron: true,
-                  onTap: () => _filters(label),
+                  title: l10n.labelFillsTitle,
+                  subtitle: rule != null
+                      ? l10n.labelFillsOn
+                      : (kept == null ? l10n.labelFillsOff : l10n.labelFillsKept(kept.describe(l10n, book.names(l10n)))),
+                  leading: const Icon(IconsaxPlusLinear.flash_1),
+                  trailing: LookStateMark(kind: LookMarkKind.toggle, value: rule != null && !_stopping),
+                  onTap: () => _fill(label, rule == null),
                 ),
+                if (rule != null && !_stopping)
+                  LookActionRow(
+                    title: l10n.labelFilters,
+                    subtitle: rule.describe(l10n, book.names(l10n)),
+                    leading: const Icon(IconsaxPlusLinear.filter),
+                    chevron: true,
+                    onTap: () => _filters(label),
+                  ),
+              ],
               if (draft.note case final note?)
                 Padding(
                   padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),

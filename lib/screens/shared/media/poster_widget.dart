@@ -1,10 +1,14 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:iconsax_plus/iconsax_plus.dart';
 
 import 'package:chudder/jellyfin/jellyfin_open_api.enums.swagger.dart' as jelly;
 import 'package:chudder/models/item_base_model.dart';
+import 'package:chudder/models/labels/label_contents.dart';
+import 'package:chudder/providers/labels/labels_provider.dart';
+import 'package:chudder/screens/labels/label_text.dart';
 import 'package:chudder/models/items/album_model.dart';
 import 'package:chudder/models/items/artist_model.dart';
 import 'package:chudder/models/items/item_shared_models.dart';
@@ -35,6 +39,9 @@ class PosterWidget extends ConsumerStatefulWidget {
   final Function(ItemBaseModel newItem)? onItemUpdated;
   final Function(ItemBaseModel oldItem)? onItemRemoved;
   final Function(VoidCallback action, ItemBaseModel item)? onPressed;
+
+  /// In place of the item's own menu, while several are being chosen.
+  final VoidCallback? onOptions;
   final List<jelly.ImageType>? imagePriority;
   final Function(bool focus)? onFocusChanged;
   final bool showSyncStatus;
@@ -63,6 +70,7 @@ class PosterWidget extends ConsumerStatefulWidget {
     this.onItemUpdated,
     this.onItemRemoved,
     this.onPressed,
+    this.onOptions,
     this.imagePriority,
     this.onFocusChanged,
     this.showSyncStatus = false,
@@ -123,6 +131,7 @@ class _PosterWidgetState extends ConsumerState<PosterWidget> {
       onItemRemoved: onItemRemoved,
       onItemUpdated: onItemUpdated,
       onPressed: onPressed,
+      onOptions: widget.onOptions,
       imagePriority: imagePriority,
       onFocusChanged: onFocusChanged,
       onHighlightChanged: (value) => _highlight.value = value,
@@ -236,7 +245,22 @@ class _PosterWidgetState extends ConsumerState<PosterWidget> {
     final shaped = aspectRatio == null ? card : AspectRatio(aspectRatio: aspectRatio!, child: card);
     // A card with its title on the picture lifts whole; one with a caption
     // under it has already lifted its picture, above.
-    return showText ? shaped : FocusScale(highlight: _highlight, child: shaped);
+    final whole = showText ? shaped : FocusScale(highlight: _highlight, child: shaped);
+    // Looked up only for who has it read out: a grid has a hundred of these.
+    if (!SemanticsBinding.instance.semanticsEnabled) return whole;
+    final target = LabelTarget.of(poster);
+    if (target == null) return whole;
+    // Wrapped with or without labels: a card that moved in the tree as its
+    // last one went would lose the selection.
+    final labels = ref.watch(labelsOfItemProvider(target.id));
+    final spoken = Semantics(
+      hint: labels.isEmpty
+          ? null
+          : context.localized.labelSpoken(labels.map((label) => label.title(context)).join(', ')),
+      child: whole,
+    );
+    // One stop, that opens it - unless a caller brought a control along.
+    return subTitle == null ? MergeSemantics(child: spoken) : spoken;
   }
 }
 
