@@ -1,7 +1,9 @@
+import 'dart:math';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import 'package:auto_route/auto_route.dart';
-import 'package:clock/clock.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:iconsax_plus/iconsax_plus.dart';
 
@@ -26,11 +28,14 @@ import 'package:chudder/screens/shared/add_titles/add_titles_dialog.dart';
 import 'package:chudder/models/title_goal.dart';
 import 'package:chudder/screens/shared/detail_scaffold.dart';
 import 'package:chudder/screens/shared/fladder_notification_overlay.dart';
-import 'package:chudder/screens/shared/look_style.dart';
 import 'package:chudder/screens/shared/media/components/media_play_button.dart';
+import 'package:chudder/screens/shared/media/components/page_dots.dart';
+import 'package:chudder/screens/shared/media/detailed_banner.dart' show kDetailedBannerInterval;
 import 'package:chudder/screens/shared/media/poster_grid.dart';
+import 'package:chudder/screens/shared/media/turns_by_itself.dart';
 import 'package:chudder/theme/button_look.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
+import 'package:chudder/util/focus_provider.dart';
 import 'package:chudder/util/item_base_model/play_item_helpers.dart';
 import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/widgets/shared/empty_state.dart';
@@ -40,9 +45,10 @@ import 'package:chudder/widgets/shared/look_button.dart';
 import 'package:chudder/widgets/shared/look_choice_chips.dart';
 import 'package:chudder/widgets/shared/look_spinner.dart';
 import 'package:chudder/widgets/shared/scroll_when_short.dart';
+import 'package:chudder/widgets/shared/size_select.dart';
 import 'package:chudder/widgets/shared/subtle_icon_button.dart';
 
-/// Everything in one label, with something from it to watch today on top.
+/// Everything in one label, with its titles going by on top, one at a time.
 @RoutePage()
 class LabelScreen extends ConsumerStatefulWidget {
   const LabelScreen({@PathParam('labelId') required this.labelId, super.key});
@@ -56,8 +62,15 @@ class LabelScreen extends ConsumerStatefulWidget {
 class _LabelScreenState extends ConsumerState<LabelScreen> {
   late final LabelItems _pool = ref.read(labelItemsProvider.notifier);
 
-  /// The title on top once another one was asked for.
+  /// The title on top, and the order they go by in: another one every visit.
   String? _pick;
+  final int _seed = Random().nextInt(1 << 30);
+  LabelContents? _pickedFrom;
+  List<ItemBaseModel> _picks = const [];
+
+  /// Kept from one turn to the next: only the top changes then.
+  final _grid = KeptWidget<(List<ItemBaseModel>, bool?)>();
+  final _watchedGrid = KeptWidget<List<ItemBaseModel>>();
 
   /// Films or shows alone; null for both.
   bool? _series;
@@ -119,13 +132,27 @@ class _LabelScreenState extends ConsumerState<LabelScreen> {
     }
 
     final label = contents.label;
-    final picks = contents.picks(clock.now());
+    if (!identical(contents, _pickedFrom)) {
+      _pickedFrom = contents;
+      _picks = contents.picks(_seed);
+    }
+    final picks = _picks;
     final pick = picks.where((item) => item.id == _pick).firstOrNull ?? picks.firstOrNull;
     final both = contents.mixed;
     final series = both ? _series : null;
     final shown = series == null ? contents.items : LabelTitles.ofKind(contents.items, series: series);
     final empty = !contents.loading && !contents.failed && contents.items.isEmpty && contents.watched.isEmpty;
+    // As on a show's own page: everything in it, mixed.
+    final shuffle = SubtleIconButton(
+      icon: IconsaxPlusLinear.shuffle,
+      tooltip: context.localized.audioPlayerShuffle,
+      autoFocus: picks.length > 1 && AdaptiveLayout.inputDeviceOf(context) == InputDevice.dPad,
+      onTap: shown.length > 1 || shown.firstOrNull?.type == FladderItemType.series
+          ? () => _shuffle(contents, series)
+          : null,
+    );
     final actions = [
+      if (pick == null && !empty) shuffle,
       LookButton(
         role: empty ? LookRole.primary : LookRole.secondary,
         autofocus: empty && AdaptiveLayout.inputDeviceOf(context) == InputDevice.dPad,
@@ -155,7 +182,9 @@ class _LabelScreenState extends ConsumerState<LabelScreen> {
           contents: contents,
           // With nothing in it they stand where the titles would.
           actions: empty ? const [] : actions,
+          picks: picks,
           pick: pick,
+          shuffle: shuffle,
           padding: padding,
           series: series,
           kinds: both,
@@ -163,12 +192,7 @@ class _LabelScreenState extends ConsumerState<LabelScreen> {
               ? contents.marked - contents.watched.length
               : shown.length,
           onSeries: (value) => setState(() => _series = value),
-          onOther: picks.length < 2
-              ? null
-              : () => setState(() {
-                  final at = picks.indexWhere((item) => item.id == pick?.id);
-                  _pick = picks[(at + 1) % picks.length].id;
-                }),
+          onPick: (item) => setState(() => _pick = item.id),
           onSort: (chip) => _sort(chip, label),
           onHomeSort: label.rule == null || !ref.watch(homeRowsProvider).shows('${HomeRowKeys.label}${label.id}')
               ? null
@@ -179,7 +203,10 @@ class _LabelScreenState extends ConsumerState<LabelScreen> {
           if (shown.isNotEmpty)
             SliverPadding(
               padding: padding,
-              sliver: SliverPosterGrid(posters: shown, type: FladderItemType.movie),
+              sliver: _grid.of((
+                contents.items,
+                series,
+              ), () => SliverPosterGrid(posters: shown, type: FladderItemType.movie)),
             ),
           if (contents.more && !contents.loading && !contents.failed)
             // Built once the end of the grid comes near.
@@ -203,12 +230,37 @@ class _LabelScreenState extends ConsumerState<LabelScreen> {
             if (_showWatched)
               SliverPadding(
                 padding: padding,
-                sliver: SliverPosterGrid(posters: contents.watched, type: FladderItemType.movie),
+                sliver: _watchedGrid.of(
+                  contents.watched,
+                  () => SliverPosterGrid(posters: contents.watched, type: FladderItemType.movie),
+                ),
               ),
           ],
           const SliverToBoxAdapter(child: SizedBox(height: 48)),
         ],
       ),
+    );
+  }
+
+  /// Plays what is shown of it mixed, the titles the server still has among
+  /// them.
+  Future<void> _shuffle(LabelContents contents, bool? series) {
+    List<ItemBaseModel> of(LabelContents contents) => [
+      ...series == null ? contents.items : LabelTitles.ofKind(contents.items, series: series),
+    ];
+    final label = contents.label;
+    final rule = label.rule;
+    return of(contents).playLibraryItems(
+      context,
+      ref,
+      shuffle: true,
+      loadAll: !contents.more || rule == null
+          ? null
+          : () async {
+              await ref.read(labelMatchesProvider(labelQueryOf(label, rule)).notifier).whole();
+              final all = mounted ? ref.read(labelContentsProvider(_view)) : null;
+              return of(all ?? contents);
+            },
     );
   }
 
@@ -318,19 +370,21 @@ class _LabelScreenState extends ConsumerState<LabelScreen> {
   }
 }
 
-/// The top of the page: the label, the title for today over its picture, and
+/// The top of the page: the label, one of its titles over its picture, and
 /// how the grid under it is laid out.
 class _Head extends StatelessWidget {
   const _Head({
     required this.contents,
     required this.actions,
+    required this.picks,
     required this.pick,
+    required this.shuffle,
     required this.padding,
     required this.kinds,
     required this.series,
     required this.count,
     required this.onSeries,
-    required this.onOther,
+    required this.onPick,
     required this.onSort,
     required this.onHomeSort,
     required this.onEdit,
@@ -338,13 +392,15 @@ class _Head extends StatelessWidget {
 
   final LabelContents contents;
   final List<Widget> actions;
+  final List<ItemBaseModel> picks;
   final ItemBaseModel? pick;
+  final Widget shuffle;
   final EdgeInsets padding;
   final bool kinds;
   final bool? series;
   final int count;
   final ValueChanged<bool?> onSeries;
-  final VoidCallback? onOther;
+  final ValueChanged<ItemBaseModel> onPick;
 
   /// Told where the chip is: with a mouse the orders hang off it.
   final ValueChanged<BuildContext> onSort;
@@ -389,7 +445,14 @@ class _Head extends StatelessWidget {
               child: _RuleChips(label: label, rule: rule),
             ),
           if (actions.isNotEmpty) ...[const SizedBox(height: 12), Wrap(spacing: 8, runSpacing: 8, children: actions)],
-          if (pick != null) ...[DetailArtworkGap(share: phone ? 0.35 : 0.12), _Pick(item: pick, onOther: onOther)],
+          if (pick != null)
+            _Pick(
+              gap: DetailArtworkGap(share: phone ? 0.35 : 0.12),
+              items: picks,
+              item: pick,
+              shuffle: shuffle,
+              onPick: onPick,
+            ),
           const SizedBox(height: 20),
           if (contents.marked > 0)
             ScrollWhenShort(
@@ -466,66 +529,165 @@ class _RuleChips extends StatelessWidget {
   );
 }
 
-/// The title for today: what it is, to play it, and to be offered another.
-class _Pick extends ConsumerWidget {
-  const _Pick({required this.item, required this.onOther});
+/// The label's titles going by over their pictures, one at a time: what it
+/// is, to play it, and the whole label mixed.
+class _Pick extends ConsumerStatefulWidget {
+  const _Pick({
+    required this.gap,
+    required this.items,
+    required this.item,
+    required this.shuffle,
+    required this.onPick,
+  });
 
+  /// Where the picture is clear.
+  final Widget gap;
+  final List<ItemBaseModel> items;
   final ItemBaseModel item;
-  final VoidCallback? onOther;
+  final Widget shuffle;
+  final ValueChanged<ItemBaseModel> onPick;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_Pick> createState() => _PickState();
+}
+
+class _PickState extends ConsumerState<_Pick> {
+  /// The selection is on a button that is about the title shown: it stays.
+  bool _chosen = false;
+
+  int get _at => widget.items.indexWhere((item) => item.id == widget.item.id);
+
+  void _step(int by) => widget.onPick(widget.items[(_at + by) % widget.items.length]);
+
+  @override
+  Widget build(BuildContext context) {
+    final item = widget.item;
     final theme = Theme.of(context);
     final phone = AdaptiveLayout.viewSizeOf(context) == ViewSize.phone;
+    final turns = widget.items.length > 1;
     final overview = item.overview;
-    return Column(
-      crossAxisAlignment: phone ? CrossAxisAlignment.center : CrossAxisAlignment.start,
-      spacing: 8,
-      children: [
-        Text(context.localized.labelForToday, style: theme.textTheme.titleSmall),
-        Text(
-          item.name,
-          maxLines: 2,
-          overflow: TextOverflow.ellipsis,
-          textAlign: phone ? TextAlign.center : TextAlign.start,
-          style: theme.textTheme.headlineLarge?.copyWith(fontWeight: FontWeight.bold),
-        ),
-        MetadataLabels(
-          productionYear: overview.productionYear?.toString(),
-          runTime: item.type == FladderItemType.series ? null : overview.runTime,
-          communityRating: overview.communityRating,
-          alignment: phone ? WrapAlignment.center : WrapAlignment.start,
-        ),
-        Wrap(
+    final name = theme.textTheme.headlineLarge?.copyWith(fontWeight: FontWeight.bold);
+    final line = MediaQuery.textScalerOf(context).scale(name?.fontSize ?? 32) * (name?.height ?? 1.25);
+    return TurnsByItself(
+      current: item.id,
+      interval: kDetailedBannerInterval,
+      held: _chosen,
+      onTurn: turns ? () => _step(1) : null,
+      child: GestureDetector(
+        behavior: HitTestBehavior.translucent,
+        // A swipe across the picture is the next one, or the one before.
+        onHorizontalDragEnd: !turns
+            ? null
+            : (details) {
+                final velocity = details.primaryVelocity ?? 0;
+                if (velocity.abs() < 200) return;
+                _step((velocity < 0) == (Directionality.of(context) == TextDirection.ltr) ? 1 : -1);
+              },
+        child: Column(
+          crossAxisAlignment: phone ? CrossAxisAlignment.center : CrossAxisAlignment.start,
           spacing: 8,
-          runSpacing: 8,
-          alignment: phone ? WrapAlignment.center : WrapAlignment.start,
           children: [
-            MediaPlayButton(
-              item: item,
-              showRestartOption: false,
-              onPressed: (_) => item.play(context, ref),
-              onLongPressed: (_) => item.play(context, ref, showPlaybackOption: true),
-            ),
-            if (onOther != null)
-              LookButton(
-                role: LookRole.secondary,
-                height: lookActionHeight,
-                // On a phone the three only fit beside each other without it.
-                icon: phone ? null : const Icon(IconsaxPlusLinear.shuffle),
-                onTap: onOther,
-                child: Text(context.localized.labelSomethingElse),
+            widget.gap,
+            // As high for a short name as for a long one: the grid under it
+            // stays where it is as they go by.
+            SizedBox(
+              width: double.infinity,
+              height: line * 2 + 8 + 32,
+              child: AnimatedSwitcher(
+                duration: const Duration(milliseconds: 350),
+                layoutBuilder: (current, previous) => Stack(fit: StackFit.expand, children: [...previous, ?current]),
+                child: Column(
+                  key: ValueKey(item.id),
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  crossAxisAlignment: phone ? CrossAxisAlignment.center : CrossAxisAlignment.start,
+                  spacing: 8,
+                  children: [
+                    Flexible(
+                      child: Text(
+                        item.name,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        textAlign: phone ? TextAlign.center : TextAlign.start,
+                        style: name,
+                      ),
+                    ),
+                    MetadataLabels(
+                      productionYear: overview.productionYear?.toString(),
+                      runTime: item.type == FladderItemType.series ? null : overview.runTime,
+                      communityRating: overview.communityRating,
+                      alignment: phone ? WrapAlignment.center : WrapAlignment.start,
+                    ),
+                  ],
+                ),
               ),
-            SubtleIconButton(
-              icon: IconsaxPlusLinear.info_circle,
-              tooltip: context.localized.showDetails,
-              onTap: () => item.navigateTo(context),
             ),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              alignment: phone ? WrapAlignment.center : WrapAlignment.start,
+              children: [
+                _about(
+                  MediaPlayButton(
+                    item: item,
+                    showRestartOption: false,
+                    // On a remote the page opens on what goes for all of them.
+                    autoFocus: turns ? false : null,
+                    onPressed: (_) => item.play(context, ref),
+                    onLongPressed: (_) => item.play(context, ref, showPlaybackOption: true),
+                  ),
+                ),
+                widget.shuffle,
+                _about(
+                  SubtleIconButton(
+                    icon: IconsaxPlusLinear.info_circle,
+                    tooltip: context.localized.showDetails,
+                    onTap: () => item.navigateTo(context),
+                  ),
+                ),
+              ],
+            ),
+            if (turns)
+              // A remote turns them with left and right, and OK for the next.
+              _about(
+                FocusButton(
+                  borderRadius: BorderRadius.circular(12),
+                  onTap: AdaptiveLayout.inputDeviceOf(context) == InputDevice.dPad ? () => _step(1) : null,
+                  onKeyEvent: _onDotsKey,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 4),
+                    child: PageDots(
+                      count: widget.items.length,
+                      current: _at,
+                      color: theme.colorScheme.onSurface,
+                      onTap: (index) => widget.onPick(widget.items[index]),
+                    ),
+                  ),
+                ),
+              ),
           ],
         ),
-      ],
+      ),
     );
   }
+
+  KeyEventResult _onDotsKey(FocusNode node, KeyEvent event) {
+    final by = switch (event.logicalKey) {
+      LogicalKeyboardKey.arrowLeft => -1,
+      LogicalKeyboardKey.arrowRight => 1,
+      _ => 0,
+    };
+    // Off the first one to the left is the way to the side bar.
+    if (by == 0 || (by < 0 && _at == 0)) return KeyEventResult.ignored;
+    if (event is! KeyUpEvent) _step(by);
+    return KeyEventResult.handled;
+  }
+
+  Widget _about(Widget button) => Focus(
+    canRequestFocus: false,
+    skipTraversal: true,
+    onFocusChange: (focused) => setState(() => _chosen = focused),
+    child: button,
+  );
 }
 
 /// What is said under the grid, or in its place: still coming, not come, or

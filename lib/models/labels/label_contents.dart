@@ -402,23 +402,24 @@ class LabelContents {
     _ => const Duration(days: 999),
   };
 
-  static const _picks = 24;
+  static const _picks = 10;
 
-  /// The titles to put at the top today, the first one first: those not
-  /// watched yet, with a picture. Another order every day, the same one on
-  /// every device.
-  List<ItemBaseModel> picks(DateTime now) {
+  /// The titles to turn through at the top, mixed by [seed]: those not
+  /// watched yet, with a picture.
+  List<ItemBaseModel> picks(int seed) {
     final items = this.items;
     if (items is LabelTitles) {
       // Of thousands only as many as anybody asks for are looked at.
       final fresh = items.facts.where((fact) => !fact.played).toList();
       final from = fresh.isNotEmpty ? fresh : [...items.facts];
-      final place = {for (final fact in from) fact.id: labelDayPlace(fact.seed, now)};
+      final place = {for (final fact in from) fact.id: labelSeed('$seed', fact.seed)};
       from.sort((a, b) => place[a.id]!.compareTo(place[b.id]!));
       return from
-          .take(_picks)
+          // Some have no picture.
+          .take(_picks * 3)
           .map((fact) => fact.model())
           .where((item) => item.images?.backDrop?.isNotEmpty ?? false)
+          .take(_picks)
           .toList();
     }
     final fit = [
@@ -427,8 +428,9 @@ class LabelContents {
     ];
     final fresh = fit.where((item) => !item.userData.played).toList();
     final from = fresh.isNotEmpty ? fresh : fit;
-    final place = {for (final item in from) item.id: _dailyPlace(item.id, now)};
-    return from..sort((a, b) => place[a.id]!.compareTo(place[b.id]!));
+    final place = {for (final item in from) item.id: labelSeed('$seed', labelSeed(item.id))};
+    from.sort((a, b) => place[a.id]!.compareTo(place[b.id]!));
+    return from.take(_picks).toList();
   }
 
   static int _dailyPlace(String id, DateTime now) => labelDayPlace(labelSeed(id), now);

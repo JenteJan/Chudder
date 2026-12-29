@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:iconsax_plus/iconsax_plus.dart';
 
 import 'package:chudder/models/labels/label_contents.dart';
 import 'package:chudder/models/labels/media_label.dart';
@@ -18,6 +19,7 @@ import 'package:chudder/screens/labels/label_screen.dart';
 import 'package:chudder/screens/labels/labels_screen.dart';
 import 'package:chudder/screens/shared/media/components/media_play_button.dart';
 import 'package:chudder/screens/shared/media/components/poster_image.dart';
+import 'package:chudder/widgets/shared/subtle_icon_button.dart';
 import 'package:chudder/widgets/shared/look_action_row.dart';
 import 'package:chudder/widgets/shared/look_choice_row.dart';
 
@@ -48,7 +50,7 @@ void main() {
     await r.push(LabelRoute(labelId: kWatchLaterId));
     await r.settle();
     expect(find.byType(LabelScreen), findsOneWidget);
-    expect(_around<MediaPlayButton>(), isNotNull, reason: 'it opens on play');
+    expect(_around<SubtleIconButton>()?.icon, IconsaxPlusLinear.shuffle, reason: 'it opens on all of it, mixed');
 
     // Down: the row that lays out the grid, then the grid.
     for (var i = 0; i < 4 && _around<PosterImage>() == null; i++) {
