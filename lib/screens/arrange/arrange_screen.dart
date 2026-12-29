@@ -14,6 +14,7 @@ import 'package:chudder/providers/labels/label_items_provider.dart';
 import 'package:chudder/providers/settings/home_settings_provider.dart';
 import 'package:chudder/screens/arrange/arrange_preview.dart';
 import 'package:chudder/screens/arrange/arranged.dart';
+import 'package:chudder/screens/arrange/bar_editor.dart';
 import 'package:chudder/screens/home_screen.dart';
 import 'package:chudder/screens/labels/label_editor.dart';
 import 'package:chudder/screens/settings/client_sections/client_settings_continue.dart';
@@ -316,24 +317,28 @@ class _ArrangeScreenState extends ConsumerState<ArrangeScreen> {
       ),
     );
 
+    // A finger or a mouse has the bar itself in hand; a remote the list.
+    final byHand = _bar && phone && !remote;
     List<Widget> list() => [
-      for (final (index, (title, keys)) in groups.indexed)
-        if (keys.isNotEmpty) ...[
-          box(LookSectionLabel(title)),
-          if (locked != null && index == 0) box(_LockedRow(rowKey: locked, home: !_bar)),
-          SliverReorderableList(
-            itemCount: loose[index].length,
-            onReorderItem: (from, to) => _move(loose[index], from, to),
-            proxyDecorator: (child, _, _) => Material(
-              color: theme.colorScheme.surfaceContainerHighest,
-              borderRadius: BorderRadius.circular(16),
-              elevation: 6,
-              child: child,
+      if (byHand) box(const BarEditor(), top: 12),
+      if (!byHand)
+        for (final (index, (title, keys)) in groups.indexed)
+          if (keys.isNotEmpty) ...[
+            box(LookSectionLabel(title)),
+            if (locked != null && index == 0) box(_LockedRow(rowKey: locked, home: !_bar)),
+            SliverReorderableList(
+              itemCount: loose[index].length,
+              onReorderItem: (from, to) => _move(loose[index], from, to),
+              proxyDecorator: (child, _, _) => Material(
+                color: theme.colorScheme.surfaceContainerHighest,
+                borderRadius: BorderRadius.circular(16),
+                elevation: 6,
+                child: child,
+              ),
+              itemBuilder: (context, at) => row(loose[index][at], loose[index], at),
             ),
-            itemBuilder: (context, at) => row(loose[index][at], loose[index], at),
-          ),
-        ],
-      if (hidden.isNotEmpty) ...[
+          ],
+      if (hidden.isNotEmpty && !byHand) ...[
         box(
           LookSectionLabel(
             !_bar

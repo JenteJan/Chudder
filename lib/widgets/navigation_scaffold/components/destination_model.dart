@@ -38,10 +38,14 @@ class DestinationModel {
   /// What the entry offers when it is held or clicked with the other button.
   final List<ItemAction> Function(BuildContext context)? menu;
 
+  /// What holding it does instead of opening [menu].
+  final void Function(BuildContext context)? hold;
+
   DestinationModel({
     required this.tab,
     this.page,
     this.menu,
+    this.hold,
     required this.label,
     this.icon,
     this.selectedIcon,
@@ -107,8 +111,14 @@ class DestinationModel {
         focusNode: focusNode,
         badge: badge,
         onPressed: action,
-        onLongPress: menu == null ? null : () => showSideBarEntryMenu(context, menu!(context), title: label),
-        onSecondaryTapDown: menu == null
+        onLongPress: hold != null
+            ? () => hold!(context)
+            : menu == null
+            ? null
+            : () => showSideBarEntryMenu(context, menu!(context), title: label),
+        onSecondaryTapDown: hold != null
+            ? (_) => hold!(context)
+            : menu == null
             ? null
             : (details) => showSideBarEntryMenu(context, menu!(context), at: details.globalPosition),
         trailing: horizontal ? menu?.call(context) ?? const [] : const [],

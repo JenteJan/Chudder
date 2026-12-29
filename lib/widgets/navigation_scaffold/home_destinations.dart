@@ -7,6 +7,7 @@ import 'package:iconsax_plus/iconsax_plus.dart';
 
 import 'package:chudder/widgets/shared/item_actions.dart';
 import 'package:chudder/widgets/navigation_scaffold/components/navigation_items.dart';
+import 'package:chudder/screens/arrange/bar_editor.dart';
 import 'package:chudder/screens/arrange/arranged.dart';
 import 'package:chudder/providers/window_title_provider.dart';
 import 'package:chudder/providers/arrangement_provider.dart';
@@ -58,6 +59,10 @@ List<DestinationModel> buildHomeDestinations(
             .watch(barArrangementProvider(kind))
             .where((place) => place.shown && (kind == BarKind.phone || !BarKeys.underTabs(place.key)))
             .map((place) => place.key);
+  // Held in a phone's bar an entry opens the bar itself, to arrange on the
+  // spot, with what else there is to do with that entry.
+  void Function(BuildContext)? held([List<ItemAction> more = const []]) =>
+      kind == BarKind.phone ? (context) => showBarEditor(context, more: more) : null;
   DestinationModel? page(String key) {
     final look = placedLook(context, ref.watch, key, home: false);
     if (look == null || isMusicDashboardMode) return null;
@@ -69,6 +74,7 @@ List<DestinationModel> buildHomeDestinations(
       selectedIcon: Icon(look.boldIcon),
       action: () => openBarPage(context, ref, key),
       menu: (context) => barEntryActions(context, ref, key),
+      hold: held([if (key.startsWith(BarKeys.label)) editLabelAction(context, ref.read, key)]),
     );
   }
 
@@ -91,6 +97,7 @@ List<DestinationModel> buildHomeDestinations(
               route: const DashboardRoute(),
               action: () => navigateTab(e),
               menu: (context) => _homeActions(context, ref),
+              hold: held(_homeActions(context, ref, bar: false)),
             );
           case HomeTabs.search:
             // A tab like the others, with a stack of its own: what you open
@@ -98,6 +105,7 @@ List<DestinationModel> buildHomeDestinations(
             return DestinationModel(
               tab: e,
               menu: menu,
+              hold: held(),
               label: context.localized.navigationSearch,
               icon: Icon(e.icon),
               selectedIcon: Icon(e.selectedIcon),
@@ -107,6 +115,7 @@ List<DestinationModel> buildHomeDestinations(
             return DestinationModel(
               tab: e,
               menu: menu,
+              hold: held(),
               label: context.localized.navigationFavorites,
               icon: Icon(e.icon),
               selectedIcon: Icon(e.selectedIcon),
@@ -125,6 +134,7 @@ List<DestinationModel> buildHomeDestinations(
               return DestinationModel(
                 tab: e,
                 menu: menu,
+                hold: held(),
                 label: context.localized.discover,
                 icon: Icon(e.icon),
                 selectedIcon: Icon(e.selectedIcon),
@@ -147,6 +157,7 @@ List<DestinationModel> buildHomeDestinations(
               return DestinationModel(
                 tab: e,
                 menu: menu,
+                hold: held(),
                 label: context.localized.navigationSync,
                 icon: Icon(e.icon),
                 badge: Consumer(
@@ -185,6 +196,7 @@ List<DestinationModel> buildHomeDestinations(
               return DestinationModel(
                 tab: e,
                 menu: menu,
+                hold: held(),
                 label: context.localized.library(0),
                 icon: Icon(e.icon),
                 selectedIcon: Icon(e.selectedIcon),
@@ -205,7 +217,7 @@ List<DestinationModel> buildHomeDestinations(
 
 /// Home's own menu in the bar: which of the two it is, and where it and the
 /// bar are arranged.
-List<ItemAction> _homeActions(BuildContext context, WidgetRef ref) {
+List<ItemAction> _homeActions(BuildContext context, WidgetRef ref, {bool bar = true}) {
   final root = context.router.root;
   final music = ref.read(musicDashboardModeProvider);
   final mode = ref.read(musicDashboardModeProvider.notifier);
@@ -235,6 +247,6 @@ List<ItemAction> _homeActions(BuildContext context, WidgetRef ref) {
     ),
     ItemActionDivider(),
     arrangeAction(context),
-    arrangeAction(context, bar: true),
+    if (bar) arrangeAction(context, bar: true),
   ];
 }

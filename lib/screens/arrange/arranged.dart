@@ -13,6 +13,7 @@ import 'package:chudder/providers/labels/labels_provider.dart';
 import 'package:chudder/providers/settings/home_settings_provider.dart';
 import 'package:chudder/providers/views_provider.dart';
 import 'package:chudder/routes/auto_router.gr.dart';
+import 'package:chudder/screens/arrange/bar_editor.dart';
 import 'package:chudder/screens/home_screen.dart';
 import 'package:chudder/screens/labels/label_editor.dart';
 import 'package:chudder/screens/labels/label_text.dart';
@@ -20,7 +21,6 @@ import 'package:chudder/screens/shared/fladder_notification_overlay.dart';
 import 'package:chudder/util/action_site.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:chudder/util/localization_helper.dart';
-import 'package:chudder/widgets/shared/enum_selection.dart';
 import 'package:chudder/widgets/shared/item_actions.dart';
 
 /// What a row on Home or an entry of the bar is called, and its icon.
@@ -99,7 +99,7 @@ Future<void> putOnHome(BuildContext context, String key, bool shown, {bool say =
 }
 
 /// Puts [key] in this device's bar, or takes it out, and says so. A phone's
-/// bar that is full first asks which one makes room.
+/// bar that is full opens to choose which one makes room.
 Future<void> putInBar(BuildContext context, String key, bool shown, {bool say = true}) async {
   final site = ActionSite.of(context);
   final kind = barKindOf(context);
@@ -119,24 +119,7 @@ Future<void> putInBar(BuildContext context, String key, bool shown, {bool say = 
   }
 
   if (arrangement.showInBar(kind, key, shown)) return done();
-  final inIt = site.read(barArrangementProvider(kind)).where((place) => place.shown && canLeaveBar(place.key));
-  await showItemActions(
-    site.context,
-    [
-      for (final place in inIt)
-        if (placedLook(context, site.read, place.key, home: false) case final look?)
-          ItemActionButton(
-            icon: Icon(look.icon),
-            label: Text(look.name),
-            action: () {
-              arrangement.swapInBar(key, place.key);
-              done();
-            },
-          ),
-    ],
-    useIcons: true,
-    title: l10n.arrangeBarFull,
-  );
+  await showBarEditor(site.context, put: key);
 }
 
 /// Home stays where Back ends up, and Search the way to everything not in
@@ -167,24 +150,35 @@ ItemAction arrangeAction(BuildContext context, {bool bar = false}) {
           ? l10n.arrangeBar
           : l10n.arrangeSideBar,
     ),
-    action: () => router.push(ArrangeRoute(bar: bar)),
+    action: () => bar && phone && context.mounted ? showBarEditor(context) : router.push(ArrangeRoute(bar: bar)),
   );
 }
 
 /// What an entry of the bar offers wherever that bar is drawn.
 List<ItemAction> barEntryActions(BuildContext context, WidgetRef ref, String key) {
-  final l10n = context.localized;
-  final phone = barKindOf(context) == BarKind.phone;
   return [
-    if (canLeaveBar(key))
-      ItemActionButton(
-        icon: const Icon(IconsaxPlusLinear.minus_cirlce),
-        label: Text(phone ? l10n.arrangeOutOfBar : l10n.removeFromSideBar),
-        action: () => putInBar(context, key, false),
-      ),
+    if (canLeaveBar(key)) barPlaceAction(context, ref, key),
     if (key.startsWith(BarKeys.label)) editLabelAction(context, ref.read, key),
     arrangeAction(context, bar: true),
   ];
+}
+
+/// Puts [key] in this device's bar, or takes it out: a phone's drawer has
+/// entries that are not in the bar.
+ItemAction barPlaceAction(BuildContext context, WidgetRef ref, String key) {
+  final l10n = context.localized;
+  final kind = barKindOf(context);
+  final inBar = ref.read(barArrangementProvider(kind)).shows(key);
+  return ItemActionButton(
+    icon: Icon(inBar ? IconsaxPlusLinear.minus_cirlce : IconsaxPlusLinear.menu_1),
+    label: Text(switch ((kind == BarKind.phone, inBar)) {
+      (true, true) => l10n.arrangeOutOfBar,
+      (true, false) => l10n.arrangePutInBar,
+      (false, true) => l10n.removeFromSideBar,
+      (false, false) => l10n.addToSideBar,
+    }),
+    action: () => putInBar(context, key, !inBar),
+  );
 }
 
 /// Where a label shows, to change from its own menu: a row on Home, a place
@@ -193,25 +187,13 @@ List<ItemAction> labelPlaceActions(BuildContext context, WidgetRef ref, String i
   final l10n = context.localized;
   final key = '${HomeRowKeys.label}$id';
   final onHome = ref.read(homeRowsProvider).shows(key);
-  final kind = barKindOf(context);
-  final inBar = ref.read(barArrangementProvider(kind)).shows(key);
-  final phone = kind == BarKind.phone;
   return [
     ItemActionButton(
       icon: Icon(onHome ? IconsaxPlusBold.home_1 : IconsaxPlusLinear.home_1),
       label: Text(onHome ? l10n.arrangeOffHome : l10n.arrangePutOnHome),
       action: () => putOnHome(context, key, !onHome),
     ),
-    ItemActionButton(
-      icon: Icon(inBar ? IconsaxPlusLinear.minus_cirlce : IconsaxPlusLinear.menu_1),
-      label: Text(switch ((phone, inBar)) {
-        (true, true) => l10n.arrangeOutOfBar,
-        (true, false) => l10n.arrangePutInBar,
-        (false, true) => l10n.removeFromSideBar,
-        (false, false) => l10n.addToSideBar,
-      }),
-      action: () => putInBar(context, key, !inBar),
-    ),
+    barPlaceAction(context, ref, key),
   ];
 }
 

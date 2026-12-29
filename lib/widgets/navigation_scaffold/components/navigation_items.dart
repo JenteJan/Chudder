@@ -310,6 +310,7 @@ List<ItemAction> libraryShortcutActions(BuildContext context, WidgetRef ref, Vie
           icon: const Icon(IconsaxPlusLinear.refresh),
           action: () => showRefreshPopup(context, view.id, view.name),
         ),
+      if (barKindOf(context) == BarKind.phone) barPlaceAction(context, ref, '${BarKeys.library}${view.id}'),
       ItemActionButton(
         label: Text(context.localized.removeFromSideBar),
         icon: const Icon(IconsaxPlusLinear.minus_cirlce),
@@ -345,7 +346,13 @@ class LabelNavigationItem extends ConsumerWidget {
     final id = barKey.substring(2);
     final phone = barKindOf(context) == BarKind.phone;
     // In a phone's drawer every label is there: nothing to take out of it.
-    final actions = phone ? labelPlaceActions(context, ref, id) : barEntryActions(context, ref, barKey);
+    final actions = phone
+        ? [
+            ...labelPlaceActions(context, ref, id),
+            editLabelAction(context, ref.read, barKey),
+            arrangeAction(context, bar: true),
+          ]
+        : barEntryActions(context, ref, barKey);
     return CustomTooltip(
       tooltipContent: expandedSideBar
           ? null

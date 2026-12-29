@@ -15,12 +15,14 @@ import 'package:chudder/providers/settings/home_settings_provider.dart';
 import 'package:chudder/routes/auto_router.gr.dart';
 import 'package:chudder/routes/library_pages.dart';
 import 'package:chudder/screens/arrange/arrange_screen.dart';
+import 'package:chudder/screens/arrange/bar_editor.dart';
 import 'package:chudder/screens/arrange/home_row_menu.dart';
 import 'package:chudder/screens/labels/label_row.dart';
 import 'package:chudder/screens/labels/label_screen.dart';
 import 'package:chudder/screens/shared/media/poster_row.dart';
 import 'package:chudder/widgets/navigation_scaffold/components/navigation_button.dart';
 import 'package:chudder/widgets/shared/look_action_row.dart';
+import 'package:chudder/widgets/shared/look_choice_chips.dart';
 
 import 'harness/screen_app.dart';
 
@@ -168,11 +170,10 @@ void main() {
     await r.capture('arrange_bar');
     final kind = _kind(r);
     expect(_bar(r), isNot(contains('l:$id')));
-    await _tap(r, find.widgetWithText(LookActionRow, 'Halloween'));
-    if (_phone(r)) {
-      // Its menu, for a finger.
-      if (find.text('Put in the bar').evaluate().isNotEmpty) await _tap(r, find.text('Put in the bar'));
-    }
+    await _tap(
+      r,
+      _phone(r) ? find.widgetWithText(LookChip, 'Halloween') : find.widgetWithText(LookActionRow, 'Halloween'),
+    );
     expect(_bar(r), contains('l:$id'));
     for (final other in BarKind.values.where((other) => other != kind)) {
       expect(_shown(r.container.read(barArrangementProvider(other))), isNot(contains('l:$id')));
@@ -199,12 +200,53 @@ void main() {
     await r.push(ArrangeRoute(bar: true));
     await r.settle();
     await _tap(r, find.text('Halloween'));
-    expect(find.textContaining('The bar is full'), findsOneWidget);
+    expect(find.text('The bar is full. What should Halloween replace?'), findsOneWidget);
     await r.capture('arrange_bar_full');
-    await _tap(r, find.text('Favorites').last);
+    await _tap(r, find.descendant(of: find.byType(BarEditor), matching: find.text('Favorites')));
     expect(_bar(r), hasLength(kPhoneBarEntries));
     expect(_bar(r), contains('l:$id'));
     expect(_bar(r), isNot(contains('favorites')));
+  });
+
+  renderScreen('arrange: held in the bar', sizes: [ScreenSize.phone], (r) async {
+    await r.open('/dashboard');
+    final id = _filled(r, 'Halloween');
+    await r.settle();
+    await r.tester.longPress(_entry('Favorites'));
+    await r.settle();
+    await r.capture('bar_editor');
+    final before = _bar(r);
+    Finder inBar(String name) => find.descendant(of: find.byType(ReorderableList), matching: find.text(name));
+    await _tap(r, find.widgetWithText(LookChip, 'Halloween'));
+    expect(_bar(r), [...before, 'l:$id']);
+    await _tap(r, inBar('Favorites'));
+    expect(_bar(r), isNot(contains('favorites')), reason: 'a tap takes it out');
+    // The label dragged to the front.
+    final step = r.tester.getCenter(inBar('Search')) - r.tester.getCenter(find.descendant(of: find.byType(BarEditor), matching: find.text('Home')));
+    final drag = await r.tester.startGesture(r.tester.getCenter(inBar('Halloween')));
+    await r.tester.pump(const Duration(milliseconds: 50));
+    for (var i = 0; i < 12; i++) {
+      await drag.moveBy(step * -0.3);
+      await r.tester.pump(const Duration(milliseconds: 30));
+    }
+    await drag.up();
+    await r.settle();
+    expect(_bar(r).take(2), ['dashboard', 'l:$id']);
+    await r.capture('bar_editor_changed');
+    await _tap(r, find.text('Undo'));
+    expect(_bar(r), before);
+  });
+
+  renderScreen('arrange: Home held in the bar', sizes: [ScreenSize.phone], (r) async {
+    await r.open('/dashboard');
+    await r.settle();
+    await r.tester.longPress(_entry('Home').first);
+    await r.settle();
+    await r.capture('bar_editor_home');
+    expect(find.byType(BarEditor), findsOneWidget);
+    await _tap(r, find.widgetWithText(LookChip, 'Arrange Home'));
+    expect(find.byType(BarEditor), findsNothing);
+    expect(find.byType(ArrangeScreen), findsOneWidget);
   });
 
   renderScreen('arrange: dragging', sizes: [ScreenSize.phone, ScreenSize.desktop], (r) async {
