@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:chudder/screens/shared/look_style.dart';
 import 'package:chudder/theme.dart';
 import 'package:chudder/theme/button_look.dart';
+import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
 import 'package:chudder/widgets/shared/focus_ring.dart';
 
 class FlatButton extends StatefulWidget {
@@ -76,44 +77,65 @@ class _FlatButtonState extends State<FlatButton> {
     }
     final look = ButtonLookData.of(context);
     final radius = widget.borderRadiusGeometry ?? (FladderTheme.smallShape.borderRadius as BorderRadius);
+    // On a remote nothing presses or hovers the ink, and what holds the
+    // selection draws its own mark: a press is all there is to hear, for one
+    // that points anyway. The ink was a third of what a card is made of, and
+    // a row of them comes up at every step down a page.
+    final inkless =
+        !widget.focusRing &&
+        widget.focusNode == null &&
+        !widget.autoFocus &&
+        widget.splashColor == null &&
+        AdaptiveLayout.maybeOf(context)?.data.inputDevice == InputDevice.dPad;
     final button = Stack(
       fit: StackFit.passthrough,
       children: [
         widget.child ?? Container(),
-        Positioned.fill(
-          // Transparency rather than a canvas in a transparent colour. The
-          // canvas kind is an animated physical shape that fills its outline
-          // with that colour - an invisible path drawn, and an animation
-          // set up, for every card in a grid - where all this is here for is
-          // somewhere for the ink to land.
-          child: Material(
-            type: MaterialType.transparency,
-            clipBehavior: widget.clipBehavior,
-            borderRadius: radius,
-            elevation: 0,
-            child: InkWell(
-              autofocus: widget.autoFocus,
-              focusNode: widget.focusNode,
+        if (inkless)
+          Positioned.fill(
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
               onTap: widget.onTap,
               onLongPress: widget.onLongPress,
-              onFocusChange: (value) {
-                if (value != _focused) setState(() => _focused = value);
-                widget.onFocusChange?.call(value);
-              },
               onDoubleTap: widget.onDoubleTap,
               onSecondaryTapDown: widget.onSecondaryTapDown,
+            ),
+          )
+        else
+          Positioned.fill(
+            // Transparency rather than a canvas in a transparent colour. The
+            // canvas kind is an animated physical shape that fills its outline
+            // with that colour - an invisible path drawn, and an animation
+            // set up, for every card in a grid - where all this is here for is
+            // somewhere for the ink to land.
+            child: Material(
+              type: MaterialType.transparency,
+              clipBehavior: widget.clipBehavior,
               borderRadius: radius,
-              // The ring is the mark; Material's wash under it is not wanted.
-              focusColor: Colors.transparent,
-              // The look's wash on hover and press, as on every other
-              // button; no ripple, which nothing else in the app has.
-              splashColor: widget.splashColor ?? Colors.transparent,
-              highlightColor: widget.showFeedback ? look.pressWash : Colors.transparent,
-              hoverColor: widget.showFeedback && widget.hoverFeedback ? look.hoverWash : Colors.transparent,
-              splashFactory: widget.splashColor != null ? InkSparkle.splashFactory : NoSplash.splashFactory,
+              elevation: 0,
+              child: InkWell(
+                autofocus: widget.autoFocus,
+                focusNode: widget.focusNode,
+                onTap: widget.onTap,
+                onLongPress: widget.onLongPress,
+                onFocusChange: (value) {
+                  if (value != _focused) setState(() => _focused = value);
+                  widget.onFocusChange?.call(value);
+                },
+                onDoubleTap: widget.onDoubleTap,
+                onSecondaryTapDown: widget.onSecondaryTapDown,
+                borderRadius: radius,
+                // The ring is the mark; Material's wash under it is not wanted.
+                focusColor: Colors.transparent,
+                // The look's wash on hover and press, as on every other
+                // button; no ripple, which nothing else in the app has.
+                splashColor: widget.splashColor ?? Colors.transparent,
+                highlightColor: widget.showFeedback ? look.pressWash : Colors.transparent,
+                hoverColor: widget.showFeedback && widget.hoverFeedback ? look.hoverWash : Colors.transparent,
+                splashFactory: widget.splashColor != null ? InkSparkle.splashFactory : NoSplash.splashFactory,
+              ),
             ),
           ),
-        ),
         ...widget.overlays,
       ],
     );

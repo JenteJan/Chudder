@@ -204,6 +204,10 @@ class HorizontalList<T> extends ConsumerStatefulWidget {
   /// selected thing hands the selection to the thing beside it, in this row.
   final Object Function(int index)? itemId;
 
+  /// How wide every card is, where they are all as wide. With it a row that
+  /// comes up while the page scrolls builds its cards over a few frames.
+  final double? cardWidth;
+
   /// Whether the card to all of it closes the row for a mouse and a finger
   /// too, as it does for a remote: there is more than the row has room for.
   final bool seeAll;
@@ -231,6 +235,7 @@ class HorizontalList<T> extends ConsumerStatefulWidget {
     this.onFocusChange,
     this.revealAlignment = 0.5,
     this.itemId,
+    this.cardWidth,
     super.key,
   });
 
@@ -241,6 +246,9 @@ class HorizontalList<T> extends ConsumerStatefulWidget {
 class _HorizontalListState extends ConsumerState<HorizontalList> {
   final FocusNode parentNode = FocusNode();
   FocusNode? lastFocused;
+
+  /// Set for a row that came up while its page was scrolling; see [_Turns].
+  _Turns? _turns;
   final GlobalKey _listViewKey = GlobalKey();
   final ScrollController _scrollController = ScrollController();
   final contentPadding = horizontalListItemGap;
@@ -298,6 +306,9 @@ class _HorizontalListState extends ConsumerState<HorizontalList> {
     // Only the arrows listen, so a scroll doesn't rebuild the row itself.
     _scrollController.addListener(_updateScrollEdges);
     HorizontalListOverlayTaps._register(this);
+    // Asked of the page's scroll without following it.
+    final page = context.findAncestorStateOfType<ScrollableState>();
+    if (widget.cardWidth != null && (page?.position.isScrollingNotifier.value ?? false)) _turns = _Turns();
   }
 
   /// Whether there is anything left to scroll to, each way. Notifiers rather
@@ -514,6 +525,7 @@ class _HorizontalListState extends ConsumerState<HorizontalList> {
   void dispose() {
     HorizontalListOverlayTaps._unregister(this);
     _stopUncoverWatch();
+    _turns?.dispose();
     _scrollController.removeListener(_updateScrollEdges);
     _canScrollBack.dispose();
     _canScrollOn.dispose();
@@ -794,6 +806,7 @@ class _HorizontalListState extends ConsumerState<HorizontalList> {
               },
             ),
             onFocusChange: (value) {
+              if (value) _turns?.all();
               if (!value) {
                 if (hasFocus && _coveredByRoute()) {
                   // A page over this one has the selection for now. Nothing
@@ -883,7 +896,13 @@ class _HorizontalListState extends ConsumerState<HorizontalList> {
                         final itemId = widget.itemId;
                         return KeyedSubtree(
                           key: itemId != null ? _ItemKey(itemId(index)) : child.key ?? ValueKey(index),
-                          child: _RailItem(index: index, child: child),
+                          child: _RailItem(
+                            index: index,
+                            child: switch (_turns) {
+                              final turns? => _InTurn(turns: turns, width: widget.cardWidth!, child: child),
+                              null => child,
+                            },
+                          ),
                         );
                       },
                       separatorBuilder: (context, index) => SizedBox(width: contentPadding),
@@ -1048,6 +1067,98 @@ class _ItemKey extends LocalKey {
 
   @override
   int get hashCode => Object.hash(_ItemKey, id);
+}
+
+/// Lets the cards of a new row come a few a frame.
+///
+/// A row is built before it is in view, as the page scrolls towards it, and
+/// all its cards in one frame held a television up for some 90 ms at every
+/// row. A page that opens has its rows whole at once, as it always had.
+class _Turns extends ChangeNotifier {
+  static const _perFrame = 2;
+
+  int _asked = 0;
+  int _let = _perFrame;
+  bool _waiting = false, _gone = false;
+
+  /// All of them had their turn: what comes in from here on, as the row is
+  /// scrolled along, is there at once.
+  bool _done = false;
+
+  /// A card's place in the queue, in the order they are built.
+  int take() {
+    final turn = _asked++;
+    if (!has(turn)) _next();
+    return turn;
+  }
+
+  bool has(int turn) => _done || turn < _let;
+
+  void _next() {
+    if (_waiting) return;
+    _waiting = true;
+    WidgetsBinding.instance
+      ..addPostFrameCallback((_) {
+        _waiting = false;
+        if (_gone || _done) return;
+        _let += _perFrame;
+        _done = _let >= _asked;
+        notifyListeners();
+        if (!_done) _next();
+      })
+      ..ensureVisualUpdate();
+  }
+
+  /// The selection is here: every card at once, for it to go to.
+  void all() {
+    if (_done) return;
+    _done = true;
+    notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _gone = true;
+    super.dispose();
+  }
+}
+
+/// A card that waits for its turn, its place kept.
+class _InTurn extends StatefulWidget {
+  const _InTurn({required this.turns, required this.width, required this.child});
+
+  final _Turns turns;
+  final double width;
+  final Widget child;
+
+  @override
+  State<_InTurn> createState() => _InTurnState();
+}
+
+class _InTurnState extends State<_InTurn> {
+  late final int _turn = widget.turns.take();
+  late bool _here = widget.turns.has(_turn);
+
+  @override
+  void initState() {
+    super.initState();
+    if (!_here) widget.turns.addListener(_look);
+  }
+
+  void _look() {
+    if (!widget.turns.has(_turn)) return;
+    widget.turns.removeListener(_look);
+    setState(() => _here = true);
+  }
+
+  @override
+  void dispose() {
+    if (!_here) widget.turns.removeListener(_look);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => _here ? widget.child : SizedBox(width: widget.width);
 }
 
 /// One item of the row, carrying which item it is, so a card's focus node

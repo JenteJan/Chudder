@@ -1,5 +1,6 @@
 // Right from the play button on a film's artwork is what stands beside the
-// row's own play button - the version picker on a film with two versions.
+// row's own play button: Watch later, and after it the version picker on a
+// film with two versions.
 // Nothing stands on the artwork button's line, and the remote went past the
 // whole header to the Related row.
 
@@ -9,6 +10,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:chudder/jellyfin/jellyfin_open_api.swagger.dart';
+import 'package:chudder/screens/labels/label_actions.dart';
 import 'package:chudder/screens/shared/media/components/media_play_button.dart';
 import 'package:chudder/screens/shared/media/components/track_picker_button.dart';
 
@@ -50,10 +52,17 @@ void main() {
     expect(versions, findsOneWidget);
 
     await press(r, LogicalKeyboardKey.arrowRight);
+    expect(
+      holds(find.byType(WatchLaterButton)),
+      isTrue,
+      reason: 'right lands on ${FocusManager.instance.primaryFocus}',
+    );
+    await press(r, LogicalKeyboardKey.arrowRight);
     expect(holds(versions), isTrue, reason: 'right lands on ${FocusManager.instance.primaryFocus}');
 
-    // And back: left from the picker is the row's play button, not the
+    // And back: left past Watch later is the row's play button, not the
     // artwork's, as it would be from anywhere else on the row.
+    await press(r, LogicalKeyboardKey.arrowLeft);
     await press(r, LogicalKeyboardKey.arrowLeft);
     expect(holds(row), isTrue, reason: 'left lands on ${FocusManager.instance.primaryFocus}');
   });

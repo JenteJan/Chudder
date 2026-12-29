@@ -14,6 +14,7 @@ import 'package:chudder/models/settings/library_view_type.dart';
 import 'package:chudder/providers/library_search_provider.dart';
 import 'package:chudder/routes/auto_router.gr.dart';
 import 'package:chudder/screens/library_search/widgets/library_views.dart';
+import 'package:chudder/screens/shared/flat_button.dart';
 import 'package:chudder/screens/shared/media/poster_widget.dart';
 import 'package:chudder/util/sticky_header_text.dart';
 import 'package:chudder/widgets/shared/sticky_heading.dart';
@@ -74,7 +75,7 @@ void main() {
         .descendant(of: find.byType(SliverStickyHeading).first, matching: find.byType(PosterWidget))
         .first;
     await r.scrollTo(first);
-    Focus.of(r.tester.element(find.descendant(of: first, matching: find.byType(Focus)).last)).requestFocus();
+    Focus.of(r.tester.element(find.descendant(of: first, matching: find.byType(FlatButton)).last)).requestFocus();
     await r.settle();
     expect(_focusedPoster(), isNotNull, reason: 'starts on the first film');
 

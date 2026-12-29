@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:iconsax_plus/iconsax_plus.dart';
 
+import 'package:chudder/screens/shared/flat_button.dart';
 import 'package:chudder/models/items/episode_model.dart';
 import 'package:chudder/models/items/item_shared_models.dart';
 import 'package:chudder/models/items/media_streams_model.dart';
@@ -88,7 +89,7 @@ void main() {
     expect(countdown, findsOneWidget);
 
     final walk = await walkDpad(tester);
-    final node = Focus.of(tester.element(find.descendant(of: countdown, matching: find.byType(Focus)).last));
+    final node = Focus.of(tester.element(find.descendant(of: countdown, matching: find.byType(FlatButton)).last));
     expect(walk.reached, contains(node));
 
     node.requestFocus();

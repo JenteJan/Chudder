@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import 'package:auto_route/auto_route.dart';
@@ -349,16 +351,20 @@ class LabelDivider extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Row(
+    // Large type makes the longest of these wider than the bar.
+    return LayoutBuilder(
+      builder: (context, room) => Row(
       spacing: 16,
       children: [
         if (shouldExpand)
-          Align(
-            alignment: Alignment.centerLeft,
+          ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: math.max(0, room.maxWidth - 48)),
             child: Padding(
               padding: const EdgeInsets.only(left: 8),
               child: Text(
                 label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
                 style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                       color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.75),
                     ),
@@ -372,6 +378,7 @@ class LabelDivider extends StatelessWidget {
           ),
         ),
       ],
+      ),
     );
   }
 }

@@ -9,6 +9,7 @@ import 'package:flutter/services.dart';
 
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:chudder/screens/shared/flat_button.dart';
 import 'package:chudder/models/library_search/library_search_options.dart';
 import 'package:chudder/models/settings/library_view_type.dart';
 import 'package:chudder/providers/library_search_provider.dart';
@@ -84,7 +85,7 @@ void main() {
   renderScreen('library_group_headings_dpad', sizes: const [ScreenSize.tv], (r) async {
     await _openGrouped(r);
     final first = find.byType(PosterWidget).first;
-    Focus.of(r.tester.element(find.descendant(of: first, matching: find.byType(Focus)).last)).requestFocus();
+    Focus.of(r.tester.element(find.descendant(of: first, matching: find.byType(FlatButton)).last)).requestFocus();
     await r.settle();
 
     Rect? selected() {

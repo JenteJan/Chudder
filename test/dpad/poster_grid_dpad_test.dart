@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:chudder/screens/shared/flat_button.dart';
 import 'package:chudder/jellyfin/jellyfin_open_api.swagger.dart';
 import 'package:chudder/models/item_base_model.dart';
 import 'package:chudder/models/items/item_shared_models.dart';
@@ -118,7 +119,7 @@ void main() {
     );
     Focus.of(
       tester.element(
-        find.descendant(of: first, matching: find.byType(Focus)).last,
+        find.descendant(of: first, matching: find.byType(FlatButton)).last,
       ),
     ).requestFocus();
     await tester.pump();
