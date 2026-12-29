@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 
 import 'package:auto_route/auto_route.dart';
@@ -91,12 +92,25 @@ class _ArrangeScreenState extends ConsumerState<ArrangeScreen> {
   void _move(List<String> group, int from, int to) {
     if (from == to || to < 0 || to >= group.length) return;
     final order = group.moved(from, to);
+    _say(group[from], to, group.length);
     if (_moving != null) {
       setState(() => _draft = _draft!.inOrder(order));
       _follow(group[from]);
     } else {
       _keep(_places(barKindOf(context)).inOrder(order));
     }
+  }
+
+  /// Tells a screen reader where a row is now.
+  void _say(String key, int at, int of) {
+    if (!SemanticsBinding.instance.semanticsEnabled) return;
+    final name = placedLook(context, ref.read, key, home: !_bar)?.name;
+    if (name == null) return;
+    SemanticsService.sendAnnouncement(
+      View.of(context),
+      context.localized.arrangePlace(name, at + 1, of),
+      Directionality.of(context),
+    ).ignore();
   }
 
   /// The selection stays with a row that is somewhere else now.
