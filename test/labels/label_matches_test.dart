@@ -2,6 +2,8 @@
 // time, none skipped, brought up to date, and nothing taken for all there is
 // while the server is silent.
 
+import 'dart:async';
+
 import 'package:chopper/chopper.dart' as chopper;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -21,6 +23,9 @@ import 'package:chudder/providers/labels/label_items_provider.dart';
 import 'package:chudder/providers/labels/label_matches_provider.dart';
 import 'package:chudder/providers/labels/labels_provider.dart';
 import 'package:chudder/providers/labels/labels_storage.dart';
+import 'package:chudder/providers/library_cache/library_cache.dart';
+import 'package:chudder/providers/library_cache/library_entry.dart';
+import 'package:chudder/models/view_model.dart';
 import 'package:chudder/providers/service_provider.dart';
 import 'package:chudder/providers/settled_offline_provider.dart';
 import 'package:chudder/providers/user_data_updates_provider.dart';
@@ -137,6 +142,40 @@ class _NoStorage implements LabelsStorage {
   Future<void> delete(String owner) async {}
   @override
   Future<void> setAside(String owner) async {}
+}
+
+/// A library of thousands kept whole on the device.
+class _Kept extends Fake implements LibraryList {
+  _Kept(int count) : entries = [for (var i = 0; i < count; i++) _entry(i)];
+  static final _terms = LibraryTerms();
+  static LibraryEntry _entry(int i, {int? year}) => LibraryEntry.fromServer({
+    'Id': 'k$i',
+    'Name': 'Film $i',
+    'Type': 'Movie',
+    'ProductionYear': year ?? 1950 + i % 70,
+  }, _terms);
+  @override
+  final List<LibraryEntry> entries;
+  @override
+  bool get complete => true;
+  @override
+  LibraryTerms get terms => _terms;
+  @override
+  String? get serverId => 'server';
+  @override
+  String get libraryId => 'films';
+}
+
+class _Cache extends Fake implements LibraryCache {
+  _Cache(this.list);
+  _Kept list;
+  final told = StreamController<String>.broadcast();
+  @override
+  Stream<String> get changes => told.stream;
+  @override
+  Future<LibraryList?> passList(ViewModel view) async => list;
+  @override
+  void opened(ViewModel view, {bool differs = false}) {}
 }
 
 late _Library library; // ignore: library_private_types_in_public_api
@@ -388,6 +427,59 @@ void main() {
     await settle(0);
     expect(library.asked, hasLength(3));
     expect(container.read(labelsOfItemProvider('f299')).single.id, id);
+  });
+
+  test('a library of thousands on the device leaves room for a frame, and hears what changes meanwhile', () async {
+    final cache = _Cache(_Kept(20000));
+    addTearDown(cache.told.close);
+    final films = ViewModel(
+      name: 'Films',
+      id: 'films',
+      serverId: 'server',
+      dateCreated: DateTime(2020),
+      canDelete: false,
+      canDownload: false,
+      parentId: '',
+      collectionType: CollectionType.movies,
+      playAccess: PlayAccess.full,
+      recentlyAdded: const [],
+      childCount: 0,
+      imageData: null,
+      path: null,
+    );
+    container = ProviderContainer(
+      overrides: [
+        userProvider.overrideWith(_User.new),
+        connectivityStatusProvider.overrideWith(_Net.new),
+        settledOfflineProvider.overrideWith(_Settled.new),
+        labelsRemoteProvider.overrideWithValue(_NoRemote()),
+        labelsStorageProvider.overrideWithValue(_NoStorage()),
+        jellyApiProvider.overrideWith(() => _Api(library)),
+        libraryCacheProvider.overrideWithValue(cache),
+        labelLibrariesProvider.overrideWithValue([films]),
+      ],
+    );
+    addTearDown(container.dispose);
+    container.listen(labelsProvider, (_, _) {});
+    final id = labels.create('Oud', rule: LabelRule({'z': 1959}));
+    container.listen(labelContentsProvider(whole(id)), (_, _) {});
+    // How often others had their turn before it was all worked out.
+    var turns = 0;
+    while (matches(id).loading && turns < 100000) {
+      await Future<void>.delayed(Duration.zero);
+      turns++;
+    }
+    expect(library.pages, isEmpty, reason: 'the device answers');
+    expect(turns, greaterThan(2));
+    expect(matches(id).titles, hasLength([for (final film in cache.list.entries) if (film.year! <= 1959) film].length));
+
+    // Other films while it is gone through once more.
+    cache.told.add('films');
+    await settle(160);
+    cache.list = _Kept(500);
+    cache.told.add('films');
+    await settle(900);
+    expect(matches(id).titles, hasLength([for (final film in cache.list.entries) if (film.year! <= 1959) film].length));
   });
 }
 

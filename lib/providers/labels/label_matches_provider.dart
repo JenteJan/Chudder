@@ -136,6 +136,12 @@ class LabelMatcher extends Notifier<LabelMatches> {
   /// changed.
   static const _askAgain = Duration(seconds: 2);
 
+  /// A library of thousands is gone through in goes of about this long, with
+  /// room for a frame after each: whole it stood in the way for 30 to 80 ms a
+  /// label on a television. Looked at every so many titles.
+  static const _breath = Duration(milliseconds: 4);
+  static const _pace = 250;
+
   /// How long changes are gathered for: a sync writes in several goes.
   static const _gather = Duration(milliseconds: 150);
 
@@ -382,11 +388,23 @@ class LabelMatcher extends Notifier<LabelMatches> {
         _kept.clear();
         return null;
       }
-      final titles = <LabelFact>[];
-      for (final entry in list.entries) {
+      final entries = list.entries;
+      var titles = <LabelFact>[], fits = _matches;
+      final busy = Stopwatch()..start();
+      for (var i = 0; i < entries.length; i++) {
+        if (i % _pace == _pace - 1 && busy.elapsed >= _breath) {
+          await Future<void>.delayed(Duration.zero);
+          if (!_current(run)) return null;
+          busy.reset();
+          if (!identical(fits, _matches)) {
+            // Other filters by now: from the start.
+            (titles, fits, i) = ([], _matches, 0);
+          }
+        }
+        final entry = entries[i];
         if (entry.type != 'Movie' && entry.type != 'Series') continue;
         final fact = labelFactOf(list, entry, ref);
-        if (_matches(fact)) titles.add(fact);
+        if (fits(fact)) titles.add(fact);
       }
       _kept[id] = titles;
     }

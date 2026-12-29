@@ -267,6 +267,32 @@ void main() {
       expect(of(book(), titles), of(book(), titles));
     });
 
+    test('a row has the first ones of the whole in every order, hidden ones left out', () {
+      final titles = [
+        for (var i = 0; i < 700; i++)
+          fact(
+            'f$i',
+            year: 1950 + (i * 37) % 70,
+            minutes: 60 + (i * 13) % 90,
+            score: ((i * 7) % 100) / 10,
+            played: i % 3 == 0,
+            added: DateTime(2020).add(Duration(hours: (i * 31) % 500)),
+          ),
+      ];
+      for (final watched in LabelWatched.values) {
+        for (final sort in LabelSort.values) {
+          final sorted = book().withFields('scary', {
+            LabelFields.sort: sort.name,
+            LabelFields.homeSort: sort.name,
+            LabelFields.watched: watched.name,
+          }, now);
+          final row = of(sorted, titles, limit: 20);
+          expect(ids(row), ids(of(sorted, titles)).take(20), reason: '$sort $watched');
+          expect(row.watched.length, watched == LabelWatched.hide ? 234 : 0);
+        }
+      }
+    });
+
     test('what is put in by hand stands among the rest, once', () {
       final titles = [fact('a', added: DateTime(2026)), fact('b', added: DateTime(2025))];
       final more = book().withMarks('scary', {'b': LabelMark.inside}, now);

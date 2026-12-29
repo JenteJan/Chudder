@@ -187,9 +187,11 @@ class LabelContents {
     const matched = LabelMark(0, LabelMark.inside);
     final shown = <(LabelFact, int)>[], watched = <(LabelFact, int)>[];
     var out = 0;
+    final hiding = label.watched == LabelWatched.hide;
     void put(LabelFact fact, LabelMark mark, int at) {
-      final played = UserData(played: fact.played, lastPlayed: fact.lastPlayed);
-      (hides(label, mark, played) ? watched : shown).add((fact, at));
+      final hidden =
+          hiding && fact.played && hides(label, mark, UserData(played: true, lastPlayed: fact.lastPlayed));
+      (hidden ? watched : shown).add((fact, at));
     }
 
     final byHand = <String, LabelFact>{};
@@ -246,19 +248,17 @@ class LabelContents {
   /// With a [limit] only the first ones: a row of thousands is not put in
   /// order for the twelve it shows.
   static List<LabelFact> _inOrder(List<(LabelFact, int)> titles, LabelSort sort, DateTime now, {int? limit}) {
-    List<LabelFact> first(List<LabelFact> facts) =>
-        limit != null && facts.length > limit ? facts.sublist(0, limit) : facts;
     int byName(LabelFact a, LabelFact b) => a.sortName.compareTo(b.sortName);
     int Function(LabelFact a, LabelFact b) then(int Function(LabelFact a, LabelFact b) first) => (a, b) {
       final order = first(a, b);
       return order != 0 ? order : byName(a, b);
     };
     if (sort == LabelSort.added) {
-      titles.sort((a, b) {
+      final newest = _first(titles, limit, (a, b) {
         final newest = b.$2.compareTo(a.$2);
         return newest != 0 ? newest : byName(a.$1, b.$1);
       });
-      return first([for (final (fact, _) in titles) fact]);
+      return [for (final (fact, _) in newest) fact];
     }
     final facts = [for (final (fact, _) in titles) fact];
     if (sort == LabelSort.daily) {
@@ -269,14 +269,29 @@ class LabelContents {
       _ => const Duration(days: 999),
     };
     // What a title does not say goes last.
-    return first(
-      facts..sort(switch (sort) {
-        LabelSort.newest => then((a, b) => (b.year ?? 0).compareTo(a.year ?? 0)),
-        LabelSort.shortest => then((a, b) => length(a).compareTo(length(b))),
-        LabelSort.rating => then((a, b) => (b.score ?? -1).compareTo(a.score ?? -1)),
-        _ => byName,
-      }),
-    );
+    return _first(facts, limit, switch (sort) {
+      LabelSort.newest => then((a, b) => (b.year ?? 0).compareTo(a.year ?? 0)),
+      LabelSort.shortest => then((a, b) => length(a).compareTo(length(b))),
+      LabelSort.rating => then((a, b) => (b.score ?? -1).compareTo(a.score ?? -1)),
+      _ => byName,
+    });
+  }
+
+  /// [all] in order, or the first [limit] of them, for which the rest is
+  /// looked at once and not put in order.
+  static List<T> _first<T>(List<T> all, int? limit, int Function(T a, T b) compare) {
+    if (limit == null || all.length <= limit) return all..sort(compare);
+    final first = <T>[];
+    for (final one in all) {
+      if (first.length == limit && compare(one, first.last) >= 0) continue;
+      var at = first.length;
+      while (at > 0 && compare(first[at - 1], one) > 0) {
+        at--;
+      }
+      first.insert(at, one);
+      if (first.length > limit) first.removeLast();
+    }
+    return first;
   }
 
   /// [facts] in the order of today, or the first [limit] of them.

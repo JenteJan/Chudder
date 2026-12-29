@@ -127,19 +127,23 @@ LabelContents? _contentsOf(Ref ref, LabelView view, {String? library, bool Funct
   ref.watch(labelsProvider.select((book) => book.marks[view.id]));
   if (label == null) return null;
   final limit = view.row ? kLabelRowItems : null;
-  final known = ref.watch(labelItemsProvider);
   final book = ref.read(labelsProvider);
   final rule = label.rule;
+  // What came in for another label is nothing to one that its filters fill,
+  // and to work that out again costs with every title they let in.
+  final byFilters = rule != null && book.contents(view.id).isEmpty;
+  LabelItemsState items() => byFilters ? ref.read(labelItemsProvider) : ref.watch(labelItemsProvider);
   final LabelContents contents;
   if (rule == null) {
-    contents = LabelContents.of(book, label, known, clock.now(), limit: limit, only: only);
+    contents = LabelContents.of(book, label, items(), clock.now(), limit: limit, only: only);
   } else if (library != null && rule.libraries.isNotEmpty && !rule.libraries.contains(library)) {
-    contents = LabelContents.filtered(book, label, known, const LabelMatches(), clock.now(), limit: limit, only: only);
+    contents = LabelContents.filtered(book, label, items(), const LabelMatches(), clock.now(), limit: limit, only: only);
   } else {
     final asked = library == null ? rule : rule.withLibraries([library]);
     var matches = ref.watch(labelMatchesProvider(labelQueryOf(label, asked, row: view.row)));
     if ((matches.loading || matches.failed) && matches.titles.isEmpty) {
       // What it showed last time, until it is known what it shows now.
+      final known = ref.watch(labelItemsProvider);
       final last = [
         for (final id in ref.read(labelRememberedProvider)?[label.id] ?? const <String>[])
           if (only?.call(id) ?? true) ?known.items[id],
@@ -151,7 +155,7 @@ LabelContents? _contentsOf(Ref ref, LabelView view, {String? library, bool Funct
         total: last.length,
       );
     }
-    contents = LabelContents.filtered(book, label, known, matches, clock.now(), limit: limit, only: only);
+    contents = LabelContents.filtered(book, label, items(), matches, clock.now(), limit: limit, only: only);
   }
   if (contents.wanted.isNotEmpty) {
     // Not while providers are being worked out.

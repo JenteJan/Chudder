@@ -88,6 +88,14 @@ class _ArrangeScreenState extends ConsumerState<ArrangeScreen> {
 
   final Map<String, FocusNode> _nodes = {};
 
+  /// The rows as they were made last, with what that went by. One that would
+  /// be the same is not built again: a step of a row being moved is two rows
+  /// changing places. What they do goes by [_loose], where all stand now.
+  final Map<String, (Object, _ArrangeRow)> _rows = {};
+  List<List<String>> _loose = const [];
+
+  List<String> _groupOf(String key) => _loose.where((group) => group.contains(key)).firstOrNull ?? const [];
+
   FocusNode _node(String key) => _nodes.putIfAbsent(key, () => FocusNode(debugLabel: 'arrange $key'));
 
   @override
@@ -364,28 +372,47 @@ class _ArrangeScreenState extends ConsumerState<ArrangeScreen> {
     ];
     final loose = [for (final (_, keys) in groups) keys.where((key) => key != locked).toList()];
 
-    Widget row(String key, List<String> group, int index, {bool shown = true}) => _ArrangeRow(
-      key: ValueKey(key),
-      rowKey: key,
-      home: !_bar,
-      library: view?.libraryKey,
-      node: _node(key),
-      group: group,
-      index: index,
-      shown: shown,
-      moving: _moving == key,
-      autofocus: remote && shown && index == 0 && identical(group, loose.first),
-      toggleText: _toggleText(l10n, kind, shown),
-      onStep: (by) => _move(group, index, index + by),
-      onToggle: !_bar || canLeaveBar(key) ? () => _show(key, !shown) : null,
-      onPress: switch ((remote, shown)) {
-        (true, _) when _moving != null => _putDown,
-        (true, true) when group.length > 1 => () => _pickUp(key),
-        (true, false) || (false, false) => () => _show(key, true),
-        _ => null,
-      },
-      onOptions: (context, name) => _options(context, key, name, group, shown),
-    );
+    _loose = loose;
+    Widget row(String key, List<String> group, int index, {bool shown = true}) {
+      final autofocus = remote && shown && index == 0 && identical(group, loose.first);
+      final toggleText = _toggleText(l10n, kind, shown);
+      final looks = (
+        _part,
+        view?.libraryKey,
+        remote,
+        (index, group.length),
+        shown,
+        _moving != null,
+        _moving == key,
+        autofocus,
+        toggleText,
+      );
+      if (_rows[key] case (final before, final row) when before == looks) return row;
+      final row = _ArrangeRow(
+        key: ValueKey(key),
+        rowKey: key,
+        home: !_bar,
+        library: view?.libraryKey,
+        node: _node(key),
+        of: group.length,
+        index: index,
+        shown: shown,
+        moving: _moving == key,
+        autofocus: autofocus,
+        toggleText: toggleText,
+        onStep: (by) => _move(_groupOf(key), index, index + by),
+        onToggle: !_bar || canLeaveBar(key) ? () => _show(key, !shown) : null,
+        onPress: switch ((remote, shown)) {
+          (true, _) when _moving != null => _putDown,
+          (true, true) when group.length > 1 => () => _pickUp(key),
+          (true, false) || (false, false) => () => _show(key, true),
+          _ => null,
+        },
+        onOptions: (context, name) => _options(context, key, name, _groupOf(key), shown),
+      );
+      _rows[key] = (looks, row);
+      return row;
+    }
 
     SliverToBoxAdapter box(Widget child, {double top = 0, double bottom = 0}) => SliverToBoxAdapter(
       child: Padding(
@@ -480,17 +507,7 @@ class _ArrangeScreenState extends ConsumerState<ArrangeScreen> {
           ),
         ),
         // The rest of what makes up Home, where it is looked for.
-        box(
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              ...buildClientSettingsDashboard(context, ref),
-              const SizedBox(height: 12),
-              ...buildClientSettingsContinue(context, ref),
-            ],
-          ),
-          top: 24,
-        ),
+        box(const _RestOfHome(), top: 24),
       ],
     ];
 
@@ -620,6 +637,21 @@ bool _continueIsBanner(HomeSettingsModel settings) =>
     settings.carouselSettings.isContinue &&
     settings.nextUp == HomeNextUp.combined;
 
+/// The settings under the rows, that a row being moved leaves as they are.
+class _RestOfHome extends ConsumerWidget {
+  const _RestOfHome();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      ...buildClientSettingsDashboard(context, ref),
+      const SizedBox(height: 12),
+      ...buildClientSettingsContinue(context, ref),
+    ],
+  );
+}
+
 /// Home in the bar, or the row the banner is: there, and nothing to do with it
 /// here.
 class _LockedRow extends ConsumerWidget {
@@ -674,7 +706,7 @@ class _ArrangeRow extends ConsumerWidget {
     required this.home,
     required this.library,
     required this.node,
-    required this.group,
+    required this.of,
     required this.index,
     required this.shown,
     required this.moving,
@@ -693,7 +725,9 @@ class _ArrangeRow extends ConsumerWidget {
   /// The library whose page it is a row of, rather than Home.
   final LibraryKey? library;
   final FocusNode node;
-  final List<String> group;
+
+  /// How many there are to move it among.
+  final int of;
   final int index;
   final bool shown;
   final bool moving;
@@ -714,7 +748,7 @@ class _ArrangeRow extends ConsumerWidget {
     final colors = Theme.of(context).colorScheme;
     final device = AdaptiveLayout.inputDeviceOf(context);
     final remote = device == InputDevice.dPad;
-    final draggable = shown && !remote && group.length > 1;
+    final draggable = shown && !remote && of > 1;
     final subtitle = _subtitle(context, ref);
 
     final row = LookActionRow(
@@ -772,7 +806,7 @@ class _ArrangeRow extends ConsumerWidget {
           LookIconButton(
             icon: const Icon(IconsaxPlusLinear.arrow_down),
             tooltip: l10n.arrangeMoveDown,
-            onTap: index == group.length - 1 ? null : () => onStep(1),
+            onTap: index == of - 1 ? null : () => onStep(1),
           ),
         ],
         if (!remote)
