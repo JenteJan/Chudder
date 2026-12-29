@@ -15,6 +15,7 @@ class DashboardRows extends StatelessWidget {
     required this.spacing,
     this.autoFocusFirst = true,
     this.onNearEnd,
+    this.end,
     super.key,
   });
 
@@ -28,6 +29,10 @@ class DashboardRows extends StatelessWidget {
   /// One of the last few rows is being built: time to ask for more, where
   /// there are more. Called again for each, and each time they are built.
   final VoidCallback? onNearEnd;
+
+  /// Where the rows there are more of end, when others stand under them:
+  /// those that come go in over these. The end of all of them otherwise.
+  final int? end;
 
   /// How many rows from the end is near it: more than the remote passes in
   /// the time a request takes.
@@ -54,7 +59,10 @@ class DashboardRows extends StatelessWidget {
         return null;
       },
       itemBuilder: (context, index) {
-        if (onNearEnd case final onNearEnd? when index >= rows.length - _nearEnd) Future.microtask(onNearEnd);
+        final end = this.end ?? rows.length;
+        // Not from the rows under those: each lot that came in would have the
+        // next one asked for, until all of them were there.
+        if (onNearEnd case final onNearEnd? when index >= end - _nearEnd && index < end) Future.microtask(onNearEnd);
         return KeyedSubtree(
           key: rows[index].key ?? ValueKey(index),
           child: FocusProvider(

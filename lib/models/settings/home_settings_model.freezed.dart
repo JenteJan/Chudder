@@ -20,7 +20,9 @@ mixin _$HomeSettingsModel {
 /// than usual - see `arrange`. Empty for the usual one.
  List<String> get homeRows;/// Whether televisions have a Home of their own, and its rows. Kept when
 /// they go back to the others', for the next time.
- bool get televisionApart; List<String> get televisionRows; List<String> get phoneBar; List<String> get desktopBar; List<String> get televisionBar;
+ bool get televisionApart; List<String> get televisionRows; List<String> get phoneBar; List<String> get desktopBar; List<String> get televisionBar;/// The rows of a library's page on the Library tab, by the library's id,
+/// where they were given another place than usual.
+ Map<String, List<String>> get libraryRows;
 /// Create a copy of HomeSettingsModel
 /// with the given fields replaced by the non-null parameter values.
 @JsonKey(includeFromJson: false, includeToJson: false)
@@ -36,7 +38,7 @@ $HomeSettingsModelCopyWith<HomeSettingsModel> get copyWith => _$HomeSettingsMode
 @override
 String toString() {
   final _this = this as HomeSettingsModel;
-  return 'HomeSettingsModel(homeBanner: ${_this.homeBanner}, carouselSettings: ${_this.carouselSettings}, nextUp: ${_this.nextUp}, continueEpisodes: ${_this.continueEpisodes}, continueArt: ${_this.continueArt}, cardPreviews: ${_this.cardPreviews}, homeRows: ${_this.homeRows}, televisionApart: ${_this.televisionApart}, televisionRows: ${_this.televisionRows}, phoneBar: ${_this.phoneBar}, desktopBar: ${_this.desktopBar}, televisionBar: ${_this.televisionBar})';
+  return 'HomeSettingsModel(homeBanner: ${_this.homeBanner}, carouselSettings: ${_this.carouselSettings}, nextUp: ${_this.nextUp}, continueEpisodes: ${_this.continueEpisodes}, continueArt: ${_this.continueArt}, cardPreviews: ${_this.cardPreviews}, homeRows: ${_this.homeRows}, televisionApart: ${_this.televisionApart}, televisionRows: ${_this.televisionRows}, phoneBar: ${_this.phoneBar}, desktopBar: ${_this.desktopBar}, televisionBar: ${_this.televisionBar}, libraryRows: ${_this.libraryRows})';
 }
 
 
@@ -47,7 +49,7 @@ abstract mixin class $HomeSettingsModelCopyWith<$Res>  {
   factory $HomeSettingsModelCopyWith(HomeSettingsModel value, $Res Function(HomeSettingsModel) _then) = _$HomeSettingsModelCopyWithImpl;
 @useResult
 $Res call({
- HomeBanner homeBanner, HomeCarouselSettings carouselSettings, HomeNextUp nextUp, ContinueEpisodes continueEpisodes, HomeContinueArt continueArt, bool cardPreviews, List<String> homeRows, bool televisionApart, List<String> televisionRows, List<String> phoneBar, List<String> desktopBar, List<String> televisionBar
+ HomeBanner homeBanner, HomeCarouselSettings carouselSettings, HomeNextUp nextUp, ContinueEpisodes continueEpisodes, HomeContinueArt continueArt, bool cardPreviews, List<String> homeRows, bool televisionApart, List<String> televisionRows, List<String> phoneBar, List<String> desktopBar, List<String> televisionBar, Map<String, List<String>> libraryRows
 });
 
 
@@ -64,7 +66,7 @@ class _$HomeSettingsModelCopyWithImpl<$Res>
 
 /// Create a copy of HomeSettingsModel
 /// with the given fields replaced by the non-null parameter values.
-@pragma('vm:prefer-inline') @override $Res call({Object? homeBanner = null,Object? carouselSettings = null,Object? nextUp = null,Object? continueEpisodes = null,Object? continueArt = null,Object? cardPreviews = null,Object? homeRows = null,Object? televisionApart = null,Object? televisionRows = null,Object? phoneBar = null,Object? desktopBar = null,Object? televisionBar = null,}) {
+@pragma('vm:prefer-inline') @override $Res call({Object? homeBanner = null,Object? carouselSettings = null,Object? nextUp = null,Object? continueEpisodes = null,Object? continueArt = null,Object? cardPreviews = null,Object? homeRows = null,Object? televisionApart = null,Object? televisionRows = null,Object? phoneBar = null,Object? desktopBar = null,Object? televisionBar = null,Object? libraryRows = null,}) {
   return _then(HomeSettingsModel(
 homeBanner: null == homeBanner ? _self.homeBanner : homeBanner // ignore: cast_nullable_to_non_nullable
 as HomeBanner,carouselSettings: null == carouselSettings ? _self.carouselSettings : carouselSettings // ignore: cast_nullable_to_non_nullable
@@ -78,7 +80,8 @@ as bool,televisionRows: null == televisionRows ? _self.televisionRows : televisi
 as List<String>,phoneBar: null == phoneBar ? _self.phoneBar : phoneBar // ignore: cast_nullable_to_non_nullable
 as List<String>,desktopBar: null == desktopBar ? _self.desktopBar : desktopBar // ignore: cast_nullable_to_non_nullable
 as List<String>,televisionBar: null == televisionBar ? _self.televisionBar : televisionBar // ignore: cast_nullable_to_non_nullable
-as List<String>,
+as List<String>,libraryRows: null == libraryRows ? _self.libraryRows : libraryRows // ignore: cast_nullable_to_non_nullable
+as Map<String, List<String>>,
   ));
 }
 
@@ -163,10 +166,10 @@ return $default(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( HomeBanner homeBanner,  HomeCarouselSettings carouselSettings,  HomeNextUp nextUp,  ContinueEpisodes continueEpisodes,  HomeContinueArt continueArt,  bool cardPreviews,  List<String> homeRows,  bool televisionApart,  List<String> televisionRows,  List<String> phoneBar,  List<String> desktopBar,  List<String> televisionBar)?  $default,{required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( HomeBanner homeBanner,  HomeCarouselSettings carouselSettings,  HomeNextUp nextUp,  ContinueEpisodes continueEpisodes,  HomeContinueArt continueArt,  bool cardPreviews,  List<String> homeRows,  bool televisionApart,  List<String> televisionRows,  List<String> phoneBar,  List<String> desktopBar,  List<String> televisionBar,  Map<String, List<String>> libraryRows)?  $default,{required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case _HomeSettingsModel() when $default != null:
-return $default(_that.homeBanner,_that.carouselSettings,_that.nextUp,_that.continueEpisodes,_that.continueArt,_that.cardPreviews,_that.homeRows,_that.televisionApart,_that.televisionRows,_that.phoneBar,_that.desktopBar,_that.televisionBar);case _:
+return $default(_that.homeBanner,_that.carouselSettings,_that.nextUp,_that.continueEpisodes,_that.continueArt,_that.cardPreviews,_that.homeRows,_that.televisionApart,_that.televisionRows,_that.phoneBar,_that.desktopBar,_that.televisionBar,_that.libraryRows);case _:
   return orElse();
 
 }
@@ -184,10 +187,10 @@ return $default(_that.homeBanner,_that.carouselSettings,_that.nextUp,_that.conti
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( HomeBanner homeBanner,  HomeCarouselSettings carouselSettings,  HomeNextUp nextUp,  ContinueEpisodes continueEpisodes,  HomeContinueArt continueArt,  bool cardPreviews,  List<String> homeRows,  bool televisionApart,  List<String> televisionRows,  List<String> phoneBar,  List<String> desktopBar,  List<String> televisionBar)  $default,) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( HomeBanner homeBanner,  HomeCarouselSettings carouselSettings,  HomeNextUp nextUp,  ContinueEpisodes continueEpisodes,  HomeContinueArt continueArt,  bool cardPreviews,  List<String> homeRows,  bool televisionApart,  List<String> televisionRows,  List<String> phoneBar,  List<String> desktopBar,  List<String> televisionBar,  Map<String, List<String>> libraryRows)  $default,) {final _that = this;
 switch (_that) {
 case _HomeSettingsModel():
-return $default(_that.homeBanner,_that.carouselSettings,_that.nextUp,_that.continueEpisodes,_that.continueArt,_that.cardPreviews,_that.homeRows,_that.televisionApart,_that.televisionRows,_that.phoneBar,_that.desktopBar,_that.televisionBar);case _:
+return $default(_that.homeBanner,_that.carouselSettings,_that.nextUp,_that.continueEpisodes,_that.continueArt,_that.cardPreviews,_that.homeRows,_that.televisionApart,_that.televisionRows,_that.phoneBar,_that.desktopBar,_that.televisionBar,_that.libraryRows);case _:
   throw StateError('Unexpected subclass');
 
 }
@@ -204,10 +207,10 @@ return $default(_that.homeBanner,_that.carouselSettings,_that.nextUp,_that.conti
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( HomeBanner homeBanner,  HomeCarouselSettings carouselSettings,  HomeNextUp nextUp,  ContinueEpisodes continueEpisodes,  HomeContinueArt continueArt,  bool cardPreviews,  List<String> homeRows,  bool televisionApart,  List<String> televisionRows,  List<String> phoneBar,  List<String> desktopBar,  List<String> televisionBar)?  $default,) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( HomeBanner homeBanner,  HomeCarouselSettings carouselSettings,  HomeNextUp nextUp,  ContinueEpisodes continueEpisodes,  HomeContinueArt continueArt,  bool cardPreviews,  List<String> homeRows,  bool televisionApart,  List<String> televisionRows,  List<String> phoneBar,  List<String> desktopBar,  List<String> televisionBar,  Map<String, List<String>> libraryRows)?  $default,) {final _that = this;
 switch (_that) {
 case _HomeSettingsModel() when $default != null:
-return $default(_that.homeBanner,_that.carouselSettings,_that.nextUp,_that.continueEpisodes,_that.continueArt,_that.cardPreviews,_that.homeRows,_that.televisionApart,_that.televisionRows,_that.phoneBar,_that.desktopBar,_that.televisionBar);case _:
+return $default(_that.homeBanner,_that.carouselSettings,_that.nextUp,_that.continueEpisodes,_that.continueArt,_that.cardPreviews,_that.homeRows,_that.televisionApart,_that.televisionRows,_that.phoneBar,_that.desktopBar,_that.televisionBar,_that.libraryRows);case _:
   return null;
 
 }
@@ -219,7 +222,7 @@ return $default(_that.homeBanner,_that.carouselSettings,_that.nextUp,_that.conti
 @JsonSerializable()
 
 class _HomeSettingsModel extends HomeSettingsModel {
-   _HomeSettingsModel({this.homeBanner = HomeBanner.detailedBanner, this.carouselSettings = HomeCarouselSettings.combined, this.nextUp = HomeNextUp.combined, this.continueEpisodes = ContinueEpisodes.last, this.continueArt = HomeContinueArt.screenshots, this.cardPreviews = true,  List<String> homeRows = const [], this.televisionApart = false,  List<String> televisionRows = const [],  List<String> phoneBar = const [],  List<String> desktopBar = const [],  List<String> televisionBar = const []}): _homeRows = homeRows,_televisionRows = televisionRows,_phoneBar = phoneBar,_desktopBar = desktopBar,_televisionBar = televisionBar,super._();
+   _HomeSettingsModel({this.homeBanner = HomeBanner.detailedBanner, this.carouselSettings = HomeCarouselSettings.combined, this.nextUp = HomeNextUp.combined, this.continueEpisodes = ContinueEpisodes.last, this.continueArt = HomeContinueArt.screenshots, this.cardPreviews = true,  List<String> homeRows = const [], this.televisionApart = false,  List<String> televisionRows = const [],  List<String> phoneBar = const [],  List<String> desktopBar = const [],  List<String> televisionBar = const [],  Map<String, List<String>> libraryRows = const {}}): _homeRows = homeRows,_televisionRows = televisionRows,_phoneBar = phoneBar,_desktopBar = desktopBar,_televisionBar = televisionBar,_libraryRows = libraryRows,super._();
   factory _HomeSettingsModel.fromJson(Map<String, dynamic> json) => _$HomeSettingsModelFromJson(json);
 
 @override@JsonKey() final  HomeBanner homeBanner;
@@ -270,6 +273,17 @@ class _HomeSettingsModel extends HomeSettingsModel {
   return EqualUnmodifiableListView(_televisionBar);
 }
 
+/// The rows of a library's page on the Library tab, by the library's id,
+/// where they were given another place than usual.
+ final  Map<String, List<String>> _libraryRows;
+/// The rows of a library's page on the Library tab, by the library's id,
+/// where they were given another place than usual.
+@override@JsonKey() Map<String, List<String>> get libraryRows {
+  if (_libraryRows is EqualUnmodifiableMapView) return _libraryRows;
+  // ignore: implicit_dynamic_type
+  return EqualUnmodifiableMapView(_libraryRows);
+}
+
 
 /// Create a copy of HomeSettingsModel
 /// with the given fields replaced by the non-null parameter values.
@@ -286,7 +300,7 @@ Map<String, dynamic> toJson() {
 
 @override
 String toString() {
-    return 'HomeSettingsModel(homeBanner: $homeBanner, carouselSettings: $carouselSettings, nextUp: $nextUp, continueEpisodes: $continueEpisodes, continueArt: $continueArt, cardPreviews: $cardPreviews, homeRows: $homeRows, televisionApart: $televisionApart, televisionRows: $televisionRows, phoneBar: $phoneBar, desktopBar: $desktopBar, televisionBar: $televisionBar)';
+    return 'HomeSettingsModel(homeBanner: $homeBanner, carouselSettings: $carouselSettings, nextUp: $nextUp, continueEpisodes: $continueEpisodes, continueArt: $continueArt, cardPreviews: $cardPreviews, homeRows: $homeRows, televisionApart: $televisionApart, televisionRows: $televisionRows, phoneBar: $phoneBar, desktopBar: $desktopBar, televisionBar: $televisionBar, libraryRows: $libraryRows)';
 }
 
 
@@ -297,7 +311,7 @@ abstract mixin class _$HomeSettingsModelCopyWith<$Res> implements $HomeSettingsM
   factory _$HomeSettingsModelCopyWith(_HomeSettingsModel value, $Res Function(_HomeSettingsModel) _then) = __$HomeSettingsModelCopyWithImpl;
 @override @useResult
 $Res call({
- HomeBanner homeBanner, HomeCarouselSettings carouselSettings, HomeNextUp nextUp, ContinueEpisodes continueEpisodes, HomeContinueArt continueArt, bool cardPreviews, List<String> homeRows, bool televisionApart, List<String> televisionRows, List<String> phoneBar, List<String> desktopBar, List<String> televisionBar
+ HomeBanner homeBanner, HomeCarouselSettings carouselSettings, HomeNextUp nextUp, ContinueEpisodes continueEpisodes, HomeContinueArt continueArt, bool cardPreviews, List<String> homeRows, bool televisionApart, List<String> televisionRows, List<String> phoneBar, List<String> desktopBar, List<String> televisionBar, Map<String, List<String>> libraryRows
 });
 
 
@@ -314,7 +328,7 @@ class __$HomeSettingsModelCopyWithImpl<$Res>
 
 /// Create a copy of HomeSettingsModel
 /// with the given fields replaced by the non-null parameter values.
-@override @pragma('vm:prefer-inline') $Res call({Object? homeBanner = null,Object? carouselSettings = null,Object? nextUp = null,Object? continueEpisodes = null,Object? continueArt = null,Object? cardPreviews = null,Object? homeRows = null,Object? televisionApart = null,Object? televisionRows = null,Object? phoneBar = null,Object? desktopBar = null,Object? televisionBar = null,}) {
+@override @pragma('vm:prefer-inline') $Res call({Object? homeBanner = null,Object? carouselSettings = null,Object? nextUp = null,Object? continueEpisodes = null,Object? continueArt = null,Object? cardPreviews = null,Object? homeRows = null,Object? televisionApart = null,Object? televisionRows = null,Object? phoneBar = null,Object? desktopBar = null,Object? televisionBar = null,Object? libraryRows = null,}) {
   return _then(_HomeSettingsModel(
 homeBanner: null == homeBanner ? _self.homeBanner : homeBanner // ignore: cast_nullable_to_non_nullable
 as HomeBanner,carouselSettings: null == carouselSettings ? _self.carouselSettings : carouselSettings // ignore: cast_nullable_to_non_nullable
@@ -328,7 +342,8 @@ as bool,televisionRows: null == televisionRows ? _self._televisionRows : televis
 as List<String>,phoneBar: null == phoneBar ? _self._phoneBar : phoneBar // ignore: cast_nullable_to_non_nullable
 as List<String>,desktopBar: null == desktopBar ? _self._desktopBar : desktopBar // ignore: cast_nullable_to_non_nullable
 as List<String>,televisionBar: null == televisionBar ? _self._televisionBar : televisionBar // ignore: cast_nullable_to_non_nullable
-as List<String>,
+as List<String>,libraryRows: null == libraryRows ? _self._libraryRows : libraryRows // ignore: cast_nullable_to_non_nullable
+as Map<String, List<String>>,
   ));
 }
 

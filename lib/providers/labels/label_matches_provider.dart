@@ -43,10 +43,11 @@ final labelMatchesProvider = NotifierProvider.autoDispose.family<LabelMatcher, L
 
 /// The libraries with films or shows in them.
 final labelLibrariesProvider = Provider<List<ViewModel>>(
-  (ref) => ref.watch(viewsProvider.select((views) => _Libraries(views.views.where(_holdsTitles).toList()))).views,
+  (ref) => ref.watch(viewsProvider.select((views) => _Libraries(views.views.where((view) => holdsTitles(view.collectionType)).toList()))).views,
 );
 
-bool _holdsTitles(ViewModel view) => switch (view.collectionType) {
+/// Whether a library of [type] has films or shows in it.
+bool holdsTitles(CollectionType type) => switch (type) {
   CollectionType.movies || CollectionType.tvshows || CollectionType.folders => true,
   CollectionType.swaggerGeneratedUnknown || CollectionType.unknown => true,
   _ => false,

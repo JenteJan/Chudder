@@ -1,6 +1,6 @@
 // A remote on the Library tab's own page: down from the library cards is the
 // row of buttons under them - "Search Movies...", "Show full library", "My
-// labels", then "Scan library" and "Local files" - walked along in that order and back, up
+// labels", "Arrange this page", then "Scan library" and "Local files" - walked along in that order and back, up
 // again is the cards, and nothing on the page is out of reach.
 
 import 'package:flutter/material.dart';
@@ -14,7 +14,7 @@ import 'package:chudder/widgets/shared/look_button.dart';
 import '../screens_render/harness/screen_app.dart';
 import 'dpad_walk.dart';
 
-const _row = ['Search Movies...', 'Show full library', 'My labels', 'Scan library', 'Local files'];
+const _row = ['Search Movies...', 'Show full library', 'My labels', 'Arrange this page', 'Scan library', 'Local files'];
 
 /// The buttons under the library cards.
 Finder get _buttonRow => find.ancestor(of: find.text('Search Movies...'), matching: find.byType(ListView)).first;

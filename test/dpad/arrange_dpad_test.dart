@@ -10,6 +10,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:chudder/models/settings/arrangement.dart';
 import 'package:chudder/providers/arrangement_provider.dart';
 import 'package:chudder/providers/labels/labels_provider.dart';
+import 'package:chudder/providers/views_provider.dart';
 import 'package:chudder/routes/auto_router.gr.dart';
 import 'package:chudder/screens/arrange/arrange_screen.dart';
 import 'package:chudder/widgets/navigation_scaffold/components/navigation_button.dart';
@@ -57,6 +58,23 @@ void main() {
     r.container.read(labelsProvider.notifier).create('Kids');
     await r.push(ArrangeRoute(bar: true));
     await r.settle();
+    expect((await walkDpad(r.tester)).unreached(find.byType(ArrangeScreen)), isEmpty);
+  });
+
+  renderScreen('arrange by remote: a library page within reach, a row moved on it', sizes: _tv, (r) async {
+    await r.open('/dashboard');
+    r.container.read(labelsProvider.notifier).create('Kids');
+    await r.push(ArrangeRoute(library: 'lib-movies'));
+    await r.settle();
+    final films = r.container.read(arrangedLibrariesProvider).firstWhere((view) => view.id == 'lib-movies').libraryKey;
+    List<String> rows() => _shown(r.container.read(libraryRowsProvider(films)));
+    final before = rows();
+    expect(_around<LookActionRow>(), isNotNull, reason: 'starts on the first row');
+    await press(r, LogicalKeyboardKey.select);
+    await press(r, LogicalKeyboardKey.arrowDown);
+    await press(r, LogicalKeyboardKey.select);
+    await r.settle();
+    expect(rows().take(2), [before[1], before[0]]);
     expect((await walkDpad(r.tester)).unreached(find.byType(ArrangeScreen)), isEmpty);
   });
 

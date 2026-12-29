@@ -7,6 +7,7 @@ import 'package:iconsax_plus/iconsax_plus.dart';
 import 'package:chudder/models/settings/arrangement.dart';
 import 'package:chudder/providers/arguments_provider.dart';
 import 'package:chudder/providers/arrangement_provider.dart';
+import 'package:chudder/providers/views_provider.dart';
 import 'package:chudder/screens/arrange/arranged.dart';
 import 'package:chudder/theme/button_look.dart';
 import 'package:chudder/util/adaptive_layout/adaptive_layout.dart';
@@ -16,21 +17,24 @@ import 'package:chudder/widgets/shared/enum_selection.dart';
 import 'package:chudder/widgets/shared/item_actions.dart';
 import 'package:chudder/widgets/shared/look_icon_button.dart';
 
-/// The rows Home has something to show for, in order: a step up or down is
+/// The rows Home, or a library's page, has something to show for, in order: a step up or down is
 /// past those, not past one nobody sees.
 class HomeRowsDrawn extends InheritedWidget {
-  const HomeRowsDrawn({required this.keys, required super.child, super.key});
+  const HomeRowsDrawn({required this.keys, this.library, required super.child, super.key});
 
   final List<String> keys;
 
-  static List<String> of(BuildContext context) =>
-      context.getInheritedWidgetOfExactType<HomeRowsDrawn>()?.keys ?? const [];
+  /// The library whose page this is, where it is not Home.
+  final LibraryKey? library;
+
+  static HomeRowsDrawn? of(BuildContext context) => context.getInheritedWidgetOfExactType<HomeRowsDrawn>();
 
   @override
-  bool updateShouldNotify(HomeRowsDrawn oldWidget) => !listEquals(oldWidget.keys, keys);
+  bool updateShouldNotify(HomeRowsDrawn oldWidget) =>
+      oldWidget.library != library || !listEquals(oldWidget.keys, keys);
 }
 
-/// The row on Home everything under here is in.
+/// The row on Home, or on a library's page, everything under here is in.
 class HomeRowScope extends InheritedWidget {
   const HomeRowScope({required this.rowKey, required super.child, super.key});
 
@@ -72,13 +76,20 @@ void showHomeRowMenu(BuildContext context, String rowKey) {
   final read = ProviderScope.containerOf(context, listen: false).read;
   final name = placedLook(context, read, rowKey)?.name ?? '';
   final l10n = context.localized;
-  final drawn = HomeRowsDrawn.of(context);
+  final page = HomeRowsDrawn.of(context);
+  final library = page?.library;
+  final drawn = page?.keys ?? const [];
   final at = drawn.indexOf(rowKey);
 
   void step(int by) {
-    final television = read(televisionProvider);
-    final places = read(homeArrangementProvider(television));
-    read(arrangementProvider).setHome(places.beside(rowKey, drawn[at + by], after: by > 0), television: television);
+    if (library != null) {
+      final places = read(libraryRowsProvider(library));
+      read(arrangementProvider).setLibrary(library, places.beside(rowKey, drawn[at + by], after: by > 0));
+    } else {
+      final television = read(televisionProvider);
+      final places = read(homeArrangementProvider(television));
+      read(arrangementProvider).setHome(places.beside(rowKey, drawn[at + by], after: by > 0), television: television);
+    }
     // The page stays with the row that was moved.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (context.mounted) context.ensureVisible();
@@ -102,12 +113,13 @@ void showHomeRowMenu(BuildContext context, String rowKey) {
         ),
       ItemActionButton(
         icon: const Icon(IconsaxPlusLinear.minus_cirlce),
-        label: Text(l10n.arrangeOffHome),
-        action: () => putOnHome(context, rowKey, false),
+        label: Text(library == null ? l10n.arrangeOffHome : l10n.arrangeOffPage),
+        action: () =>
+            library == null ? putOnHome(context, rowKey, false) : putOnLibrary(context, library, rowKey, false),
       ),
       if (rowKey.startsWith(HomeRowKeys.label)) editLabelAction(context, read, rowKey),
       ItemActionDivider(),
-      arrangeAction(context),
+      library == null ? arrangeAction(context) : arrangeLibraryAction(context, library.id),
     ],
     useIcons: true,
     title: name,

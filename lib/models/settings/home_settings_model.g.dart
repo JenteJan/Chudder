@@ -53,6 +53,12 @@ _HomeSettingsModel _$HomeSettingsModelFromJson(
           ?.map((e) => e as String)
           .toList() ??
       const [],
+  libraryRows:
+      (json['libraryRows'] as Map<String, dynamic>?)?.map(
+        (k, e) =>
+            MapEntry(k, (e as List<dynamic>).map((e) => e as String).toList()),
+      ) ??
+      const {},
 );
 
 Map<String, dynamic> _$HomeSettingsModelToJson(
@@ -70,6 +76,7 @@ Map<String, dynamic> _$HomeSettingsModelToJson(
   'phoneBar': instance.phoneBar,
   'desktopBar': instance.desktopBar,
   'televisionBar': instance.televisionBar,
+  'libraryRows': instance.libraryRows,
 };
 
 const _$HomeBannerEnumMap = {

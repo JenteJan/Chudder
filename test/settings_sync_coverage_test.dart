@@ -60,6 +60,7 @@ const _everywhere = <SettingsSection, Set<String>>{
     'phoneBar',
     'desktopBar',
     'televisionBar',
+    'libraryRows',
   },
   SettingsSection.player: {
     'nextVideoType',

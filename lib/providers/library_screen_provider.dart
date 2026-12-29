@@ -1,5 +1,6 @@
 import 'package:chopper/chopper.dart';
 import 'package:collection/collection.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:freezed_annotation/freezed_annotation.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
@@ -14,11 +15,13 @@ import 'package:chudder/models/items/episode_model.dart';
 import 'package:chudder/models/items/movie_model.dart';
 import 'package:chudder/models/items/item_shared_models.dart';
 import 'package:chudder/models/recommended_model.dart';
+import 'package:chudder/models/settings/arrangement.dart';
 import 'package:chudder/models/view_model.dart';
 import 'package:chudder/providers/api_provider.dart';
 import 'package:chudder/providers/connectivity_provider.dart';
 import 'package:chudder/providers/hidden_series_provider.dart';
 import 'package:chudder/providers/library_cache/library_cache.dart';
+import 'package:chudder/providers/settings/home_settings_provider.dart';
 import 'package:chudder/providers/user_data_updates_provider.dart';
 import 'package:chudder/providers/sync_provider.dart';
 import 'package:chudder/providers/service_provider.dart';
@@ -64,6 +67,14 @@ class LibraryScreen extends _$LibraryScreen {
         if (view != null && list != null && _rowsShownFor == view.id) _showStoreRows(view, list);
       });
     });
+    // A row back on the page that was not asked for while it was off it.
+    ref.listen(homeSettingsProvider.select((settings) => settings.libraryRows), (_, _) {
+      final view = state.selectedViewModel;
+      if (view == null || !(_leftOut[view.id]?.any((key) => _wanted(view, key)) ?? false)) return;
+      Future.microtask(() {
+        if (ref.mounted && !_pickedOtherThan(view)) _settled(loadLibrary(view)).ignore();
+      });
+    });
     return LibraryScreenModel();
   }
 
@@ -71,6 +82,40 @@ class LibraryScreen extends _$LibraryScreen {
   /// another library picked from the row from somebody asking for this one
   /// again.
   String? _rowsLoadedFor;
+
+  /// The rows not asked for, by library, because they are off its page.
+  final Map<String, Set<String>> _leftOut = {};
+
+  bool _wanted(ViewModel view, String key) =>
+      !isPutAway(ref.read(homeSettingsProvider).libraryRows[view.id], key);
+
+  /// Whether to ask the server for the row [key] of [view]: not for one that
+  /// is off the page, which is remembered for when it is back.
+  bool _asksFor(ViewModel view, String key) {
+    final wanted = _wanted(view, key);
+    final leftOut = _leftOut[view.id] ??= {};
+    wanted ? leftOut.remove(key) : leftOut.add(key);
+    return wanted;
+  }
+
+  /// What [peek] made last: a card for everything in those rows.
+  (String, LibraryScreenModel)? _peeked;
+
+  /// What is known of the rows of [libraryId], on screen or not.
+  LibraryScreenModel peek(String libraryId) {
+    if (_rowsShownFor == libraryId) return state;
+    if (_peeked case (final id, final model) when id == libraryId) return model;
+    final rows = _remembered.peek(libraryId) ?? _keptRows(libraryId);
+    if (rows == null) return LibraryScreenModel();
+    final model = LibraryScreenModel(
+      recommendations: rows.recommendations,
+      favourites: rows.favourites,
+      genres: rows.genres,
+      storeRows: rows.store,
+    );
+    _peeked = (libraryId, model);
+    return model;
+  }
 
   /// The libraries, then the rows of the one selected.
   ///
@@ -456,6 +501,7 @@ class LibraryScreen extends _$LibraryScreen {
       storeRows: rows.store,
     );
     _rowsShownFor = view.id;
+    _peeked = null;
     _remember(view.id, rows);
     if (genres != null) {
       _genresDealt.add(view.id);
@@ -565,7 +611,9 @@ class LibraryScreen extends _$LibraryScreen {
       mediaTypes: [MediaType.video],
       enableTotalRecordCount: false,
     );
-    final moviesRequest = viewModel.collectionType == CollectionType.movies
+    final suggests =
+        viewModel.collectionType == CollectionType.movies && _asksFor(viewModel, LibraryRowKeys.suggestions);
+    final moviesRequest = suggests
         ? api.moviesRecommendationsGet(
             parentId: viewModel.id,
             categoryLimit: 6,
@@ -712,6 +760,7 @@ class LibraryScreen extends _$LibraryScreen {
   /// The genre rows of [viewModel] and the genres left for [moreGenres], or
   /// null to keep the ones it has.
   Future<_DealtGenres?> _genresOf(ViewModel viewModel) async {
+    if (!_asksFor(viewModel, LibraryRowKeys.genres)) return null;
     // These rows are asked for `sortBy: random`, so asking again deals a new
     // hand: a refresh meant only to catch up on what has been watched replaced
     // every genre row with a different set of films, which reads as the page
@@ -792,10 +841,21 @@ class LibraryScreen extends _$LibraryScreen {
     _genresDealt.clear();
     _genresToCome.clear();
     _serverAnswered.clear();
+    _leftOut.clear();
+    _peeked = null;
     _rowsShownFor = null;
     _rowsLoadedFor = null;
   }
 }
+
+/// Which of [LibraryRowKeys] one of the server's rows or the device's own is.
+String libraryRowKeyOf(RecommendedModel row) => switch (row.name) {
+  Continue() || NextUp() => LibraryRowKeys.carryOn,
+  Latest() => LibraryRowKeys.latest,
+  RecentlyPlayed() => LibraryRowKeys.played,
+  HighlyRated() => LibraryRowKeys.rated,
+  Other() => LibraryRowKeys.suggestions,
+};
 
 /// A library's rows, as [LibraryScreen] keeps them between visits.
 typedef _LibraryRows = ({

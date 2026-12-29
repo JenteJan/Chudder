@@ -4,15 +4,20 @@ import 'package:flutter/services.dart';
 
 import 'package:auto_route/auto_route.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart';
 import 'package:iconsax_plus/iconsax_plus.dart';
 
 import 'package:chudder/l10n/generated/app_localizations.dart';
 import 'package:chudder/models/settings/arrangement.dart';
+import 'package:chudder/models/collection_types.dart';
 import 'package:chudder/models/settings/home_settings_model.dart';
+import 'package:chudder/models/view_model.dart';
 import 'package:chudder/providers/arguments_provider.dart';
 import 'package:chudder/providers/arrangement_provider.dart';
 import 'package:chudder/providers/labels/label_items_provider.dart';
+import 'package:chudder/providers/library_screen_provider.dart' show libraryScreenProvider;
 import 'package:chudder/providers/settings/home_settings_provider.dart';
+import 'package:chudder/providers/views_provider.dart';
 import 'package:chudder/screens/arrange/arrange_preview.dart';
 import 'package:chudder/screens/arrange/arranged.dart';
 import 'package:chudder/screens/arrange/bar_editor.dart';
@@ -38,24 +43,43 @@ import 'package:chudder/widgets/shared/look_icon_button.dart';
 import 'package:chudder/widgets/shared/look_section_label.dart';
 import 'package:chudder/widgets/shared/look_tile.dart';
 
-/// Which rows are on Home and in what order, and - on [bar] - what is in the
-/// bar of this kind of device.
+/// Which rows are on Home and in what order, the same of each library's page
+/// - [library] is the one it opens on - and, on [bar], what is in the bar of
+/// this kind of device.
 ///
 /// A finger drags a row by its handle, or taps it for the same as a menu; a
 /// mouse has the steps beside it as well; a remote picks a row up with OK,
 /// moves it and puts it down.
 @RoutePage()
 class ArrangeScreen extends ConsumerStatefulWidget {
-  const ArrangeScreen({@QueryParam() this.bar = false, super.key});
+  const ArrangeScreen({@QueryParam() this.bar = false, @QueryParam() this.library, super.key});
 
   final bool bar;
+  final String? library;
 
   @override
   ConsumerState<ArrangeScreen> createState() => _ArrangeScreenState();
 }
 
 class _ArrangeScreenState extends ConsumerState<ArrangeScreen> {
-  late bool _bar = widget.bar;
+  late _Part _part = widget.bar
+      ? _Part.bar
+      : widget.library != null
+      ? _Part.library
+      : _Part.home;
+
+  bool get _bar => _part == _Part.bar;
+
+  /// The library picked here: until then the one the Library tab is on.
+  late String? _picked = widget.library?.nullIfEmpty;
+
+  /// The library whose page is arranged, or null for Home and the bar.
+  ViewModel? get _view {
+    if (_part != _Part.library) return null;
+    final views = ref.read(arrangedLibrariesProvider);
+    final id = _picked ?? ref.read(libraryScreenProvider).selectedViewModel?.id;
+    return views.where((view) => view.id == id).firstOrNull ?? views.firstOrNull;
+  }
 
   /// The row a remote has picked up, and where everything stands meanwhile:
   /// kept only once it is put down.
@@ -77,11 +101,17 @@ class _ArrangeScreenState extends ConsumerState<ArrangeScreen> {
   bool get _television => ref.read(televisionProvider);
   Arrangement get _arrangement => ref.read(arrangementProvider);
 
-  List<Placed> _places(BarKind kind) =>
-      ref.read(_bar ? barArrangementProvider(kind) : homeArrangementProvider(_television));
+  ProviderListenable<List<Placed>> _source(BarKind kind) => switch (_view?.libraryKey) {
+    final library? => libraryRowsProvider(library),
+    null => _bar ? barArrangementProvider(kind) : homeArrangementProvider(_television),
+  };
+
+  List<Placed> _places(BarKind kind) => ref.read(_source(kind));
 
   void _keep(List<Placed> places) {
-    if (_bar) {
+    if (_view case final view?) {
+      _arrangement.setLibrary(view.libraryKey, places);
+    } else if (_bar) {
       _arrangement.setBar(barKindOf(context), places);
     } else {
       _arrangement.setHome(places, television: _television);
@@ -141,13 +171,27 @@ class _ArrangeScreenState extends ConsumerState<ArrangeScreen> {
   }
 
   Future<void> _show(String key, bool shown) async {
-    await (_bar ? putInBar(context, key, shown, say: false) : putOnHome(context, key, shown, say: false));
+    if (_view case final view?) {
+      putOnLibrary(context, view.libraryKey, key, shown, say: false);
+    } else {
+      await (_bar ? putInBar(context, key, shown, say: false) : putOnHome(context, key, shown, say: false));
+    }
     if (mounted) _follow(key);
   }
 
-  void _switch(bool bar) {
+  void _switch(_Part part, {String? library}) {
     _putDown(cancel: true);
-    setState(() => _bar = bar);
+    setState(() {
+      _part = part;
+      _picked = library ?? _picked;
+    });
+  }
+
+  /// Every library's page as the one shown.
+  void _spread(ViewModel view) {
+    final undo = _arrangement.keepLibraries();
+    _arrangement.spreadLibrary(view.libraryKey);
+    sayArranged(ActionSite.of(context), context.localized.arrangeForAllDone, undo);
   }
 
   Future<void> _reset() async {
@@ -155,15 +199,28 @@ class _ArrangeScreenState extends ConsumerState<ArrangeScreen> {
     final l10n = context.localized;
     final kind = barKindOf(context);
     final television = _television;
+    final view = _view;
     final sure = await showLookConfirm(
       context,
       title: '${l10n.arrangeReset}?',
-      message: _bar ? l10n.arrangeResetBar : l10n.arrangeResetHome,
+      message: view != null
+          ? l10n.arrangeResetPage(view.name)
+          : _bar
+          ? l10n.arrangeResetBar
+          : l10n.arrangeResetHome,
       confirmLabel: l10n.arrangeReset,
     );
     if (!sure || !mounted) return;
-    final undo = _bar ? _arrangement.keepBar(kind) : _arrangement.keepHome(television: television);
-    _bar ? _arrangement.resetBar(kind) : _arrangement.resetHome(television: television);
+    final undo = view != null
+        ? _arrangement.keepLibrary(view.libraryKey)
+        : _bar
+        ? _arrangement.keepBar(kind)
+        : _arrangement.keepHome(television: television);
+    if (view != null) {
+      _arrangement.resetLibrary(view.libraryKey);
+    } else {
+      _bar ? _arrangement.resetBar(kind) : _arrangement.resetHome(television: television);
+    }
     sayArranged(site, l10n.arrangeResetDone, undo);
   }
 
@@ -214,14 +271,17 @@ class _ArrangeScreenState extends ConsumerState<ArrangeScreen> {
     );
   }
 
-  String _toggleText(AppLocalizations l10n, BarKind kind, bool shown) => switch ((_bar, kind == BarKind.phone, shown)) {
-    (false, _, true) => l10n.arrangeOffHome,
-    (false, _, false) => l10n.arrangePutOnHome,
-    (true, true, true) => l10n.arrangeOutOfBar,
-    (true, true, false) => l10n.arrangePutInBar,
-    (true, false, true) => l10n.removeFromSideBar,
-    (true, false, false) => l10n.addToSideBar,
-  };
+  String _toggleText(AppLocalizations l10n, BarKind kind, bool shown) =>
+      switch ((_part, kind == BarKind.phone, shown)) {
+        (_Part.home, _, true) => l10n.arrangeOffHome,
+        (_Part.home, _, false) => l10n.arrangePutOnHome,
+        (_Part.library, _, true) => l10n.arrangeOffPage,
+        (_Part.library, _, false) => l10n.arrangePutOnPage,
+        (_Part.bar, true, true) => l10n.arrangeOutOfBar,
+        (_Part.bar, true, false) => l10n.arrangePutInBar,
+        (_Part.bar, false, true) => l10n.removeFromSideBar,
+        (_Part.bar, false, false) => l10n.addToSideBar,
+      };
 
   KeyEventResult _onKey(List<List<String>> groups, KeyEvent event) {
     if (event is KeyUpEvent) return KeyEventResult.ignored;
@@ -267,8 +327,10 @@ class _ArrangeScreenState extends ConsumerState<ArrangeScreen> {
     final phone = kind == BarKind.phone;
     final television = ref.watch(televisionProvider);
     final apart = ref.watch(homeSettingsProvider.select((settings) => settings.televisionApart));
-    final List<Placed> places =
-        _draft ?? ref.watch(_bar ? barArrangementProvider(kind) : homeArrangementProvider(television));
+    final libraries = ref.watch(arrangedLibrariesProvider);
+    final view = _view;
+    final home = _part == _Part.home || (_part == _Part.library && view == null);
+    final List<Placed> places = _draft ?? ref.watch(_source(kind));
     final remote = AdaptiveLayout.inputDeviceOf(context) == InputDevice.dPad;
     final wide = MediaQuery.sizeOf(context).width - AdaptiveLayout.of(context).sideBarWidth >= 840;
 
@@ -276,7 +338,7 @@ class _ArrangeScreenState extends ConsumerState<ArrangeScreen> {
     // stands on top: see the dashboard's own.
     final locked = _bar
         ? HomeTabs.dashboard.name
-        : ref.watch(homeSettingsProvider.select(_continueIsBanner))
+        : home && ref.watch(homeSettingsProvider.select(_continueIsBanner))
         ? HomeRowKeys.carryOn
         : null;
 
@@ -292,7 +354,7 @@ class _ArrangeScreenState extends ConsumerState<ArrangeScreen> {
     ];
     final groups = <(String, List<String>)>[
       if (!_bar)
-        (l10n.arrangeOnHome, shown)
+        (home ? l10n.arrangeOnHome : l10n.arrangeOnPage, shown)
       else if (phone)
         (l10n.arrangeInBar(shown.length, kPhoneBarEntries), shown)
       else ...[
@@ -306,6 +368,7 @@ class _ArrangeScreenState extends ConsumerState<ArrangeScreen> {
       key: ValueKey(key),
       rowKey: key,
       home: !_bar,
+      library: view?.libraryKey,
       node: _node(key),
       group: group,
       index: index,
@@ -355,8 +418,10 @@ class _ArrangeScreenState extends ConsumerState<ArrangeScreen> {
       if (hidden.isNotEmpty && !byHand) ...[
         box(
           LookSectionLabel(
-            !_bar
+            home
                 ? l10n.labelNotOnHome
+                : !_bar
+                ? l10n.arrangeNotOnPage
                 : phone
                 ? l10n.arrangeNotInBar
                 : l10n.arrangeNotInSideBar,
@@ -387,11 +452,19 @@ class _ArrangeScreenState extends ConsumerState<ArrangeScreen> {
               onTap: _reset,
               child: Text(l10n.arrangeReset),
             ),
+            if (view != null && libraries.length > 1)
+              LookButton(
+                role: LookRole.secondary,
+                icon: const Icon(IconsaxPlusLinear.copy),
+                onFocusChanged: _reveal,
+                onTap: () => _spread(view),
+                child: Text(l10n.arrangeForAll),
+              ),
           ],
         ),
         top: 16,
       ),
-      if (!_bar) ...[
+      if (home) ...[
         box(LookSectionLabel(l10n.arrangeDevices), top: 16),
         box(
           LookActionRow(
@@ -452,17 +525,38 @@ class _ArrangeScreenState extends ConsumerState<ArrangeScreen> {
                     LookChip(
                       label: Text(l10n.arrangeChipHome),
                       icon: const Icon(IconsaxPlusLinear.home_1),
-                      selected: !_bar,
-                      onTap: () => _switch(false),
+                      selected: home,
+                      onTap: () => _switch(_Part.home),
                     ),
+                    if (libraries.isNotEmpty)
+                      LookChip(
+                        label: Text(l10n.arrangeChipLibraries),
+                        icon: const Icon(IconsaxPlusLinear.book_1),
+                        selected: view != null,
+                        onTap: () => _switch(_Part.library),
+                      ),
                     LookChip(
                       label: Text(phone ? l10n.arrangeChipBar : l10n.arrangeChipSideBar),
                       icon: const Icon(IconsaxPlusLinear.menu_1),
                       selected: _bar,
-                      onTap: () => _switch(true),
+                      onTap: () => _switch(_Part.bar),
                     ),
                   ],
                 ),
+                if (view != null && libraries.length > 1)
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      for (final library in libraries)
+                        LookChip(
+                          label: Text(library.name),
+                          icon: Icon(library.collectionType.iconOutlined),
+                          selected: library.id == view.id,
+                          onTap: () => _switch(_Part.library, library: library.id),
+                        ),
+                    ],
+                  ),
                 if (_hint(l10n, kind, remote) case final hint?)
                   Text(hint, style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
               ],
@@ -481,6 +575,7 @@ class _ArrangeScreenState extends ConsumerState<ArrangeScreen> {
                       sliver: SliverToBoxAdapter(
                         child: ArrangePreview(
                           bar: _bar,
+                          library: view?.libraryKey,
                           rows: _bar ? null : [?locked, ...shown.where((key) => key != locked)],
                           entries: _bar ? shown : null,
                           moving: _moving,
@@ -503,6 +598,7 @@ class _ArrangeScreenState extends ConsumerState<ArrangeScreen> {
 
   String? _hint(AppLocalizations l10n, BarKind kind, bool remote) => [
     if (remote) _moving == null ? l10n.arrangeRemoteHint : l10n.arrangeRemoteMoving,
+    if (_view case final view? when _moving == null) l10n.arrangeLibraryHint(view.name),
     if (_bar && _moving == null)
       switch (kind) {
         BarKind.phone => l10n.arrangeBarOwnPhone,
@@ -511,6 +607,9 @@ class _ArrangeScreenState extends ConsumerState<ArrangeScreen> {
       },
   ].join('\n').nullIfEmpty;
 }
+
+/// What there is to arrange.
+enum _Part { home, library, bar }
 
 extension on String {
   String? get nullIfEmpty => isEmpty ? null : this;
@@ -573,6 +672,7 @@ class _ArrangeRow extends ConsumerWidget {
   const _ArrangeRow({
     required this.rowKey,
     required this.home,
+    required this.library,
     required this.node,
     required this.group,
     required this.index,
@@ -589,6 +689,9 @@ class _ArrangeRow extends ConsumerWidget {
 
   final String rowKey;
   final bool home;
+
+  /// The library whose page it is a row of, rather than Home.
+  final LibraryKey? library;
   final FocusNode node;
   final List<String> group;
   final int index;
@@ -702,8 +805,13 @@ class _ArrangeRow extends ConsumerWidget {
     if (rowKey == HomeRowKeys.suggestions) return l10n.arrangeSuggestionsDesc;
     if (rowKey == HomeRowKeys.genres) return l10n.arrangeGenresDesc;
     if (!shown || !rowKey.startsWith(HomeRowKeys.label)) return null;
+    final id = rowKey.substring(HomeRowKeys.label.length);
+    final contents = switch (library) {
+      final library? => libraryLabelProvider((id: id, library: library)),
+      null => labelContentsProvider((id: id, row: true)),
+    };
     final (count, more, waiting) = ref.watch(
-      labelContentsProvider((id: rowKey.substring(2), row: true)).select(
+      contents.select(
         (contents) => (
           contents?.items.length ?? 0,
           contents?.more ?? false,

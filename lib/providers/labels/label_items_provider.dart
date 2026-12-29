@@ -12,12 +12,16 @@ import 'package:chudder/models/labels/label_book.dart';
 import 'package:chudder/models/labels/label_contents.dart';
 import 'package:chudder/models/labels/label_rule.dart';
 import 'package:chudder/models/labels/media_label.dart';
+import 'package:chudder/models/settings/arrangement.dart';
 import 'package:chudder/providers/arrangement_provider.dart';
 import 'package:chudder/providers/api_provider.dart';
 import 'package:chudder/providers/connectivity_provider.dart';
 import 'package:chudder/providers/home_snapshot_provider.dart';
+import 'package:chudder/providers/library_cache/library_cache.dart';
+import 'package:chudder/providers/views_provider.dart';
 import 'package:chudder/providers/labels/label_matches_provider.dart';
 import 'package:chudder/providers/labels/labels_provider.dart';
+import 'package:chudder/providers/settings/home_settings_provider.dart';
 import 'package:chudder/providers/settled_offline_provider.dart';
 import 'package:chudder/providers/user_data_updates_provider.dart';
 
@@ -31,7 +35,94 @@ typedef LabelView = ({String id, bool row});
 /// A label with what is in it, worked out on the device from the marks and
 /// the titles. What is not here yet is asked for; a change to another label
 /// is not heard.
-final labelContentsProvider = Provider.autoDispose.family<LabelContents?, LabelView>((ref, view) {
+final labelContentsProvider = Provider.autoDispose.family<LabelContents?, LabelView>(_contentsOf);
+
+/// A label as a row on a library's page: only what of it is in that library.
+final libraryLabelProvider = Provider.autoDispose.family<LabelContents?, LibraryLabel>((ref, view) {
+  final library = view.library;
+  final list = ref.watch(_libraryListProvider(library));
+  if (!list.hasValue) return null;
+  final kept = list.value;
+  // Not kept on this device: then the kind of title says it, where no other
+  // library has the same kind.
+  final alone = ref.watch(
+    labelLibrariesProvider.select(
+      (views) => views.every(
+        (other) => other.id == library.id || _otherKind(other.collectionType, library.type),
+      ),
+    ),
+  );
+  bool inside(String id) {
+    if (kept != null) return kept[id] != null;
+    if (!alone) return false;
+    final item = ref.read(labelItemsProvider).items[id];
+    final series = item == null ? ref.read(labelsProvider).titles[id]?.series : item.type == FladderItemType.series;
+    // Not known yet: asked for, and out again if it is of the other kind.
+    return series == null || series == (library.type == CollectionType.tvshows);
+  }
+
+  return _contentsOf(ref, (id: view.id, row: true), library: library.id, only: inside);
+});
+
+typedef LibraryLabel = ({String id, LibraryKey library});
+
+bool _otherKind(CollectionType one, CollectionType other) => switch ((one, other)) {
+  (CollectionType.movies, CollectionType.tvshows) || (CollectionType.tvshows, CollectionType.movies) => true,
+  _ => false,
+};
+
+/// A library kept whole on this device, or null; looked at again when it
+/// changes, as it does by being kept whole.
+final _libraryListProvider = FutureProvider.autoDispose.family<LibraryList?, LibraryKey>((ref, library) async {
+  final cache = ref.watch(libraryCacheProvider);
+  var read = false;
+  final changes = cache.changes.where((id) => id == library.id).listen((_) {
+    if (read) ref.invalidateSelf();
+  });
+  ref.onDispose(changes.cancel);
+  final list = await cache.loadListOf(library.id, library.type);
+  read = true;
+  return list != null && list.complete ? list : null;
+}, retry: (_, _) => null);
+
+/// The labels put on a library's page that have something to show there, in
+/// order.
+final libraryLabelIdsProvider = Provider.autoDispose.family<String, LibraryKey>(
+  (ref, library) => [
+    for (final place in ref.watch(libraryRowsProvider(library)))
+      if (place.shown && place.key.startsWith(LibraryRowKeys.label))
+        if (place.key.substring(LibraryRowKeys.label.length) case final id
+            when ref.watch(
+              libraryLabelProvider((id: id, library: library)).select((contents) => contents?.items.isNotEmpty ?? false),
+            ))
+          id,
+  ].join('\n'),
+);
+
+/// The titles in the label rows on [library]'s page, asked for again.
+Future<void> refreshLibraryLabels(ProviderContainer container, LibraryKey library) {
+  final titles = container.read(labelItemsProvider.notifier)..retry();
+  final ids = <String>{};
+  final rows = <Future<void>>[];
+  for (final place in container.read(libraryRowsProvider(library))) {
+    if (!place.shown || !place.key.startsWith(LibraryRowKeys.label)) continue;
+    final id = place.key.substring(LibraryRowKeys.label.length);
+    final contents = container.read(libraryLabelProvider((id: id, library: library)));
+    if (contents == null) continue;
+    ids
+      ..addAll(contents.items.map((item) => item.id))
+      ..addAll(contents.watched.take(kLabelRowRequest).map((item) => item.id));
+    if (contents.label.rule case final rule?) {
+      final query = labelMatchesProvider(
+        labelQueryOf(contents.label, rule.withLibraries([library.id]), row: true),
+      );
+      if (container.exists(query)) rows.add(container.read(query.notifier).refreshRow());
+    }
+  }
+  return Future.wait([if (ids.isNotEmpty) titles.refresh(ids), ...rows]);
+}
+
+LabelContents? _contentsOf(Ref ref, LabelView view, {String? library, bool Function(String id)? only}) {
   final label = ref.watch(labelsProvider.select((book) => book.label(view.id)));
   ref.watch(labelsProvider.select((book) => book.marks[view.id]));
   if (label == null) return null;
@@ -41,13 +132,17 @@ final labelContentsProvider = Provider.autoDispose.family<LabelContents?, LabelV
   final rule = label.rule;
   final LabelContents contents;
   if (rule == null) {
-    contents = LabelContents.of(book, label, known, clock.now(), limit: limit);
+    contents = LabelContents.of(book, label, known, clock.now(), limit: limit, only: only);
+  } else if (library != null && rule.libraries.isNotEmpty && !rule.libraries.contains(library)) {
+    contents = LabelContents.filtered(book, label, known, const LabelMatches(), clock.now(), limit: limit, only: only);
   } else {
-    var matches = ref.watch(labelMatchesProvider(labelQueryOf(label, rule, row: view.row)));
+    final asked = library == null ? rule : rule.withLibraries([library]);
+    var matches = ref.watch(labelMatchesProvider(labelQueryOf(label, asked, row: view.row)));
     if ((matches.loading || matches.failed) && matches.titles.isEmpty) {
       // What it showed last time, until it is known what it shows now.
       final last = [
-        for (final id in ref.read(labelRememberedProvider)?[label.id] ?? const <String>[]) ?known.items[id],
+        for (final id in ref.read(labelRememberedProvider)?[label.id] ?? const <String>[])
+          if (only?.call(id) ?? true) ?known.items[id],
       ];
       matches = LabelMatches(
         titles: last.map(LabelFact.of).toList(),
@@ -56,7 +151,7 @@ final labelContentsProvider = Provider.autoDispose.family<LabelContents?, LabelV
         total: last.length,
       );
     }
-    contents = LabelContents.filtered(book, label, known, matches, clock.now(), limit: limit);
+    contents = LabelContents.filtered(book, label, known, matches, clock.now(), limit: limit, only: only);
   }
   if (contents.wanted.isNotEmpty) {
     // Not while providers are being worked out.
@@ -65,7 +160,7 @@ final labelContentsProvider = Provider.autoDispose.family<LabelContents?, LabelV
     });
   }
   return contents;
-});
+}
 
 /// The labels with a row on Home.
 final homeLabelsProvider = NotifierProvider<HomeLabelsNotifier, HomeLabels>(HomeLabelsNotifier.new);
@@ -217,6 +312,18 @@ class LabelItems extends Notifier<LabelItemsState> {
     ]);
   }
 
+  /// The titles of the labels with a row on a library's page.
+  Set<String> _onPages() {
+    final book = ref.read(labelsProvider);
+    return {
+      for (final rows in ref.read(homeSettingsProvider).libraryRows.values)
+        for (final key in rows)
+          if (key.startsWith(LibraryRowKeys.label))
+            for (final entry in book.contents(key.substring(LibraryRowKeys.label.length)).take(kLabelRowSorted))
+              entry.key,
+    };
+  }
+
   /// Every title a row on Home is worked out from - or, of the rows in an
   /// order of their own, only what is [shown].
   Set<String> _onHome({bool shown = false}) {
@@ -263,7 +370,7 @@ class LabelItems extends Notifier<LabelItemsState> {
   /// label has closed.
   void trim() {
     if (state.items.length <= _keep) return;
-    final shown = _onHome();
+    final shown = {..._onHome(), ..._onPages()};
     state = LabelItemsState(
       items: {for (final id in shown) id: ?state.items[id]},
       missing: state.missing,

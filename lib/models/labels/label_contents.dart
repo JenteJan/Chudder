@@ -180,6 +180,7 @@ class LabelContents {
     LabelMatches matches,
     DateTime now, {
     int? limit,
+    bool Function(String id)? only,
   }) {
     final sort = limit == null ? label.sort : label.homeSort;
     final marks = book.marks[label.id] ?? const <String, LabelMark>{};
@@ -205,7 +206,7 @@ class LabelContents {
     final wanted = <String>[];
     var failed = matches.failed, more = matches.more;
     // A row looks at no more of what was put in by hand than it can show.
-    final all = book.contents(label.id);
+    final all = _put(book, label, only);
     final (entries, cut) = _forRow(all, sort, now, limit);
     if (entries.length < all.length) more = true;
     final before = shown.length;
@@ -300,10 +301,18 @@ class LabelContents {
   }
 
   /// The contents of [label] in [book], as far as [known] has them. With a
-  /// [limit] only as much is looked at, and asked for, as a row needs.
-  factory LabelContents.of(LabelBook book, MediaLabel label, LabelItemsState known, DateTime now, {int? limit}) {
+  /// [limit] only as much is looked at, and asked for, as a row needs; and
+  /// with [only] nothing but the titles that lets through.
+  factory LabelContents.of(
+    LabelBook book,
+    MediaLabel label,
+    LabelItemsState known,
+    DateTime now, {
+    int? limit,
+    bool Function(String id)? only,
+  }) {
     final sort = limit == null ? label.sort : label.homeSort;
-    final all = book.contents(label.id);
+    final all = _put(book, label, only);
     final (entries, cut) = _forRow(all, sort, now, limit);
     final shown = <ItemBaseModel>[], watched = <ItemBaseModel>[], wanted = <String>[];
     var failed = false, more = entries.length < all.length, missing = 0;
@@ -341,6 +350,16 @@ class LabelContents {
       more: more || long,
       marked: all.length,
     );
+  }
+
+  static List<MapEntry<String, LabelMark>> _put(LabelBook book, MediaLabel label, bool Function(String id)? only) {
+    final all = book.contents(label.id);
+    return only == null
+        ? all
+        : [
+            for (final entry in all)
+              if (only(entry.key)) entry,
+          ];
   }
 
   /// What of [all] a row of [limit] titles is worked out from, and after how

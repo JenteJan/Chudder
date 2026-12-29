@@ -8,16 +8,20 @@ import 'package:chudder/providers/arguments_provider.dart';
 import 'package:chudder/providers/arrangement_provider.dart';
 import 'package:chudder/providers/dashboard_provider.dart';
 import 'package:chudder/providers/labels/label_items_provider.dart';
+import 'package:chudder/providers/library_screen_provider.dart';
 import 'package:chudder/providers/views_provider.dart';
 import 'package:chudder/screens/arrange/arranged.dart';
 import 'package:chudder/util/fladder_image.dart';
 
 /// Home and the bar in small, as they are being arranged.
 class ArrangePreview extends ConsumerWidget {
-  const ArrangePreview({required this.bar, this.rows, this.entries, this.moving, super.key});
+  const ArrangePreview({required this.bar, this.library, this.rows, this.entries, this.moving, super.key});
 
   /// Whether it is the bar that is arranged, which then has its names.
   final bool bar;
+
+  /// The library whose page is arranged, rather than Home.
+  final LibraryKey? library;
 
   /// The rows and entries shown; as they are kept, for those not arranged.
   final List<String>? rows;
@@ -50,6 +54,22 @@ class ArrangePreview extends ConsumerWidget {
     };
   }
 
+  List<ItemBaseModel> _titlesIn(WidgetRef ref, LibraryKey library, LibraryScreenModel rows, String key) {
+    if (key.startsWith(LibraryRowKeys.label)) {
+      final id = key.substring(LibraryRowKeys.label.length);
+      return ref.watch(libraryLabelProvider((id: id, library: library)))?.items ?? const [];
+    }
+    if (key == LibraryRowKeys.favourites) return rows.favourites;
+    final row = switch (key) {
+      LibraryRowKeys.genres => rows.genres.firstOrNull,
+      _ => [
+        ...rows.recommendations,
+        ...rows.storeRows,
+      ].where((row) => libraryRowKeyOf(row) == key && row.posters.isNotEmpty).firstOrNull,
+    };
+    return row?.posters ?? const [];
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
@@ -60,9 +80,15 @@ class ArrangePreview extends ConsumerWidget {
     ];
     final rows = this.rows ?? keys(ref.watch(homeArrangementProvider(ref.watch(televisionProvider))));
     final entries = this.entries ?? keys(ref.watch(barArrangementProvider(barKindOf(context))));
+    List<ItemBaseModel> Function(String key) titlesOf = (key) => _titles(ref, key);
+    if (library case final library?) {
+      ref.watch(libraryScreenProvider);
+      final known = ref.read(libraryScreenProvider.notifier).peek(library.id);
+      titlesOf = (key) => _titlesIn(ref, library, known, key);
+    }
     final drawn = [
       for (final key in rows)
-        if (_titles(ref, key) case final titles when titles.isNotEmpty) (key, titles),
+        if (titlesOf(key) case final titles when titles.isNotEmpty) (key, titles),
     ];
     Color? mark(String key) => key == moving ? colors.primary : null;
 

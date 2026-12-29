@@ -6,6 +6,8 @@ import 'package:chudder/models/settings/arrangement.dart';
 import 'package:chudder/models/settings/home_settings_model.dart';
 import 'package:chudder/providers/arguments_provider.dart';
 import 'package:chudder/providers/home_preferences_provider.dart';
+import 'package:chudder/models/view_model.dart';
+import 'package:chudder/providers/labels/label_matches_provider.dart';
 import 'package:chudder/providers/labels/labels_provider.dart';
 import 'package:chudder/providers/settings/client_settings_provider.dart';
 import 'package:chudder/providers/settings/home_settings_provider.dart';
@@ -56,6 +58,44 @@ final homeArrangementProvider = Provider.family<List<Placed>, bool>((ref, televi
 /// [homeArrangementProvider] for this device.
 final homeRowsProvider = Provider<List<Placed>>(
   (ref) => ref.watch(homeArrangementProvider(ref.watch(televisionProvider))),
+);
+
+/// The rows of a library's page on the Library tab, those put away among
+/// them.
+final libraryRowsProvider = Provider.family<List<Placed>, LibraryKey>((ref, library) {
+  final stored = ref.watch(homeSettingsProvider.select((settings) => settings.libraryRows[library.id]));
+  final titles = holdsTitles(library.type);
+  // What the device can keep whole, and makes rows of itself.
+  final keeps = titles || library.type == CollectionType.music;
+  if (titles) ref.watch(labelsProvider.select((book) => book.records));
+  return arrange(stored ?? const [], [
+    for (final key in [
+      LibraryRowKeys.carryOn,
+      LibraryRowKeys.latest,
+      // The server has them for films only, and the device the like of the
+      // last one for shows only.
+      if (library.type == CollectionType.movies) LibraryRowKeys.suggestions,
+      if (keeps) LibraryRowKeys.played,
+      LibraryRowKeys.favourites,
+      if (library.type == CollectionType.tvshows) LibraryRowKeys.similar,
+      if (keeps) LibraryRowKeys.rated,
+      LibraryRowKeys.genres,
+    ])
+      (key: key, shown: true),
+    if (titles)
+      for (final label in ref.read(labelsProvider).labels) (key: '${LibraryRowKeys.label}${label.id}', shown: false),
+  ]);
+});
+
+/// Live TV has nothing of its own on the Library tab.
+bool hasLibraryPage(CollectionType type) => type != CollectionType.livetv;
+
+/// The libraries that have a page of rows on the Library tab.
+final arrangedLibrariesProvider = Provider<List<ViewModel>>(
+  (ref) => [
+    for (final view in ref.watch(viewsProvider.select((value) => value.views)))
+      if (hasLibraryPage(view.collectionType)) view,
+  ],
 );
 
 final _homeLabelKeysProvider = Provider<String>(
@@ -208,6 +248,42 @@ class Arrangement {
       (current) => apart ? current.copyWith(televisionRows: const []) : current.copyWith(homeRows: const []),
     );
   }
+
+  void setLibrary(LibraryKey library, List<Placed> places) => _setLibraries({library.id: places});
+
+  void _setLibraries(Map<String, List<Placed>> places) => _settings.update(
+    (current) => current.copyWith(
+      libraryRows: {
+        ...current.libraryRows,
+        for (final MapEntry(key: id, value: rows) in places.entries)
+          id: storedArrangement(rows, current.libraryRows[id] ?? const []),
+      },
+    ),
+  );
+
+  /// Every library's page as [library]'s is.
+  void spreadLibrary(LibraryKey library) {
+    final places = ref.read(libraryRowsProvider(library));
+    _setLibraries({for (final view in ref.read(arrangedLibrariesProvider)) view.id: places});
+  }
+
+  /// [library]'s page as it is now, to go back to.
+  VoidCallback keepLibrary(LibraryKey library) {
+    final before = ref.read(homeSettingsProvider).libraryRows[library.id];
+    return () => _settings.update(
+      (current) => current.copyWith(libraryRows: {...current.libraryRows, library.id: before ?? const []}),
+    );
+  }
+
+  /// The libraries' pages as they are now, to go back to.
+  VoidCallback keepLibraries() {
+    final before = ref.read(homeSettingsProvider).libraryRows;
+    return () => _settings.update((current) => current.copyWith(libraryRows: before));
+  }
+
+  void resetLibrary(LibraryKey library) => _settings.update(
+    (current) => current.copyWith(libraryRows: {...current.libraryRows}..remove(library.id)),
+  );
 
   void setBar(BarKind kind, List<Placed> places) =>
       _settings.update((current) => current.withBar(kind, storedArrangement(places, current.barOf(kind))));

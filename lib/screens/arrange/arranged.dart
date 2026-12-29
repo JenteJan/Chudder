@@ -68,6 +68,11 @@ PlacedLook? placedLook(
     HomeRowKeys.liveTv => look(l10n.activeTvChannels, IconsaxPlusLinear.radar_1),
     HomeRowKeys.suggestions => look(l10n.arrangeSuggestions, IconsaxPlusLinear.magic_star),
     HomeRowKeys.genres => look(l10n.arrangeGenres, IconsaxPlusLinear.category),
+    LibraryRowKeys.latest => look(l10n.latest, IconsaxPlusLinear.calendar_add),
+    LibraryRowKeys.played => look(l10n.recentlyPlayed, IconsaxPlusLinear.clock_1),
+    LibraryRowKeys.favourites => look(l10n.favorites, IconsaxPlusLinear.heart),
+    LibraryRowKeys.similar => look(l10n.similarToRecentlyPlayed, IconsaxPlusLinear.magic_star),
+    LibraryRowKeys.rated => look(l10n.highlyRatedUnwatched, IconsaxPlusLinear.star_1),
     _ => null,
   };
 }
@@ -96,6 +101,16 @@ Future<void> putOnHome(BuildContext context, String key, bool shown, {bool say =
     return;
   }
   if (say) sayArranged(site, shown ? site.l10n.arrangeNowOnHome(name) : site.l10n.arrangeGoneFromHome(name), undo);
+}
+
+/// Puts the row [key] on [library]'s page, or takes it off, and says so.
+void putOnLibrary(BuildContext context, LibraryKey library, String key, bool shown, {bool say = true}) {
+  final site = ActionSite.of(context);
+  final name = placedLook(context, site.read, key)?.name ?? '';
+  final arrangement = site.read(arrangementProvider);
+  final undo = arrangement.keepLibrary(library);
+  arrangement.setLibrary(library, site.read(libraryRowsProvider(library)).withShown(key, shown));
+  if (say) sayArranged(site, shown ? site.l10n.arrangeNowOnPage(name) : site.l10n.arrangeGoneFromPage(name), undo);
 }
 
 /// Puts [key] in this device's bar, or takes it out, and says so. A phone's
@@ -151,6 +166,16 @@ ItemAction arrangeAction(BuildContext context, {bool bar = false}) {
           : l10n.arrangeSideBar,
     ),
     action: () => bar && phone && context.mounted ? showBarEditor(context) : router.push(ArrangeRoute(bar: bar)),
+  );
+}
+
+/// To where [library]'s page is arranged.
+ItemAction arrangeLibraryAction(BuildContext context, String library) {
+  final router = context.router;
+  return ItemActionButton(
+    icon: const Icon(IconsaxPlusLinear.row_vertical),
+    label: Text(context.localized.arrangeLibrary),
+    action: () => router.push(ArrangeRoute(library: library)),
   );
 }
 

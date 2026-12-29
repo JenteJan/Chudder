@@ -37,6 +37,12 @@ import 'package:chudder/util/localization_helper.dart';
 import 'package:chudder/util/sliver_list_padding.dart';
 import 'package:chudder/widgets/navigation_scaffold/components/background_image.dart';
 import 'package:chudder/widgets/navigation_scaffold/components/navigation_items.dart';
+import 'package:chudder/providers/arrangement_provider.dart';
+import 'package:chudder/providers/labels/label_items_provider.dart';
+import 'package:chudder/providers/views_provider.dart';
+import 'package:chudder/screens/arrange/arranged.dart';
+import 'package:chudder/screens/arrange/home_row_menu.dart';
+import 'package:chudder/screens/labels/label_row.dart';
 import 'package:chudder/widgets/shared/horizontal_list.dart';
 import 'package:chudder/widgets/shared/item_actions.dart';
 import 'package:chudder/widgets/shared/look_button.dart';
@@ -152,12 +158,15 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> with SingleTicker
     final selectedView = libraryScreenState.selectedViewModel;
     final genres = libraryScreenState.genres;
     final padding = AdaptiveLayout.adaptivePadding(context);
-    // The rows the device makes of a library kept whole: what was played last
-    // goes above the favourites, the rest under them.
+    // The rows the device makes of a library kept whole.
     final storeRows = libraryScreenState.storeRows;
-    final playedRows = storeRows.where((row) => row.name is RecentlyPlayed);
-    final otherStoreRows = storeRows.where((row) => row.name is! RecentlyPlayed);
-    PosterRow storeRow(RecommendedModel row) {
+    // Offline the libraries are stand-ins built from the downloads (see
+    // [LibraryScreenNotifier]); searching one, asking the server to scan it or
+    // arranging its page has nothing to act on.
+    final offline = ref.watch(offlineStateProvider);
+    final arranged = selectedView?.libraryKey;
+    String? rowMenu(String key) => offline ? null : key;
+    PosterRow storeRow(RecommendedModel row, String homeRow) {
       final library = selectedView;
       final (key, sort) = switch (row.name) {
         RecentlyPlayed() => (
@@ -170,6 +179,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> with SingleTicker
       };
       return PosterRow(
         key: ValueKey(key),
+        homeRow: rowMenu(homeRow),
         contentPadding: padding,
         posters: row.posters,
         onLabelClick: library == null || sort == null
@@ -188,13 +198,107 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> with SingleTicker
       );
     }
 
-    // Offline the libraries are stand-ins built from the downloads (see
-    // [LibraryScreenNotifier]); searching one or asking the server to scan it
-    // has nothing to act on.
-    final offline = ref.watch(offlineStateProvider);
     // Scanning is the server's to allow: for anyone else it failed.
     final canScan = ref.watch(userProvider.select((user) => user?.isAdmin ?? false));
 
+    final labels = arranged == null || offline
+        ? const <String>[]
+        : ref.watch(libraryLabelIdsProvider(arranged)).split('\n');
+
+    /// What a place on the page shows: nothing while it is empty.
+    List<Widget> rowsOf(String key) => switch (key) {
+      LibraryRowKeys.carryOn || LibraryRowKeys.latest || LibraryRowKeys.suggestions => [
+        for (final row in recommendations)
+          if (row.posters.isNotEmpty && libraryRowKeyOf(row) == key)
+            PosterRow(
+              key: ValueKey('lib-rec-${row.name.label(context.localized)}-${row.type}'),
+              homeRow: rowMenu(key),
+              contentPadding: padding,
+              posters: row.posters,
+              // Not primaryPosters: that swaps each poster for the item's own
+              // image, which for an episode is a wide still, so the Continue
+              // row came out as short wide tiles among rows of posters. The
+              // dashboard's Continue row has always used posters.
+              wideArt: continueWide && key == LibraryRowKeys.carryOn,
+              // Named the way Home names the same rows: what kind of row
+              // first, then the title it was drawn from.
+              label: row.name is Continue && combineContinue
+                  ? context.localized.dashboardContinueWatching
+                  : row.type != null
+                  ? "${row.type?.label(context.localized)} - ${row.name.label(context.localized)}"
+                  : row.name.label(context.localized),
+            ),
+      ],
+      LibraryRowKeys.favourites => [
+        if (favourites.isNotEmpty)
+          PosterRow(
+            key: const ValueKey('lib-favourites'),
+            homeRow: rowMenu(key),
+            contentPadding: padding,
+            onLabelClick: () => context.pushRoute(
+              LibrarySearchRoute(
+                parentId: [selectedView?.id ?? ""],
+              ).withFilter(const LibraryFilterModel(favourites: true, recursive: true)),
+            ),
+            posters: favourites,
+            label: context.localized.favorites,
+          ),
+      ],
+      LibraryRowKeys.played => [
+        for (final row in storeRows)
+          if (row.name is RecentlyPlayed) storeRow(row, key),
+      ],
+      LibraryRowKeys.rated => [
+        for (final row in storeRows)
+          if (row.name is HighlyRated) storeRow(row, key),
+      ],
+      LibraryRowKeys.similar => [
+        for (final row in storeRows)
+          if (row.name is Other) storeRow(row, key),
+      ],
+      LibraryRowKeys.genres => [
+        for (final row in genres)
+          if (row.posters.isNotEmpty)
+            PosterRow(
+              key: ValueKey('lib-genre-${row.name.label(context.localized)}'),
+              homeRow: rowMenu(key),
+              contentPadding: padding,
+              posters: row.posters,
+              onLabelClick: () => context.pushRoute(
+                LibrarySearchRoute(
+                  parentId: [selectedView?.id ?? ""],
+                ).withFilter(
+                  LibraryFilterModel(
+                    recursive: true,
+                    genres: {(row.name as Other).customLabel: true},
+                    types: row.kinds,
+                  ),
+                ),
+              ),
+              label: row.type != null
+                  ? "${row.type?.label(context.localized)} - ${row.name.label(context.localized)}"
+                  : row.name.label(context.localized),
+            ),
+      ],
+      _ => [
+        if (key.startsWith(LibraryRowKeys.label))
+          if (key.substring(LibraryRowKeys.label.length) case final id when labels.contains(id))
+            LabelRow(key: ValueKey('lib-label-$id'), id: id, library: arranged, contentPadding: padding),
+      ],
+    };
+    final drawn = <(String, List<Widget>)>[
+      if (arranged != null)
+        for (final place in ref.watch(libraryRowsProvider(arranged)))
+          if (place.shown)
+            if (rowsOf(place.key) case final rows when rows.isNotEmpty) (place.key, rows),
+    ];
+    // More genres come in under the ones there, wherever those stand.
+    int? genresEnd;
+    var count = 0;
+    for (final (key, rows) in drawn) {
+      count += rows.length;
+      if (key == LibraryRowKeys.genres) genresEnd = count;
+    }
 
     return NestedScaffold(
       topScrim: true,
@@ -223,7 +327,10 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> with SingleTicker
           if (refreshing) return;
           setState(() => refreshing = true);
           try {
-            await ref.read(libraryScreenProvider.notifier).fetchAllLibraries();
+            await Future.wait([
+              ref.read(libraryScreenProvider.notifier).fetchAllLibraries(),
+              if (arranged != null && !offline) refreshLibraryLabels(ProviderScope.containerOf(context, listen: false), arranged),
+            ]);
           } finally {
             if (mounted) {
               setState(() => refreshing = false);
@@ -318,6 +425,15 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> with SingleTicker
                                 icon: const Icon(IconsaxPlusLinear.tag),
                                 child: Text(context.localized.labelsMine),
                               ),
+                              if (!offline && hasLibraryPage(selectedView.collectionType)) ...[
+                                const SizedBox(width: 8),
+                                LookButton(
+                                  role: LookRole.secondary,
+                                  onTap: () => context.pushRoute(ArrangeRoute(library: selectedView.id)),
+                                  icon: const Icon(IconsaxPlusLinear.row_vertical),
+                                  child: Text(context.localized.arrangeLibrary),
+                                ),
+                              ],
                               if (!offline && canScan) ...[
                                 const Padding(
                                   padding: EdgeInsets.symmetric(horizontal: 4.0),
@@ -361,74 +477,18 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> with SingleTicker
                     // genres laid all forty out on the first frame and set every
                     // one of their pictures loading. The rows carry a hundred
                     // items now, so it counts for more than it did.
-                    DashboardRows(
-                      spacing: sectionSpacing,
-                      // The picker above holds the selection; a row taking it
-                      // would drop the pad down the page on arrival.
-                      autoFocusFirst: false,
-                      onNearEnd: library.moreGenres,
-                      rows: [
-                        ...recommendations.where((element) => element.posters.isNotEmpty).map(
-                                (element) => PosterRow(
-                                  key: ValueKey('lib-rec-${element.name.label(context.localized)}-${element.type}'),
-                                  contentPadding: padding,
-                                  posters: element.posters,
-                                  wideArt: continueWide && (element.name is Continue || element.name is NextUp),
-                                  // Not primaryPosters: that swaps each poster for
-                                  // the item's own image, which for an episode is a
-                                  // wide still, so the Continue row came out as short
-                                  // wide tiles among rows of posters. The dashboard's
-                                  // Continue row has always used posters.
-                                  // Named the way Home names the same rows: what kind
-                                  // of row first, then the title it was drawn from.
-                                  label: element.name is Continue && combineContinue
-                                      ? context.localized.dashboardContinueWatching
-                                      : element.type != null
-                                          ? "${element.type?.label(context.localized)} - ${element.name.label(context.localized)}"
-                                          : element.name.label(context.localized),
-                                ),
-                              ),
-                        ...playedRows.map(storeRow),
-                        if (favourites.isNotEmpty)
-                          PosterRow(
-                            key: const ValueKey('lib-favourites'),
-                            contentPadding: padding,
-                            onLabelClick: () => context.pushRoute(
-                              LibrarySearchRoute(
-                                parentId: [libraryScreenState.selectedViewModel?.id ?? ""],
-                              ).withFilter(
-                                const LibraryFilterModel(
-                                  favourites: true,
-                                  recursive: true,
-                                ),
-                              ),
-                            ),
-                            posters: favourites,
-                            label: context.localized.favorites,
-                          ),
-                        ...otherStoreRows.map(storeRow),
-                        ...genres.where((element) => element.posters.isNotEmpty).map(
-                                (element) => PosterRow(
-                                  key: ValueKey('lib-genre-${element.name.label(context.localized)}'),
-                                  contentPadding: padding,
-                                  posters: element.posters,
-                                  onLabelClick: () => context.pushRoute(
-                                    LibrarySearchRoute(
-                                      parentId: [libraryScreenState.selectedViewModel?.id ?? ""],
-                                    ).withFilter(
-                                      LibraryFilterModel(
-                                        recursive: true,
-                                        genres: {(element.name as Other).customLabel: true},
-                                        types: element.kinds,
-                                      ),
-                                    ),
-                                  ),
-                                  label: element.type != null
-                                      ? "${element.type?.label(context.localized)} - ${element.name.label(context.localized)}"
-                                      : element.name.label(context.localized),
-                                ),
-                              ),
-                      ],
+                    HomeRowsDrawn(
+                      library: arranged,
+                      keys: [for (final (key, _) in drawn) key],
+                      child: DashboardRows(
+                        spacing: sectionSpacing,
+                        // The picker above holds the selection; a row taking it
+                        // would drop the pad down the page on arrival.
+                        autoFocusFirst: false,
+                        onNearEnd: genresEnd == null ? null : library.moreGenres,
+                        end: genresEnd,
+                        rows: [for (final (_, rows) in drawn) ...rows],
+                      ),
                     ),
                   const DefaultSliverBottomPadding(),
                 ],
@@ -470,6 +530,7 @@ class LibraryRow extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final canScan = ref.watch(userProvider.select((user) => user?.isAdmin ?? false));
     final inSideBar = sideBarKeys(context, ref);
+    final offline = ref.watch(offlineStateProvider);
     return HorizontalList(
       label: context.localized.library(views.length),
       items: views,
@@ -484,7 +545,7 @@ class LibraryRow extends ConsumerWidget {
       itemBuilder: (context, index) {
         final view = views[index];
         final isSelected = selectedView == view;
-        final List<ItemActionButton> combinedViewActions = [
+        final List<ItemAction> combinedViewActions = [
           ItemActionButton(
             label: Text(context.localized.search),
             icon: const Icon(IconsaxPlusLinear.search_normal_1),
@@ -496,6 +557,7 @@ class LibraryRow extends ConsumerWidget {
               icon: const Icon(IconsaxPlusLinear.refresh),
               action: () => showRefreshPopup(context, view.id, view.name),
             ),
+          if (sideBarToggle && !offline && hasLibraryPage(view.collectionType)) arrangeLibraryAction(context, view.id),
           // The way back for a library taken off the side bar, and the way
           // to take one off from here too.
           if (sideBarToggle)

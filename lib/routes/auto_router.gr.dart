@@ -11,15 +11,15 @@
 // ignore_for_file: no_leading_underscores_for_library_prefixes
 
 import 'package:auto_route/auto_route.dart' as _i35;
-import 'package:chudder/jellyfin/jellyfin_open_api.enums.swagger.dart' as _i41;
-import 'package:chudder/models/item_base_model.dart' as _i38;
-import 'package:chudder/models/items/item_shared_models.dart' as _i40;
-import 'package:chudder/models/items/photo_queue_source.dart' as _i45;
-import 'package:chudder/models/items/photos_model.dart' as _i44;
+import 'package:chudder/jellyfin/jellyfin_open_api.enums.swagger.dart' as _i42;
+import 'package:chudder/models/item_base_model.dart' as _i39;
+import 'package:chudder/models/items/item_shared_models.dart' as _i41;
+import 'package:chudder/models/items/photo_queue_source.dart' as _i46;
+import 'package:chudder/models/items/photos_model.dart' as _i45;
 import 'package:chudder/models/library_search/library_search_options.dart'
-    as _i39;
-import 'package:chudder/models/seerr/seerr_dashboard_model.dart' as _i46;
-import 'package:chudder/models/title_goal.dart' as _i42;
+    as _i40;
+import 'package:chudder/models/seerr/seerr_dashboard_model.dart' as _i47;
+import 'package:chudder/models/title_goal.dart' as _i43;
 import 'package:chudder/routes/nested_details_screen.dart' as _i14;
 import 'package:chudder/screens/arrange/arrange_screen.dart' as _i2;
 import 'package:chudder/screens/control_panel/control_active_tasks_page.dart'
@@ -61,10 +61,11 @@ import 'package:chudder/screens/settings/settings_selection_screen.dart'
     as _i32;
 import 'package:chudder/screens/splash_screen.dart' as _i33;
 import 'package:chudder/screens/syncing/synced_screen.dart' as _i34;
-import 'package:chudder/seerr/seerr_models.dart' as _i47;
-import 'package:collection/collection.dart' as _i43;
+import 'package:chudder/seerr/seerr_models.dart' as _i48;
+import 'package:collection/collection.dart' as _i44;
 import 'package:flutter/foundation.dart' as _i37;
-import 'package:flutter/widgets.dart' as _i36;
+import 'package:flutter/semantics.dart' as _i36;
+import 'package:flutter/widgets.dart' as _i38;
 
 /// generated route for
 /// [_i1.AboutSettingsPage]
@@ -87,12 +88,13 @@ class AboutSettingsRoute extends _i35.PageRouteInfo<void> {
 class ArrangeRoute extends _i35.PageRouteInfo<ArrangeRouteArgs> {
   ArrangeRoute({
     bool bar = false,
+    String? library,
     _i36.Key? key,
     List<_i35.PageRouteInfo>? children,
   }) : super(
          ArrangeRoute.name,
-         args: ArrangeRouteArgs(bar: bar, key: key),
-         rawQueryParams: {'bar': bar},
+         args: ArrangeRouteArgs(bar: bar, library: library, key: key),
+         rawQueryParams: {'bar': bar, 'library': library},
          initialChildren: children,
        );
 
@@ -103,34 +105,43 @@ class ArrangeRoute extends _i35.PageRouteInfo<ArrangeRouteArgs> {
     builder: (data) {
       final queryParams = data.queryParams;
       final args = data.argsAs<ArrangeRouteArgs>(
-        orElse: () => ArrangeRouteArgs(bar: queryParams.getBool('bar', false)),
+        orElse: () => ArrangeRouteArgs(
+          bar: queryParams.getBool('bar', false),
+          library: queryParams.optString('library'),
+        ),
       );
-      return _i2.ArrangeScreen(bar: args.bar, key: args.key);
+      return _i2.ArrangeScreen(
+        bar: args.bar,
+        library: args.library,
+        key: args.key,
+      );
     },
   );
 }
 
 class ArrangeRouteArgs {
-  const ArrangeRouteArgs({this.bar = false, this.key});
+  const ArrangeRouteArgs({this.bar = false, this.library, this.key});
 
   final bool bar;
+
+  final String? library;
 
   final _i36.Key? key;
 
   @override
   String toString() {
-    return 'ArrangeRouteArgs{bar: $bar, key: $key}';
+    return 'ArrangeRouteArgs{bar: $bar, library: $library, key: $key}';
   }
 
   @override
   bool operator ==(Object other) {
     if (identical(this, other)) return true;
     if (other is! ArrangeRouteArgs) return false;
-    return bar == other.bar && key == other.key;
+    return bar == other.bar && library == other.library && key == other.key;
   }
 
   @override
-  int get hashCode => bar.hashCode ^ key.hashCode;
+  int get hashCode => bar.hashCode ^ library.hashCode ^ key.hashCode;
 }
 
 /// generated route for
@@ -304,7 +315,7 @@ class ControlUserEditRoute
     extends _i35.PageRouteInfo<ControlUserEditRouteArgs> {
   ControlUserEditRoute({
     String? userId,
-    _i36.Key? key,
+    _i38.Key? key,
     List<_i35.PageRouteInfo>? children,
   }) : super(
          ControlUserEditRoute.name,
@@ -333,7 +344,7 @@ class ControlUserEditRouteArgs {
 
   final String? userId;
 
-  final _i36.Key? key;
+  final _i38.Key? key;
 
   @override
   String toString() {
@@ -388,7 +399,7 @@ class DashboardRoute extends _i35.PageRouteInfo<void> {
 class DetailsRoute extends _i35.PageRouteInfo<DetailsRouteArgs> {
   DetailsRoute({
     String id = '',
-    _i38.ItemBaseModel? item,
+    _i39.ItemBaseModel? item,
     Object? tag,
     _i37.Key? key,
     List<_i35.PageRouteInfo>? children,
@@ -423,7 +434,7 @@ class DetailsRouteArgs {
 
   final String id;
 
-  final _i38.ItemBaseModel? item;
+  final _i39.ItemBaseModel? item;
 
   final Object? tag;
 
@@ -485,7 +496,7 @@ class HomeRoute extends _i35.PageRouteInfo<void> {
 class LabelRoute extends _i35.PageRouteInfo<LabelRouteArgs> {
   LabelRoute({
     required String labelId,
-    _i36.Key? key,
+    _i38.Key? key,
     List<_i35.PageRouteInfo>? children,
   }) : super(
          LabelRoute.name,
@@ -513,7 +524,7 @@ class LabelRouteArgs {
 
   final String labelId;
 
-  final _i36.Key? key;
+  final _i38.Key? key;
 
   @override
   String toString() {
@@ -570,17 +581,17 @@ class LibrarySearchRoute extends _i35.PageRouteInfo<LibrarySearchRouteArgs> {
     String? query,
     List<String>? parentId,
     bool? favourites,
-    _i39.SortingOrder? sortOrder,
-    _i39.SortingOptions? sortingOptions,
-    Map<_i38.FladderItemType, bool>? types,
+    _i40.SortingOrder? sortOrder,
+    _i40.SortingOptions? sortingOptions,
+    Map<_i39.FladderItemType, bool>? types,
     Map<String, bool>? genres,
-    Map<_i40.Studio, bool>? studios,
-    Map<_i41.ItemFilter, bool>? itemFilters,
+    Map<_i41.Studio, bool>? studios,
+    Map<_i42.ItemFilter, bool>? itemFilters,
     Map<String, bool>? tags,
     Map<int, bool>? years,
     bool? recursive,
     bool? isDefault,
-    _i42.TitleGoal? pickFor,
+    _i43.TitleGoal? pickFor,
     bool focusSearch = false,
     _i37.Key? key,
     List<_i35.PageRouteInfo>? children,
@@ -693,17 +704,17 @@ class LibrarySearchRouteArgs {
 
   final bool? favourites;
 
-  final _i39.SortingOrder? sortOrder;
+  final _i40.SortingOrder? sortOrder;
 
-  final _i39.SortingOptions? sortingOptions;
+  final _i40.SortingOptions? sortingOptions;
 
-  final Map<_i38.FladderItemType, bool>? types;
+  final Map<_i39.FladderItemType, bool>? types;
 
   final Map<String, bool>? genres;
 
-  final Map<_i40.Studio, bool>? studios;
+  final Map<_i41.Studio, bool>? studios;
 
-  final Map<_i41.ItemFilter, bool>? itemFilters;
+  final Map<_i42.ItemFilter, bool>? itemFilters;
 
   final Map<String, bool>? tags;
 
@@ -713,7 +724,7 @@ class LibrarySearchRouteArgs {
 
   final bool? isDefault;
 
-  final _i42.TitleGoal? pickFor;
+  final _i43.TitleGoal? pickFor;
 
   final bool focusSearch;
 
@@ -729,25 +740,25 @@ class LibrarySearchRouteArgs {
     if (identical(this, other)) return true;
     if (other is! LibrarySearchRouteArgs) return false;
     return query == other.query &&
-        const _i43.ListEquality<String>().equals(parentId, other.parentId) &&
+        const _i44.ListEquality<String>().equals(parentId, other.parentId) &&
         favourites == other.favourites &&
         sortOrder == other.sortOrder &&
         sortingOptions == other.sortingOptions &&
-        const _i43.MapEquality<_i38.FladderItemType, bool>().equals(
+        const _i44.MapEquality<_i39.FladderItemType, bool>().equals(
           types,
           other.types,
         ) &&
-        const _i43.MapEquality<String, bool>().equals(genres, other.genres) &&
-        const _i43.MapEquality<_i40.Studio, bool>().equals(
+        const _i44.MapEquality<String, bool>().equals(genres, other.genres) &&
+        const _i44.MapEquality<_i41.Studio, bool>().equals(
           studios,
           other.studios,
         ) &&
-        const _i43.MapEquality<_i41.ItemFilter, bool>().equals(
+        const _i44.MapEquality<_i42.ItemFilter, bool>().equals(
           itemFilters,
           other.itemFilters,
         ) &&
-        const _i43.MapEquality<String, bool>().equals(tags, other.tags) &&
-        const _i43.MapEquality<int, bool>().equals(years, other.years) &&
+        const _i44.MapEquality<String, bool>().equals(tags, other.tags) &&
+        const _i44.MapEquality<int, bool>().equals(years, other.years) &&
         recursive == other.recursive &&
         isDefault == other.isDefault &&
         pickFor == other.pickFor &&
@@ -758,16 +769,16 @@ class LibrarySearchRouteArgs {
   @override
   int get hashCode =>
       query.hashCode ^
-      const _i43.ListEquality<String>().hash(parentId) ^
+      const _i44.ListEquality<String>().hash(parentId) ^
       favourites.hashCode ^
       sortOrder.hashCode ^
       sortingOptions.hashCode ^
-      const _i43.MapEquality<_i38.FladderItemType, bool>().hash(types) ^
-      const _i43.MapEquality<String, bool>().hash(genres) ^
-      const _i43.MapEquality<_i40.Studio, bool>().hash(studios) ^
-      const _i43.MapEquality<_i41.ItemFilter, bool>().hash(itemFilters) ^
-      const _i43.MapEquality<String, bool>().hash(tags) ^
-      const _i43.MapEquality<int, bool>().hash(years) ^
+      const _i44.MapEquality<_i39.FladderItemType, bool>().hash(types) ^
+      const _i44.MapEquality<String, bool>().hash(genres) ^
+      const _i44.MapEquality<_i41.Studio, bool>().hash(studios) ^
+      const _i44.MapEquality<_i42.ItemFilter, bool>().hash(itemFilters) ^
+      const _i44.MapEquality<String, bool>().hash(tags) ^
+      const _i44.MapEquality<int, bool>().hash(years) ^
       recursive.hashCode ^
       isDefault.hashCode ^
       pickFor.hashCode ^
@@ -780,7 +791,7 @@ class LibrarySearchRouteArgs {
 class LiveTvRoute extends _i35.PageRouteInfo<LiveTvRouteArgs> {
   LiveTvRoute({
     String viewId = "",
-    _i36.Key? key,
+    _i38.Key? key,
     List<_i35.PageRouteInfo>? children,
   }) : super(
          LiveTvRoute.name,
@@ -809,7 +820,7 @@ class LiveTvRouteArgs {
 
   final String viewId;
 
-  final _i36.Key? key;
+  final _i38.Key? key;
 
   @override
   String toString() {
@@ -864,7 +875,7 @@ class LockRoute extends _i35.PageRouteInfo<void> {
 class LoginRoute extends _i35.PageRouteInfo<LoginRouteArgs> {
   LoginRoute({
     String? authLink,
-    _i36.Key? key,
+    _i38.Key? key,
     List<_i35.PageRouteInfo>? children,
   }) : super(
          LoginRoute.name,
@@ -893,7 +904,7 @@ class LoginRouteArgs {
 
   final String? authLink;
 
-  final _i36.Key? key;
+  final _i38.Key? key;
 
   @override
   String toString() {
@@ -915,10 +926,10 @@ class LoginRouteArgs {
 /// [_i25.PhotoViewerScreen]
 class PhotoViewerRoute extends _i35.PageRouteInfo<PhotoViewerRouteArgs> {
   PhotoViewerRoute({
-    List<_i44.PhotoModel>? items,
+    List<_i45.PhotoModel>? items,
     String? selected,
-    _i45.PhotoQueueSource? photoQueueSource,
-    _i36.Key? key,
+    _i46.PhotoQueueSource? photoQueueSource,
+    _i38.Key? key,
     List<_i35.PageRouteInfo>? children,
   }) : super(
          PhotoViewerRoute.name,
@@ -960,13 +971,13 @@ class PhotoViewerRouteArgs {
     this.key,
   });
 
-  final List<_i44.PhotoModel>? items;
+  final List<_i45.PhotoModel>? items;
 
   final String? selected;
 
-  final _i45.PhotoQueueSource? photoQueueSource;
+  final _i46.PhotoQueueSource? photoQueueSource;
 
-  final _i36.Key? key;
+  final _i38.Key? key;
 
   @override
   String toString() {
@@ -977,7 +988,7 @@ class PhotoViewerRouteArgs {
   bool operator ==(Object other) {
     if (identical(this, other)) return true;
     if (other is! PhotoViewerRouteArgs) return false;
-    return const _i43.ListEquality<_i44.PhotoModel>().equals(
+    return const _i44.ListEquality<_i45.PhotoModel>().equals(
           items,
           other.items,
         ) &&
@@ -988,7 +999,7 @@ class PhotoViewerRouteArgs {
 
   @override
   int get hashCode =>
-      const _i43.ListEquality<_i44.PhotoModel>().hash(items) ^
+      const _i44.ListEquality<_i45.PhotoModel>().hash(items) ^
       selected.hashCode ^
       photoQueueSource.hashCode ^
       key.hashCode;
@@ -1069,8 +1080,8 @@ class SeerrDetailsRoute extends _i35.PageRouteInfo<SeerrDetailsRouteArgs> {
   SeerrDetailsRoute({
     required String mediaType,
     required int tmdbId,
-    _i46.SeerrDashboardPosterModel? poster,
-    _i36.Key? key,
+    _i47.SeerrDashboardPosterModel? poster,
+    _i38.Key? key,
     List<_i35.PageRouteInfo>? children,
   }) : super(
          SeerrDetailsRoute.name,
@@ -1118,9 +1129,9 @@ class SeerrDetailsRouteArgs {
 
   final int tmdbId;
 
-  final _i46.SeerrDashboardPosterModel? poster;
+  final _i47.SeerrDashboardPosterModel? poster;
 
-  final _i36.Key? key;
+  final _i38.Key? key;
 
   @override
   String toString() {
@@ -1162,9 +1173,9 @@ class SeerrRoute extends _i35.PageRouteInfo<void> {
 /// [_i30.SeerrSearchScreen]
 class SeerrSearchRoute extends _i35.PageRouteInfo<SeerrSearchRouteArgs> {
   SeerrSearchRoute({
-    _i47.SeerrSearchMode? mode,
+    _i48.SeerrSearchMode? mode,
     int? yearGte,
-    _i36.Key? key,
+    _i38.Key? key,
     List<_i35.PageRouteInfo>? children,
   }) : super(
          SeerrSearchRoute.name,
@@ -1197,11 +1208,11 @@ class SeerrSearchRoute extends _i35.PageRouteInfo<SeerrSearchRouteArgs> {
 class SeerrSearchRouteArgs {
   const SeerrSearchRouteArgs({this.mode, this.yearGte, this.key});
 
-  final _i47.SeerrSearchMode? mode;
+  final _i48.SeerrSearchMode? mode;
 
   final int? yearGte;
 
-  final _i36.Key? key;
+  final _i38.Key? key;
 
   @override
   String toString() {
@@ -1256,7 +1267,7 @@ class SettingsSelectionRoute extends _i35.PageRouteInfo<void> {
 class SplashRoute extends _i35.PageRouteInfo<SplashRouteArgs> {
   SplashRoute({
     dynamic Function(bool)? loggedIn,
-    _i36.Key? key,
+    _i38.Key? key,
     List<_i35.PageRouteInfo>? children,
   }) : super(
          SplashRoute.name,
@@ -1282,7 +1293,7 @@ class SplashRouteArgs {
 
   final dynamic Function(bool)? loggedIn;
 
-  final _i36.Key? key;
+  final _i38.Key? key;
 
   @override
   String toString() {

@@ -21,6 +21,11 @@ List<Widget> buildClientSettingsArrange(BuildContext context) {
       onTap: () => context.router.push(ArrangeRoute()),
     ),
     SettingsListTile(
+      label: Text(l10n.arrangeLibraries),
+      icon: IconsaxPlusLinear.book_1,
+      onTap: () => context.router.push(ArrangeRoute(library: '')),
+    ),
+    SettingsListTile(
       label: Text(barKindOf(context) == BarKind.phone ? l10n.arrangeBar : l10n.arrangeSideBar),
       icon: IconsaxPlusLinear.menu_1,
       onTap: () => context.router.push(ArrangeRoute(bar: true)),

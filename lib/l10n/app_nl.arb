@@ -3593,5 +3593,18 @@
     "labelChooseRemote": "Houd OK ingedrukt voor wat je ermee kunt doen",
     "labelTakeOut": "Uit dit label halen",
     "labelKeyLater": "Later kijken aan of uit",
-    "labelKeyLabels": "Labels kiezen"
+    "labelKeyLabels": "Labels kiezen",
+    "arrangeChipLibraries": "Bibliotheken",
+    "arrangeLibrary": "Pagina indelen",
+    "arrangeLibraries": "Bibliotheekpagina's indelen",
+    "arrangeOnPage": "Op deze pagina",
+    "arrangeNotOnPage": "Niet op deze pagina",
+    "arrangePutOnPage": "Op deze pagina zetten",
+    "arrangeOffPage": "Van deze pagina halen",
+    "arrangeNowOnPage": "{name} staat op deze pagina",
+    "arrangeGoneFromPage": "{name} staat niet meer op deze pagina",
+    "arrangeResetPage": "De rijen van {name} gaan terug naar het begin. Je labels blijven bestaan.",
+    "arrangeLibraryHint": "Wat {name} laat zien op het tabblad Bibliotheek. Op al je apparaten hetzelfde.",
+    "arrangeForAll": "Voor alle bibliotheken gebruiken",
+    "arrangeForAllDone": "Alle bibliotheekpagina's zijn nu zo ingedeeld"
 }

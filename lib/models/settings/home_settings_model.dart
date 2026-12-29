@@ -31,6 +31,10 @@ abstract class HomeSettingsModel with _$HomeSettingsModel {
     @Default([]) List<String> phoneBar,
     @Default([]) List<String> desktopBar,
     @Default([]) List<String> televisionBar,
+
+    /// The rows of a library's page on the Library tab, by the library's id,
+    /// where they were given another place than usual.
+    @Default({}) Map<String, List<String>> libraryRows,
   }) = _HomeSettingsModel;
 
   List<String> barOf(BarKind kind) => switch (kind) {

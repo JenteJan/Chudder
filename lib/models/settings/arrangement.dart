@@ -75,6 +75,9 @@ extension PlacedList on List<Placed> {
   }
 }
 
+/// Whether [key] was put away in [stored].
+bool isPutAway(List<String>? stored, String key) => stored?.contains('$_away$key') ?? false;
+
 /// The keys of Home's rows.
 abstract final class HomeRowKeys {
   static const carryOn = 'continue';
@@ -83,6 +86,20 @@ abstract final class HomeRowKeys {
   static const genres = 'genres';
   static const label = 'l:';
   static const library = 'v:';
+}
+
+/// The keys of the rows on a library's page. What Home has as well has the
+/// same key there.
+abstract final class LibraryRowKeys {
+  static const carryOn = HomeRowKeys.carryOn;
+  static const latest = 'latest';
+  static const suggestions = HomeRowKeys.suggestions;
+  static const played = 'played';
+  static const favourites = 'favourites';
+  static const similar = 'similar';
+  static const rated = 'rated';
+  static const genres = HomeRowKeys.genres;
+  static const label = HomeRowKeys.label;
 }
 
 /// The keys of the bar's entries, beside the tabs' own names.
