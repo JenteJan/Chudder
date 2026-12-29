@@ -16,6 +16,7 @@ import 'package:chudder/routes/auto_router.gr.dart';
 import 'package:chudder/screens/settings/client_settings_page.dart';
 import 'package:chudder/screens/settings/player_settings_page.dart';
 import 'package:chudder/screens/settings/profile_settings_page.dart';
+import 'package:chudder/screens/settings/settings_category.dart';
 import 'package:chudder/screens/settings/settings_list_tile.dart';
 import 'package:chudder/screens/settings/widgets/settings_label_divider.dart';
 import 'package:chudder/screens/settings/widgets/settings_list_group.dart';
@@ -143,28 +144,6 @@ List<SettingsSearchHit> searchSettings(
   final tokens = _tokenize(query);
   if (tokens.isEmpty) return const [];
 
-  final sources = <(String, PageRouteInfo, List<Widget> Function())>[
-    (
-      context.localized.settingsClientTitle,
-      const ClientSettingsRoute(),
-      () => buildClientSettingsItems(
-            context,
-            ref,
-            setState: setState,
-          ),
-    ),
-    (
-      context.localized.settingsPlayerTitle,
-      const PlayerSettingsRoute(),
-      () => buildPlayerSettingsItems(context, ref),
-    ),
-    (
-      context.localized.settingsProfileTitle,
-      const ProfileSettingsRoute(),
-      () => buildProfileSettingsItems(context, ref),
-    ),
-  ];
-
   // English always works besides the app's own language: the rows are read
   // a second time in English, and a row is found by either.
   final english = Localizations.localeOf(context).languageCode == 'en'
@@ -173,80 +152,126 @@ List<SettingsSearchHit> searchSettings(
 
   final hits = <SettingsSearchHit>[];
 
-  for (final (page, route, builder) in sources) {
-    final List<Widget> items;
+  for (final source in _sources(context, ref, setState)) {
+    final List<_SearchSection> sections;
     try {
-      items = builder();
+      sections = source.sections();
     } catch (_) {
       continue;
     }
-    List<Widget>? inEnglish;
-    String? englishPage;
+    var inEnglish = const <_SearchSection>[];
     if (english != null) {
       try {
-        inEnglish = readInLanguage(english, builder);
-        englishPage = switch (route) {
-          ClientSettingsRoute() => english.settingsClientTitle,
-          PlayerSettingsRoute() => english.settingsPlayerTitle,
-          ProfileSettingsRoute() => english.settingsProfileTitle,
-          _ => null,
-        };
+        inEnglish = readInLanguage(english, source.sections);
       } catch (_) {
-        inEnglish = null;
+        // Found in the app's own language only.
       }
-      // Rows are matched by place: a page that came out differently is read
-      // in one language only rather than mixing rows up.
-      if (inEnglish != null && inEnglish.length != items.length) inEnglish = null;
     }
+    final page = source.title(context.localized);
+    final englishPage = english == null ? null : source.title(english);
 
-    String? section;
-    String? englishSection;
-    for (final (index, item) in items.indexed) {
-      final englishItem = inEnglish?[index];
-      final header = _sectionTitleOf(item);
-      if (header != null) {
-        section = header;
-        englishSection = englishItem == null ? null : _sectionTitleOf(englishItem);
-        continue;
-      }
+    for (final (at, section) in sections.indexed) {
+      // Rows are matched by place: a section that came out differently is
+      // read in one language only rather than mixing rows up.
+      final englishSection = inEnglish.length == sections.length && inEnglish[at].items.length == section.items.length
+          ? inEnglish[at]
+          : null;
+      // The heading over a row, inside the section that has a title already.
+      String? heading;
+      String? englishHeading;
+      for (final (index, item) in section.items.indexed) {
+        final englishItem = englishSection?.items[index];
+        final title = _sectionTitleOf(item);
+        if (title != null) {
+          heading = title;
+          englishHeading = englishItem == null ? null : _sectionTitleOf(englishItem);
+          continue;
+        }
 
-      final texts = <String>[];
-      final englishTexts = <String>[];
-      try {
-        _collectText(context, item, texts);
-        if (englishItem != null) readInLanguage(english!, () => _collectText(context, englishItem, englishTexts));
-      } catch (_) {
+        final texts = <String>[];
+        final englishTexts = <String>[];
+        try {
+          _collectText(context, item, texts);
+          if (englishItem != null) readInLanguage(english!, () => _collectText(context, englishItem, englishTexts));
+        } catch (_) {
+          if (texts.isEmpty) continue;
+        }
         if (texts.isEmpty) continue;
-      }
-      if (texts.isEmpty) continue;
 
-      final title = texts.first;
-      final details = [...texts.skip(1), page, ?section, ...englishTexts, ?englishPage, ?englishSection].join(" ");
-      var score = _matchScore(tokens, title, details);
-      if (englishTexts.isNotEmpty) {
-        // The English title counts as a title.
-        final asEnglish = _matchScore(
-          tokens,
-          englishTexts.first,
-          [...englishTexts.skip(1), ?englishPage, ?englishSection, ...texts, page, ?section].join(" "),
-        );
-        if (asEnglish != null && (score == null || asEnglish > score)) score = asEnglish;
-      }
-      if (score == null) continue;
+        final own = [page, ?section.title, ?heading];
+        final inOther = [?englishPage, ?englishSection?.title, ?englishHeading];
+        var score = _matchScore(tokens, texts.first, [...texts.skip(1), ...own, ...englishTexts, ...inOther].join(" "));
+        if (englishTexts.isNotEmpty) {
+          // The English title counts as a title.
+          final asEnglish = _matchScore(
+            tokens,
+            englishTexts.first,
+            [...englishTexts.skip(1), ...inOther, ...texts, ...own].join(" "),
+          );
+          if (asEnglish != null && (score == null || asEnglish > score)) score = asEnglish;
+        }
+        if (score == null) continue;
 
-      hits.add(SettingsSearchHit(
-        page: page,
-        section: section,
-        route: route,
-        widget: item,
-        score: score,
-        title: title,
-      ));
+        hits.add(SettingsSearchHit(
+          page: page,
+          section: section.title ?? heading,
+          route: section.route,
+          widget: item,
+          score: score,
+          title: texts.first,
+        ));
+      }
     }
   }
 
   hits.sort((a, b) => b.score.compareTo(a.score));
   return hits.length > limit ? hits.sublist(0, limit) : hits;
+}
+
+/// Rows found together: those of one category, with the page that shows them.
+/// Without a [title] of its own its rows' headings name where they are.
+typedef _SearchSection = ({String? title, PageRouteInfo route, List<Widget> items});
+
+typedef _SearchSource = ({
+  String Function(AppLocalizations l10n) title,
+  List<_SearchSection> Function() sections,
+});
+
+/// Every settings page. What a page's list opens elsewhere in the app (the
+/// labels) is found as the entry in that list.
+List<_SearchSource> _sources(BuildContext context, WidgetRef ref, Function setState) {
+  List<_SearchSection> sectionsOf(List<SettingsCategory> categories, PageRouteInfo Function(String? id) routeOf) => [
+        for (final category in categories)
+          category.onOpen == null
+              ? (title: category.title, route: routeOf(category.id), items: category.items)
+              : (
+                  title: null,
+                  route: routeOf(null),
+                  items: [SettingsCategoryTile(category: category, onTap: category.onOpen!)],
+                ),
+      ];
+  return [
+    (
+      title: (l10n) => l10n.settingsClientTitle,
+      sections: () => sectionsOf(
+            buildClientSettingsCategories(context, ref, setState: setState),
+            (id) => ClientSettingsRoute(category: id),
+          ),
+    ),
+    (
+      title: (l10n) => l10n.settingsPlayerTitle,
+      sections: () => sectionsOf(
+            buildPlayerSettingsCategories(context, ref),
+            (id) => PlayerSettingsRoute(category: id),
+          ),
+    ),
+    (
+      title: (l10n) => l10n.settingsProfileTitle,
+      sections: () => [
+            (title: null, route: const ProfileSettingsRoute(), items: buildProfileSettingsItems(context, ref)),
+          ],
+    ),
+  ];
 }
 
 /// Setting titles to suggest for [query], best match first and each once.
@@ -403,6 +428,8 @@ void _collectText(BuildContext context, Widget? widget, List<String> out, {int d
       recurse(tile.label);
       recurse(tile.subLabel);
       out.addAll(tile.searchValues);
+    case SettingsCategoryTile tile:
+      out.add(tile.category.title);
     case SettingsListTileCheckbox tile:
       recurse(tile.label);
       recurse(tile.subLabel);

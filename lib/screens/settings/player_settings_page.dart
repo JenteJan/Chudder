@@ -26,7 +26,8 @@ import 'package:chudder/screens/settings/device_formats_dialog.dart';
 import 'package:chudder/screens/settings/settings_list_tile.dart';
 import 'package:chudder/screens/settings/widgets/come_to_front_setting.dart';
 import 'package:chudder/screens/settings/widgets/default_player_setting.dart';
-import 'package:chudder/screens/settings/settings_scaffold.dart';
+import 'package:chudder/screens/settings/settings_category.dart';
+import 'package:chudder/routes/auto_router.gr.dart';
 import 'package:chudder/screens/settings/widgets/key_listener.dart';
 import 'package:chudder/screens/settings/widgets/settings_label_divider.dart';
 import 'package:chudder/screens/settings/widgets/settings_list_group.dart';
@@ -64,7 +65,10 @@ const _passthroughFormats = [
 
 @RoutePage()
 class PlayerSettingsPage extends ConsumerStatefulWidget {
-  const PlayerSettingsPage({super.key});
+  const PlayerSettingsPage({@QueryParam('category') this.category, super.key});
+
+  /// The [SettingsCategory.id] of the subject open; the list of them without.
+  final String? category;
 
   @override
   ConsumerState<ConsumerStatefulWidget> createState() => _PlayerSettingsPageState();
@@ -76,9 +80,11 @@ class _PlayerSettingsPageState extends ConsumerState<PlayerSettingsPage> {
     // Night mode and dialogue boost read what the libmpv was found to carry.
     return ValueListenableBuilder(
       valueListenable: MpvAudioFilters.probed,
-      builder: (context, _, _) => SettingsScaffold(
+      builder: (context, _, _) => SettingsCategoriesPage(
         label: context.localized.settingsPlayerTitle,
-        items: buildPlayerSettingsItems(context, ref),
+        categories: buildPlayerSettingsCategories(context, ref),
+        openId: widget.category,
+        routeOf: (id) => PlayerSettingsRoute(category: id),
       ),
     );
   }
@@ -120,7 +126,9 @@ class _CastReceiverSetting extends ConsumerWidget {
     return SettingsListTileEnum(
       label: Text(context.localized.castReceiverTitle),
       subLabel: Text(
-        original ? context.localized.castReceiverOriginalFiles : (current == null ? currentId : _describe(context, current)),
+        original
+            ? context.localized.castReceiverOriginalFiles
+            : (current == null ? currentId : _describe(context, current)),
       ),
       current: original ? context.localized.castReceiverOriginalFilesShort : (current?.name ?? currentId),
       itemBuilder: (context) => [
@@ -133,27 +141,27 @@ class _CastReceiverSetting extends ConsumerWidget {
           },
         ),
         ...receivers.map(
-            (receiver) => ItemActionButton(
-              label: Text(_describe(context, receiver)),
-              action: () async {
-                final id = receiver.id;
-                if (id == null || id == currentId) return;
-                // Read before the wait: the menu that held this may be gone after it.
-                final l10n = context.localized;
-                client.setCastOriginalFiles(false);
-                if (id == picked) {
-                  sayWhenRestartIsNeeded(l10n.castReceiverRestart);
-                  return;
-                }
-                final saved = await ref.read(userProvider.notifier).setCastReceiver(id);
-                if (!saved) {
-                  FladderSnack.show(l10n.castReceiverSaveFailed);
-                } else {
-                  sayWhenRestartIsNeeded(l10n.castReceiverRestart);
-                }
-              },
-            ),
+          (receiver) => ItemActionButton(
+            label: Text(_describe(context, receiver)),
+            action: () async {
+              final id = receiver.id;
+              if (id == null || id == currentId) return;
+              // Read before the wait: the menu that held this may be gone after it.
+              final l10n = context.localized;
+              client.setCastOriginalFiles(false);
+              if (id == picked) {
+                sayWhenRestartIsNeeded(l10n.castReceiverRestart);
+                return;
+              }
+              final saved = await ref.read(userProvider.notifier).setCastReceiver(id);
+              if (!saved) {
+                FladderSnack.show(l10n.castReceiverSaveFailed);
+              } else {
+                sayWhenRestartIsNeeded(l10n.castReceiverRestart);
+              }
+            },
           ),
+        ),
       ],
     );
   }
@@ -165,15 +173,15 @@ class _DeviceFormatsSetting extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => SettingsListTile(
-        label: Text(context.localized.deviceFormatsTitle),
-        subLabel: Text(context.localized.deviceFormatsDesc),
-        onTap: () => showDeviceFormats(context),
-      );
+    label: Text(context.localized.deviceFormatsTitle),
+    subLabel: Text(context.localized.deviceFormatsDesc),
+    onTap: () => showDeviceFormats(context),
+  );
 }
 
-/// The player settings rows, split out so the settings search can build and
-/// match them without the page being open.
-List<Widget> buildPlayerSettingsItems(BuildContext context, WidgetRef ref) {
+/// The player page's subjects with their rows, split out so the settings
+/// search can build and match them without the page being open.
+List<SettingsCategory> buildPlayerSettingsCategories(BuildContext context, WidgetRef ref) {
   final videoSettings = ref.watch(videoPlayerSettingsProvider);
   final provider = ref.read(videoPlayerSettingsProvider.notifier);
 
@@ -223,17 +231,11 @@ List<Widget> buildPlayerSettingsItems(BuildContext context, WidgetRef ref) {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  context.localized.speedBoostRateTitle,
-                  style: Theme.of(context).textTheme.titleMedium,
-                ),
+                Text(context.localized.speedBoostRateTitle, style: Theme.of(context).textTheme.titleMedium),
                 if (context.localized.speedBoostRateDesc.isNotEmpty)
                   Padding(
                     padding: const EdgeInsets.only(bottom: 8),
-                    child: Text(
-                      context.localized.speedBoostRateDesc,
-                      style: Theme.of(context).textTheme.bodyMedium,
-                    ),
+                    child: Text(context.localized.speedBoostRateDesc, style: Theme.of(context).textTheme.bodyMedium),
                   ),
                 Row(
                   children: [
@@ -260,11 +262,13 @@ List<Widget> buildPlayerSettingsItems(BuildContext context, WidgetRef ref) {
       ),
   ];
 
-  return [
-    ...settingsListGroup(
-      context,
-      SettingsLabelDivider(label: context.localized.video(1)),
-      [
+  final l10n = context.localized;
+  return SettingsCategory.offered([
+    SettingsCategory(
+      id: 'video',
+      icon: IconsaxPlusLinear.video_play,
+      title: l10n.video(1),
+      items: settingsListGroup(context, SettingsLabelDivider(label: l10n.video(1)), [
         // First: everything under it changes with the player chosen.
         if (PlayerOptions.available.length != 1)
           SettingsListTileEnum.choice<PlayerOptions?>(
@@ -310,9 +314,11 @@ List<Widget> buildPlayerSettingsItems(BuildContext context, WidgetRef ref) {
             label: Text(context.localized.settingsBackgroundVideoTitle),
             // Only a phone or a tablet has a screen lock to name; a television
             // is left for its home screen.
-            subLabel: Text(DeviceCan.lockScreen
-                ? context.localized.settingsBackgroundVideoDescHandheld
-                : context.localized.settingsBackgroundVideoDesc),
+            subLabel: Text(
+              DeviceCan.lockScreen
+                  ? context.localized.settingsBackgroundVideoDescHandheld
+                  : context.localized.settingsBackgroundVideoDesc,
+            ),
             onTap: () => provider.setPlayVideoInBackground(!videoSettings.playVideoInBackground),
             trailing: LookStateMark(kind: LookMarkKind.toggle, value: videoSettings.playVideoInBackground),
           ),
@@ -326,8 +332,8 @@ List<Widget> buildPlayerSettingsItems(BuildContext context, WidgetRef ref) {
           value: videoSettings.maxHomeBitrate,
           choices: Bitrate.values,
           labelOf: (context, bitrate) => bitrate.label(context),
-          onChanged: (bitrate) => ref.read(videoPlayerSettingsProvider.notifier).state =
-              videoSettings.copyWith(maxHomeBitrate: bitrate),
+          onChanged: (bitrate) =>
+              ref.read(videoPlayerSettingsProvider.notifier).state = videoSettings.copyWith(maxHomeBitrate: bitrate),
         ),
         SettingsListTileEnum.choice(
           context,
@@ -339,8 +345,9 @@ List<Widget> buildPlayerSettingsItems(BuildContext context, WidgetRef ref) {
           value: videoSettings.maxInternetBitrate,
           choices: Bitrate.values,
           labelOf: (context, bitrate) => bitrate.label(context),
-          onChanged: (bitrate) => ref.read(videoPlayerSettingsProvider.notifier).state =
-              videoSettings.copyWith(maxInternetBitrate: bitrate),
+          onChanged: (bitrate) => ref.read(videoPlayerSettingsProvider.notifier).state = videoSettings.copyWith(
+            maxInternetBitrate: bitrate,
+          ),
         ),
         SettingsListTile(
           label: Text(context.localized.adaptiveQualityTitle),
@@ -350,105 +357,232 @@ List<Widget> buildPlayerSettingsItems(BuildContext context, WidgetRef ref) {
         ),
         // Video files on this device opened with Chudder, where the system lets it.
         if (DefaultPlayer.way != null) const DefaultPlayerSetting(),
-      ],
+      ]),
     ),
-    const SizedBox(height: 12),
-    ...settingsListGroup(context, SettingsLabelDivider(label: context.localized.mediaSegmentActions), [
-      ...videoSettings.segmentSkipSettings.entries.sorted((a, b) => b.key.index.compareTo(a.key.index)).map(
-            (entry) => SettingsListTileEnum.choice(
-              context,
-              label: Text(entry.key.label(context)),
-              value: entry.value,
-              choices: SegmentSkip.values,
-              labelOf: (context, skip) => skip.label(context),
-              onChanged: (skip) {
-                final newEntries = videoSettings.segmentSkipSettings
-                    .map((key, currentValue) => MapEntry(key, key == entry.key ? skip : currentValue));
-                ref.read(videoPlayerSettingsProvider.notifier).state =
-                    videoSettings.copyWith(segmentSkipSettings: newEntries);
-              },
+    SettingsCategory(
+      id: 'audio',
+      icon: IconsaxPlusLinear.volume_high,
+      title: l10n.audio(1),
+      items: settingsListGroup(context, SettingsLabelDivider(label: l10n.audio(1)), [
+        if (currentPlayer == PlayerOptions.libMPV && SettingFields.audioDevice.appliesHere) const _AudioOutputSetting(),
+        if (currentPlayer == PlayerOptions.libMPV && passthroughSupported) ...[
+          SettingsWithDependents(
+            show: videoSettings.audioPassthrough,
+            parent: SettingsListTile(
+              label: Text(context.localized.audioPassthroughTitle),
+              subLabel: Text(
+                passthroughTakesDevice()
+                    ? '${context.localized.audioPassthroughDesc} ${context.localized.audioPassthroughExclusive}'
+                    : context.localized.audioPassthroughDesc,
+              ),
+              onTap: () => provider.setAudioPassthrough(!videoSettings.audioPassthrough),
+              trailing: LookStateMark(kind: LookMarkKind.toggle, value: videoSettings.audioPassthrough),
             ),
+            dependents: [
+              SettingsListTileEnum.choice(
+                context,
+                label: Text(context.localized.surroundVolumeTitle),
+                subLabel: Text(videoSettings.surroundVolume.desc(context)),
+                value: videoSettings.surroundVolume,
+                choices: SurroundVolume.values,
+                labelOf: (context, choice) => choice.label(context),
+                onChanged: provider.setSurroundVolume,
+              ),
+              for (final (format, name) in _passthroughFormats)
+                SettingsListTile(
+                  label: Text(name),
+                  onTap: () => provider.togglePassthroughFormat(format),
+                  trailing: LookStateMark(
+                    kind: LookMarkKind.toggle,
+                    value: videoSettings.passthroughFormats.contains(format),
+                  ),
+                ),
+            ],
           ),
-    ]),
-    const SizedBox(height: 12),
-    ...settingsListGroup(
-      context,
-      SettingsLabelDivider(label: context.localized.shortCuts),
-      [
-        if (userSettings != null)
+        ],
+        // Night mode: mpv's compressor where its libmpv has one, else the
+        // Dolby tracks' own night profile, which every mpv has.
+        if (currentPlayer == PlayerOptions.libMPV && !kIsWeb)
           SettingsListTile(
-            label: Text(context.localized.skipBackLength),
-            trailing: IntInputField(
-              suffix: context.localized.seconds(10),
-              value: userSettings.skipBackDuration.inSeconds,
-              // As it is typed: a length left without pressing Enter was
-              // lost. The account writes it to the server once typing stops.
-              onChanged: (value) {
-                if (value != null && value > 0) ref.read(userProvider.notifier).setBackwardSpeed(value);
-              },
+            label: Text(context.localized.nightModeTitle),
+            subLabel: Text(
+              [
+                context.localized.nightModeDesc,
+                if (!mpvAudioFilters().contains('acompressor')) context.localized.nightModeDolbyOnly,
+              ].join(' · '),
             ),
+            onTap: () => provider.setNightMode(!videoSettings.nightMode),
+            trailing: LookStateMark(kind: LookMarkKind.toggle, value: videoSettings.nightMode),
           ),
-        // Both lengths are the account's: with no user settings yet (the
-        // server did not answer) there is nothing to show or set.
-        if (userSettings != null)
+        if (currentPlayer == PlayerOptions.libMPV && mpvAudioFilters().contains('equalizer'))
+          SettingsListTileEnum.choice(
+            context,
+            label: Text(context.localized.dialogueBoostTitle),
+            subLabel: Text(context.localized.dialogueBoostDesc),
+            value: videoSettings.dialogueBoost,
+            choices: DialogueBoost.values,
+            labelOf: (context, boost) => boost.label(context),
+            onChanged: provider.setDialogueBoost,
+          ),
+        if (currentPlayer == PlayerOptions.libMPV && SettingFields.matchFilmLoudness.appliesHere)
           SettingsListTile(
-            label: Text(context.localized.skipForwardLength),
-            trailing: IntInputField(
-              suffix: context.localized.seconds(10),
-              value: userSettings.skipForwardDuration.inSeconds,
-              onChanged: (value) {
-                if (value != null && value > 0) ref.read(userProvider.notifier).setForwardSpeed(value);
-              },
+            label: Text(context.localized.matchFilmLoudnessTitle),
+            subLabel: Text(context.localized.matchFilmLoudnessDesc),
+            onTap: () => provider.setMatchFilmLoudness(!videoSettings.matchFilmLoudness),
+            trailing: LookStateMark(kind: LookMarkKind.toggle, value: videoSettings.matchFilmLoudness),
+          ),
+        // Set in the player's audio menu; here what is saved, per output,
+        // each a press away from none.
+        if (currentPlayer == PlayerOptions.libMPV && !kIsWeb) ...[
+          SettingsListTile(
+            label: Text(context.localized.audioDelayTitle),
+            subLabel: Text(context.localized.audioDelayDesc),
+          ),
+          for (final MapEntry(key: output, value: ms) in videoSettings.audioDelays.entries)
+            SettingsListTile(
+              label: Text(audioDelayOutputLabel(context, output)),
+              subLabel: Text(audioDelayText(ms)),
+              onTap: () => provider.setAudioDelay(output, 0),
+              trailing: Text(context.localized.audioDelayReset),
+            ),
+        ],
+        if (currentPlayer == PlayerOptions.libMPV && VideoPlayerSettingsModel.volumeBoostSupported)
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(context.localized.volumeLimitTitle, style: Theme.of(context).textTheme.titleMedium),
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Text(
+                    [
+                      context.localized.volumeLimitDesc,
+                      if (passthroughSupported && videoSettings.audioPassthrough)
+                        videoSettings.surroundVolume.boostDesc(context),
+                    ].join(' '),
+                    style: Theme.of(context).textTheme.bodyMedium,
+                  ),
+                ),
+                Row(
+                  children: [
+                    Expanded(
+                      child: FladderSlider(
+                        min: 100,
+                        max: VideoPlayerSettingsModel.boostedVolumeMax,
+                        value: videoSettings.maxVolume,
+                        divisions: 10,
+                        onChanged: (value) => provider.setVolumeLimit(value),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Text("${videoSettings.maxVolume.round()}%", style: Theme.of(context).textTheme.bodyLarge),
+                  ],
+                ),
+              ],
             ),
           ),
-        // Not on a television, which has no keyboard to press them on.
-        if (AdaptiveLayout.inputDeviceOf(context) != InputDevice.touch && SettingFields.playerShortcuts.appliesHere)
-          // Set as the rows around it are, not a heading of its own size.
-          ExpansionTile(
-            shape: const Border(),
-            collapsedShape: const Border(),
-            title: Text(
-              context.localized.keyboardShortCuts,
-              style: Theme.of(context).textTheme.titleMedium,
+        // mpv sets the gain; the browser that plays on the web cannot.
+        if (SettingFields.replayGain.appliesHere)
+          SettingsWithDependents(
+            show: videoSettings.enableReplayGain,
+            parent: SettingsListTile(
+              label: Text(context.localized.playerSettingsReplayGainTitle),
+              subLabel: Text(context.localized.playerSettingsReplayGainDesc),
+              onTap: () => provider.setEnableReplayGain(!videoSettings.enableReplayGain),
+              trailing: LookStateMark(kind: LookMarkKind.toggle, value: videoSettings.enableReplayGain),
             ),
-            children: VideoHotKeys.values
-                .where((entry) => entry.appliesHere)
-                .map(
-                  (entry) => Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                    child: Row(
+            dependents: [
+              SettingsListTileEnum.choice(
+                context,
+                label: Text(context.localized.playerSettingsReplayGainLevelTitle),
+                subLabel: Text(context.localized.playerSettingsReplayGainLevelDesc),
+                value: videoSettings.replayGainVolumeLevel,
+                choices: ReplayGainVolumeLevel.values,
+                labelOf: (context, level) => level.label(context),
+                onChanged: provider.setReplayGainVolumeLevel,
+              ),
+            ],
+          ),
+        if (currentPlayer == PlayerOptions.libMPV && crossfadeSupported)
+          SettingsWithDependents(
+            show: videoSettings.enableCrossfade,
+            parent: SettingsListTile(
+              label: Text(context.localized.settingsPlayerCrossfadeTitle),
+              subLabel: Text(context.localized.settingsPlayerCrossfadeDesc),
+              onTap: () => provider.setEnableCrossfade(!videoSettings.enableCrossfade),
+              trailing: LookStateMark(kind: LookMarkKind.toggle, value: videoSettings.enableCrossfade),
+            ),
+            dependents: [
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      context.localized.settingsPlayerCrossfadeDurationTitle,
+                      style: Theme.of(context).textTheme.titleMedium,
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: Text(
+                        context.localized.settingsPlayerCrossfadeDurationDesc,
+                        style: Theme.of(context).textTheme.bodyMedium,
+                      ),
+                    ),
+                    Row(
                       children: [
                         Expanded(
-                          child: Text(
-                            entry.label(context),
-                            style: Theme.of(context).textTheme.titleMedium,
+                          child: FladderSlider(
+                            min: 200,
+                            max: 3000,
+                            value: videoSettings.crossfadeDurationMs.toDouble(),
+                            divisions: 28,
+                            onChanged: (value) => provider.setCrossfadeDurationMs(value.round()),
                           ),
                         ),
-                        Flexible(
-                          child: KeyCombinationWidget(
-                            currentKey: videoSettings.hotKeys[entry],
-                            defaultKey: videoSettings.defaultShortCuts[entry]!,
-                            onChanged: (value) =>
-                                ref.read(videoPlayerSettingsProvider.notifier).setShortcuts(MapEntry(entry, value)),
-                          ),
-                        ),
+                        const SizedBox(width: 12),
+                        Text('${videoSettings.crossfadeDurationMs} ms', style: Theme.of(context).textTheme.bodyLarge),
                       ],
                     ),
-                  ),
-                )
-                .toList(),
+                  ],
+                ),
+              ),
+            ],
           ),
-      ],
+      ]),
     ),
-    if (gestures.isNotEmpty) ...[
-      const SizedBox(height: 12),
-      ...settingsListGroup(context, SettingsLabelDivider(label: context.localized.gestures), gestures),
-    ],
-    const SizedBox(height: 12),
-    ...settingsListGroup(
-      context,
-      SettingsLabelDivider(label: context.localized.playbackTrackSelection),
-      [
+    SettingsCategory(
+      id: 'segments',
+      icon: IconsaxPlusLinear.forward,
+      title: l10n.mediaSegmentActions,
+      items: settingsListGroup(context, SettingsLabelDivider(label: l10n.mediaSegmentActions), [
+        ...videoSettings.segmentSkipSettings.entries
+            .sorted((a, b) => b.key.index.compareTo(a.key.index))
+            .map(
+              (entry) => SettingsListTileEnum.choice(
+                context,
+                label: Text(entry.key.label(context)),
+                value: entry.value,
+                choices: SegmentSkip.values,
+                labelOf: (context, skip) => skip.label(context),
+                onChanged: (skip) {
+                  final newEntries = videoSettings.segmentSkipSettings.map(
+                    (key, currentValue) => MapEntry(key, key == entry.key ? skip : currentValue),
+                  );
+                  ref.read(videoPlayerSettingsProvider.notifier).state = videoSettings.copyWith(
+                    segmentSkipSettings: newEntries,
+                  );
+                },
+              ),
+            ),
+      ]),
+    ),
+    SettingsCategory(
+      id: 'tracks',
+      icon: IconsaxPlusLinear.subtitle,
+      title: l10n.playbackTrackSelection,
+      items: settingsListGroup(context, SettingsLabelDivider(label: l10n.playbackTrackSelection), [
         SettingsListTile(
           label: Text(context.localized.languagePreferences),
           subLabel: Text(context.localized.languagePreferencesDesc),
@@ -458,24 +592,94 @@ List<Widget> buildPlayerSettingsItems(BuildContext context, WidgetRef ref) {
         SettingsListTileEnum.choice(
           context,
           label: Text(context.localized.subtitleTimingStepSetting),
-          subLabel: Text(AdaptiveLayout.inputDeviceOf(context) == InputDevice.pointer
-              ? context.localized.subtitleTimingStepSettingDescKeys(
-                  videoSettings.currentShortcuts[VideoHotKeys.subtitlesEarlier]?.label ?? '',
-                  videoSettings.currentShortcuts[VideoHotKeys.subtitlesLater]?.label ?? '',
-                )
-              : context.localized.subtitleTimingStepSettingDesc),
+          subLabel: Text(
+            AdaptiveLayout.inputDeviceOf(context) == InputDevice.pointer
+                ? context.localized.subtitleTimingStepSettingDescKeys(
+                    videoSettings.currentShortcuts[VideoHotKeys.subtitlesEarlier]?.label ?? '',
+                    videoSettings.currentShortcuts[VideoHotKeys.subtitlesLater]?.label ?? '',
+                  )
+                : context.localized.subtitleTimingStepSettingDesc,
+          ),
           value: videoSettings.subtitleDelayStepMs,
           choices: const [50, 100, 250, 500],
           labelOf: (context, ms) => '${ms / 1000}',
           onChanged: ref.read(videoPlayerSettingsProvider.notifier).setSubtitleDelayStep,
         ),
+      ]),
+    ),
+    SettingsCategory(
+      id: 'controls',
+      icon: IconsaxPlusLinear.keyboard,
+      title: l10n.controls,
+      items: [
+        ...settingsListGroup(context, SettingsLabelDivider(label: context.localized.shortCuts), [
+          if (userSettings != null)
+            SettingsListTile(
+              label: Text(context.localized.skipBackLength),
+              trailing: IntInputField(
+                suffix: context.localized.seconds(10),
+                value: userSettings.skipBackDuration.inSeconds,
+                // As it is typed: a length left without pressing Enter was
+                // lost. The account writes it to the server once typing stops.
+                onChanged: (value) {
+                  if (value != null && value > 0) ref.read(userProvider.notifier).setBackwardSpeed(value);
+                },
+              ),
+            ),
+          // Both lengths are the account's: with no user settings yet (the
+          // server did not answer) there is nothing to show or set.
+          if (userSettings != null)
+            SettingsListTile(
+              label: Text(context.localized.skipForwardLength),
+              trailing: IntInputField(
+                suffix: context.localized.seconds(10),
+                value: userSettings.skipForwardDuration.inSeconds,
+                onChanged: (value) {
+                  if (value != null && value > 0) ref.read(userProvider.notifier).setForwardSpeed(value);
+                },
+              ),
+            ),
+          // Not on a television, which has no keyboard to press them on.
+          if (AdaptiveLayout.inputDeviceOf(context) != InputDevice.touch && SettingFields.playerShortcuts.appliesHere)
+            // Set as the rows around it are, not a heading of its own size.
+            ExpansionTile(
+              shape: const Border(),
+              collapsedShape: const Border(),
+              title: Text(context.localized.keyboardShortCuts, style: Theme.of(context).textTheme.titleMedium),
+              children: VideoHotKeys.values
+                  .where((entry) => entry.appliesHere)
+                  .map(
+                    (entry) => Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                      child: Row(
+                        children: [
+                          Expanded(child: Text(entry.label(context), style: Theme.of(context).textTheme.titleMedium)),
+                          Flexible(
+                            child: KeyCombinationWidget(
+                              currentKey: videoSettings.hotKeys[entry],
+                              defaultKey: videoSettings.defaultShortCuts[entry]!,
+                              onChanged: (value) =>
+                                  ref.read(videoPlayerSettingsProvider.notifier).setShortcuts(MapEntry(entry, value)),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  )
+                  .toList(),
+            ),
+        ]),
+        if (gestures.isNotEmpty) ...[
+          const SizedBox(height: 12),
+          ...settingsListGroup(context, SettingsLabelDivider(label: context.localized.gestures), gestures),
+        ],
       ],
     ),
-    const SizedBox(height: 12),
-    ...settingsListGroup(
-      context,
-      SettingsLabelDivider(label: context.localized.settingsCastingSection),
-      [
+    SettingsCategory(
+      id: 'casting',
+      icon: IconsaxPlusLinear.mirroring_screen,
+      title: l10n.settingsCastingSection,
+      items: settingsListGroup(context, SettingsLabelDivider(label: l10n.settingsCastingSection), [
         // Every device can be played on from another app; a television most
         // of all.
         SettingsListTile(
@@ -489,13 +693,13 @@ List<Widget> buildPlayerSettingsItems(BuildContext context, WidgetRef ref) {
         // is the screen things are cast to.
         if (DeviceCan.cast) const _CastReceiverSetting(),
         if (SettingFields.playerFormats.appliesHere) const _DeviceFormatsSetting(),
-      ],
+      ]),
     ),
-    const SizedBox(height: 12),
-    ...settingsListGroup(
-      context,
-      SettingsLabelDivider(label: context.localized.advanced),
-      [
+    SettingsCategory(
+      id: 'advanced',
+      icon: IconsaxPlusLinear.setting_4,
+      title: l10n.advanced,
+      items: settingsListGroup(context, SettingsLabelDivider(label: l10n.advanced), [
         // The blur's only home now the player's ⋯ menu has let it go; shown
         // wherever the player can draw it - not on the web, and not on the
         // native player or over the video layer, which hand the app no
@@ -503,22 +707,24 @@ List<Widget> buildPlayerSettingsItems(BuildContext context, WidgetRef ref) {
         if (!kIsWeb &&
             currentPlayer != PlayerOptions.nativePlayer &&
             ref.watch(videoOutputPlanProvider).value?.layer == false)
-          Column(children: [
-            SettingsListTileCheckbox(
-              label: Text(context.localized.playerSettingsAmbientBlurTitle),
-              subLabel: Text(context.localized.playerSettingsAmbientBlurDesc),
-              value: videoSettings.ambientBlur,
-              onChanged: (value) => ref.read(videoPlayerSettingsProvider.notifier).setAmbientBlur(value == true),
-            ),
-            AnimatedFadeSize(
-              child: videoSettings.ambientBlur
-                  ? SettingsMessageBox(
-                      context.localized.playerSettingsAmbientBlurDescWarning,
-                      messageType: MessageType.warning,
-                    )
-                  : const SizedBox.shrink(),
-            ),
-          ]),
+          Column(
+            children: [
+              SettingsListTileCheckbox(
+                label: Text(context.localized.playerSettingsAmbientBlurTitle),
+                subLabel: Text(context.localized.playerSettingsAmbientBlurDesc),
+                value: videoSettings.ambientBlur,
+                onChanged: (value) => ref.read(videoPlayerSettingsProvider.notifier).setAmbientBlur(value == true),
+              ),
+              AnimatedFadeSize(
+                child: videoSettings.ambientBlur
+                    ? SettingsMessageBox(
+                        context.localized.playerSettingsAmbientBlurDescWarning,
+                        messageType: MessageType.warning,
+                      )
+                    : const SizedBox.shrink(),
+              ),
+            ],
+          ),
         ...[
           if (currentPlayer == PlayerOptions.libMPV) SettingsLabelDivider(label: context.localized.video(1)),
           if (currentPlayer == PlayerOptions.libMPV) ...[
@@ -556,9 +762,7 @@ List<Widget> buildPlayerSettingsItems(BuildContext context, WidgetRef ref) {
                 labelOf: (context, value) => value.label(context),
                 onChanged: provider.setUpscaling,
               ),
-            if (drawsOnGpu &&
-                SettingFields.hdrVideo.appliesHere &&
-                ref.watch(hdrSupportedProvider).value == true)
+            if (drawsOnGpu && SettingFields.hdrVideo.appliesHere && ref.watch(hdrSupportedProvider).value == true)
               SettingsListTile(
                 label: Text(context.localized.hdrVideoTitle),
                 subLabel: Text(context.localized.hdrVideoDesc),
@@ -607,12 +811,14 @@ List<Widget> buildPlayerSettingsItems(BuildContext context, WidgetRef ref) {
             ),
           SettingsListTile(
             label: Text(context.localized.settingsPlayerCustomSubtitlesTitle),
-            subLabel: Text([
-              context.localized.settingsPlayerCustomSubtitlesDesc,
-              // mpv draws them then, in this look but not a styled track.
-              if (currentPlayer == PlayerOptions.libMPV && libassDraws(videoSettings))
-                context.localized.subtitleLibassStyleNote,
-            ].join(' · ')),
+            subLabel: Text(
+              [
+                context.localized.settingsPlayerCustomSubtitlesDesc,
+                // mpv draws them then, in this look but not a styled track.
+                if (currentPlayer == PlayerOptions.libMPV && libassDraws(videoSettings))
+                  context.localized.subtitleLibassStyleNote,
+              ].join(' · '),
+            ),
             onTap: () {
               showTvDialog(
                 context: context,
@@ -687,194 +893,6 @@ List<Widget> buildPlayerSettingsItems(BuildContext context, WidgetRef ref) {
                 ),
               ],
             ),
-          if (currentPlayer == PlayerOptions.libMPV) SettingsLabelDivider(label: context.localized.audio(1)),
-          if (currentPlayer == PlayerOptions.libMPV && SettingFields.audioDevice.appliesHere) const _AudioOutputSetting(),
-          if (currentPlayer == PlayerOptions.libMPV && passthroughSupported) ...[
-            SettingsWithDependents(
-              show: videoSettings.audioPassthrough,
-              parent: SettingsListTile(
-                label: Text(context.localized.audioPassthroughTitle),
-                subLabel: Text(
-                  passthroughTakesDevice()
-                      ? '${context.localized.audioPassthroughDesc} ${context.localized.audioPassthroughExclusive}'
-                      : context.localized.audioPassthroughDesc,
-                ),
-                onTap: () => provider.setAudioPassthrough(!videoSettings.audioPassthrough),
-                trailing: LookStateMark(kind: LookMarkKind.toggle, value: videoSettings.audioPassthrough),
-              ),
-              dependents: [
-                SettingsListTileEnum.choice(
-                  context,
-                  label: Text(context.localized.surroundVolumeTitle),
-                  subLabel: Text(videoSettings.surroundVolume.desc(context)),
-                  value: videoSettings.surroundVolume,
-                  choices: SurroundVolume.values,
-                  labelOf: (context, choice) => choice.label(context),
-                  onChanged: provider.setSurroundVolume,
-                ),
-                for (final (format, name) in _passthroughFormats)
-                  SettingsListTile(
-                    label: Text(name),
-                    onTap: () => provider.togglePassthroughFormat(format),
-                    trailing: LookStateMark(
-                      kind: LookMarkKind.toggle,
-                      value: videoSettings.passthroughFormats.contains(format),
-                    ),
-                  ),
-              ],
-            ),
-          ],
-          // Night mode: mpv's compressor where its libmpv has one, else the
-          // Dolby tracks' own night profile, which every mpv has.
-          if (currentPlayer == PlayerOptions.libMPV && !kIsWeb)
-            SettingsListTile(
-              label: Text(context.localized.nightModeTitle),
-              subLabel: Text([
-                context.localized.nightModeDesc,
-                if (!mpvAudioFilters().contains('acompressor')) context.localized.nightModeDolbyOnly,
-              ].join(' · ')),
-              onTap: () => provider.setNightMode(!videoSettings.nightMode),
-              trailing: LookStateMark(kind: LookMarkKind.toggle, value: videoSettings.nightMode),
-            ),
-          if (currentPlayer == PlayerOptions.libMPV && mpvAudioFilters().contains('equalizer'))
-            SettingsListTileEnum.choice(
-              context,
-              label: Text(context.localized.dialogueBoostTitle),
-              subLabel: Text(context.localized.dialogueBoostDesc),
-              value: videoSettings.dialogueBoost,
-              choices: DialogueBoost.values,
-              labelOf: (context, boost) => boost.label(context),
-              onChanged: provider.setDialogueBoost,
-            ),
-          if (currentPlayer == PlayerOptions.libMPV && SettingFields.matchFilmLoudness.appliesHere)
-            SettingsListTile(
-              label: Text(context.localized.matchFilmLoudnessTitle),
-              subLabel: Text(context.localized.matchFilmLoudnessDesc),
-              onTap: () => provider.setMatchFilmLoudness(!videoSettings.matchFilmLoudness),
-              trailing: LookStateMark(kind: LookMarkKind.toggle, value: videoSettings.matchFilmLoudness),
-            ),
-          // Set in the player's audio menu; here what is saved, per output,
-          // each a press away from none.
-          if (currentPlayer == PlayerOptions.libMPV && !kIsWeb) ...[
-            SettingsListTile(
-              label: Text(context.localized.audioDelayTitle),
-              subLabel: Text(context.localized.audioDelayDesc),
-            ),
-            for (final MapEntry(key: output, value: ms) in videoSettings.audioDelays.entries)
-              SettingsListTile(
-                label: Text(audioDelayOutputLabel(context, output)),
-                subLabel: Text(audioDelayText(ms)),
-                onTap: () => provider.setAudioDelay(output, 0),
-                trailing: Text(context.localized.audioDelayReset),
-              ),
-          ],
-          if (currentPlayer == PlayerOptions.libMPV && VideoPlayerSettingsModel.volumeBoostSupported)
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(context.localized.volumeLimitTitle, style: Theme.of(context).textTheme.titleMedium),
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 8),
-                    child: Text(
-                      [
-                        context.localized.volumeLimitDesc,
-                        if (passthroughSupported && videoSettings.audioPassthrough)
-                          videoSettings.surroundVolume.boostDesc(context),
-                      ].join(' '),
-                      style: Theme.of(context).textTheme.bodyMedium,
-                    ),
-                  ),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: FladderSlider(
-                          min: 100,
-                          max: VideoPlayerSettingsModel.boostedVolumeMax,
-                          value: videoSettings.maxVolume,
-                          divisions: 10,
-                          onChanged: (value) => provider.setVolumeLimit(value),
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Text("${videoSettings.maxVolume.round()}%", style: Theme.of(context).textTheme.bodyLarge),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-          // mpv sets the gain; the browser that plays on the web cannot.
-          if (SettingFields.replayGain.appliesHere)
-            SettingsWithDependents(
-              show: videoSettings.enableReplayGain,
-              parent: SettingsListTile(
-                label: Text(context.localized.playerSettingsReplayGainTitle),
-                subLabel: Text(context.localized.playerSettingsReplayGainDesc),
-                onTap: () => provider.setEnableReplayGain(!videoSettings.enableReplayGain),
-                trailing: LookStateMark(kind: LookMarkKind.toggle, value: videoSettings.enableReplayGain),
-              ),
-              dependents: [
-                SettingsListTileEnum.choice(
-                  context,
-                  label: Text(context.localized.playerSettingsReplayGainLevelTitle),
-                  subLabel: Text(context.localized.playerSettingsReplayGainLevelDesc),
-                  value: videoSettings.replayGainVolumeLevel,
-                  choices: ReplayGainVolumeLevel.values,
-                  labelOf: (context, level) => level.label(context),
-                  onChanged: provider.setReplayGainVolumeLevel,
-                ),
-              ],
-            ),
-          if (currentPlayer == PlayerOptions.libMPV && crossfadeSupported)
-            SettingsWithDependents(
-              show: videoSettings.enableCrossfade,
-              parent: SettingsListTile(
-                label: Text(context.localized.settingsPlayerCrossfadeTitle),
-                subLabel: Text(context.localized.settingsPlayerCrossfadeDesc),
-                onTap: () => provider.setEnableCrossfade(!videoSettings.enableCrossfade),
-                trailing: LookStateMark(kind: LookMarkKind.toggle, value: videoSettings.enableCrossfade),
-              ),
-              dependents: [
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        context.localized.settingsPlayerCrossfadeDurationTitle,
-                        style: Theme.of(context).textTheme.titleMedium,
-                      ),
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 8),
-                        child: Text(
-                          context.localized.settingsPlayerCrossfadeDurationDesc,
-                          style: Theme.of(context).textTheme.bodyMedium,
-                        ),
-                      ),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: FladderSlider(
-                              min: 200,
-                              max: 3000,
-                              value: videoSettings.crossfadeDurationMs.toDouble(),
-                              divisions: 28,
-                              onChanged: (value) => provider.setCrossfadeDurationMs(value.round()),
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          Text(
-                            '${videoSettings.crossfadeDurationMs} ms',
-                            style: Theme.of(context).textTheme.bodyLarge,
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
         ],
         if (SettingFields.orientation.appliesHere)
           SettingsListTile(
@@ -882,9 +900,9 @@ List<Widget> buildPlayerSettingsItems(BuildContext context, WidgetRef ref) {
             subLabel: Text(context.localized.playerSettingsOrientationDesc),
             onTap: () => showOrientationOptions(context, ref),
           ),
-      ],
+      ]),
     ),
-  ];
+  ]);
 }
 
 class _StatusIndicator extends StatelessWidget {
@@ -901,10 +919,7 @@ class _StatusIndicator extends StatelessWidget {
           Container(
             width: 8,
             height: 8,
-            decoration: const BoxDecoration(
-              color: Colors.greenAccent,
-              shape: BoxShape.circle,
-            ),
+            decoration: const BoxDecoration(color: Colors.greenAccent, shape: BoxShape.circle),
           ),
           const SizedBox(width: 6),
         ],

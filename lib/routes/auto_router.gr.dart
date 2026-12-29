@@ -12,7 +12,7 @@
 
 import 'package:auto_route/auto_route.dart' as _i35;
 import 'package:chudder/jellyfin/jellyfin_open_api.enums.swagger.dart' as _i41;
-import 'package:chudder/models/item_base_model.dart' as _i37;
+import 'package:chudder/models/item_base_model.dart' as _i38;
 import 'package:chudder/models/items/item_shared_models.dart' as _i40;
 import 'package:chudder/models/items/photo_queue_source.dart' as _i45;
 import 'package:chudder/models/items/photos_model.dart' as _i44;
@@ -63,7 +63,7 @@ import 'package:chudder/screens/splash_screen.dart' as _i33;
 import 'package:chudder/screens/syncing/synced_screen.dart' as _i34;
 import 'package:chudder/seerr/seerr_models.dart' as _i47;
 import 'package:collection/collection.dart' as _i43;
-import 'package:flutter/foundation.dart' as _i38;
+import 'package:flutter/foundation.dart' as _i37;
 import 'package:flutter/widgets.dart' as _i36;
 
 /// generated route for
@@ -135,18 +135,55 @@ class ArrangeRouteArgs {
 
 /// generated route for
 /// [_i3.ClientSettingsPage]
-class ClientSettingsRoute extends _i35.PageRouteInfo<void> {
-  const ClientSettingsRoute({List<_i35.PageRouteInfo>? children})
-    : super(ClientSettingsRoute.name, initialChildren: children);
+class ClientSettingsRoute extends _i35.PageRouteInfo<ClientSettingsRouteArgs> {
+  ClientSettingsRoute({
+    String? category,
+    _i37.Key? key,
+    List<_i35.PageRouteInfo>? children,
+  }) : super(
+         ClientSettingsRoute.name,
+         args: ClientSettingsRouteArgs(category: category, key: key),
+         rawQueryParams: {'category': category},
+         initialChildren: children,
+       );
 
   static const String name = 'ClientSettingsRoute';
 
   static _i35.PageInfo page = _i35.PageInfo(
     name,
     builder: (data) {
-      return const _i3.ClientSettingsPage();
+      final queryParams = data.queryParams;
+      final args = data.argsAs<ClientSettingsRouteArgs>(
+        orElse: () => ClientSettingsRouteArgs(
+          category: queryParams.optString('category'),
+        ),
+      );
+      return _i3.ClientSettingsPage(category: args.category, key: args.key);
     },
   );
+}
+
+class ClientSettingsRouteArgs {
+  const ClientSettingsRouteArgs({this.category, this.key});
+
+  final String? category;
+
+  final _i37.Key? key;
+
+  @override
+  String toString() {
+    return 'ClientSettingsRouteArgs{category: $category, key: $key}';
+  }
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) return true;
+    if (other is! ClientSettingsRouteArgs) return false;
+    return category == other.category && key == other.key;
+  }
+
+  @override
+  int get hashCode => category.hashCode ^ key.hashCode;
 }
 
 /// generated route for
@@ -351,9 +388,9 @@ class DashboardRoute extends _i35.PageRouteInfo<void> {
 class DetailsRoute extends _i35.PageRouteInfo<DetailsRouteArgs> {
   DetailsRoute({
     String id = '',
-    _i37.ItemBaseModel? item,
+    _i38.ItemBaseModel? item,
     Object? tag,
-    _i38.Key? key,
+    _i37.Key? key,
     List<_i35.PageRouteInfo>? children,
   }) : super(
          DetailsRoute.name,
@@ -386,11 +423,11 @@ class DetailsRouteArgs {
 
   final String id;
 
-  final _i37.ItemBaseModel? item;
+  final _i38.ItemBaseModel? item;
 
   final Object? tag;
 
-  final _i38.Key? key;
+  final _i37.Key? key;
 
   @override
   String toString() {
@@ -535,7 +572,7 @@ class LibrarySearchRoute extends _i35.PageRouteInfo<LibrarySearchRouteArgs> {
     bool? favourites,
     _i39.SortingOrder? sortOrder,
     _i39.SortingOptions? sortingOptions,
-    Map<_i37.FladderItemType, bool>? types,
+    Map<_i38.FladderItemType, bool>? types,
     Map<String, bool>? genres,
     Map<_i40.Studio, bool>? studios,
     Map<_i41.ItemFilter, bool>? itemFilters,
@@ -545,7 +582,7 @@ class LibrarySearchRoute extends _i35.PageRouteInfo<LibrarySearchRouteArgs> {
     bool? isDefault,
     _i42.TitleGoal? pickFor,
     bool focusSearch = false,
-    _i38.Key? key,
+    _i37.Key? key,
     List<_i35.PageRouteInfo>? children,
   }) : super(
          LibrarySearchRoute.name,
@@ -660,7 +697,7 @@ class LibrarySearchRouteArgs {
 
   final _i39.SortingOptions? sortingOptions;
 
-  final Map<_i37.FladderItemType, bool>? types;
+  final Map<_i38.FladderItemType, bool>? types;
 
   final Map<String, bool>? genres;
 
@@ -680,7 +717,7 @@ class LibrarySearchRouteArgs {
 
   final bool focusSearch;
 
-  final _i38.Key? key;
+  final _i37.Key? key;
 
   @override
   String toString() {
@@ -696,7 +733,7 @@ class LibrarySearchRouteArgs {
         favourites == other.favourites &&
         sortOrder == other.sortOrder &&
         sortingOptions == other.sortingOptions &&
-        const _i43.MapEquality<_i37.FladderItemType, bool>().equals(
+        const _i43.MapEquality<_i38.FladderItemType, bool>().equals(
           types,
           other.types,
         ) &&
@@ -725,7 +762,7 @@ class LibrarySearchRouteArgs {
       favourites.hashCode ^
       sortOrder.hashCode ^
       sortingOptions.hashCode ^
-      const _i43.MapEquality<_i37.FladderItemType, bool>().hash(types) ^
+      const _i43.MapEquality<_i38.FladderItemType, bool>().hash(types) ^
       const _i43.MapEquality<String, bool>().hash(genres) ^
       const _i43.MapEquality<_i40.Studio, bool>().hash(studios) ^
       const _i43.MapEquality<_i41.ItemFilter, bool>().hash(itemFilters) ^
@@ -959,18 +996,55 @@ class PhotoViewerRouteArgs {
 
 /// generated route for
 /// [_i26.PlayerSettingsPage]
-class PlayerSettingsRoute extends _i35.PageRouteInfo<void> {
-  const PlayerSettingsRoute({List<_i35.PageRouteInfo>? children})
-    : super(PlayerSettingsRoute.name, initialChildren: children);
+class PlayerSettingsRoute extends _i35.PageRouteInfo<PlayerSettingsRouteArgs> {
+  PlayerSettingsRoute({
+    String? category,
+    _i37.Key? key,
+    List<_i35.PageRouteInfo>? children,
+  }) : super(
+         PlayerSettingsRoute.name,
+         args: PlayerSettingsRouteArgs(category: category, key: key),
+         rawQueryParams: {'category': category},
+         initialChildren: children,
+       );
 
   static const String name = 'PlayerSettingsRoute';
 
   static _i35.PageInfo page = _i35.PageInfo(
     name,
     builder: (data) {
-      return const _i26.PlayerSettingsPage();
+      final queryParams = data.queryParams;
+      final args = data.argsAs<PlayerSettingsRouteArgs>(
+        orElse: () => PlayerSettingsRouteArgs(
+          category: queryParams.optString('category'),
+        ),
+      );
+      return _i26.PlayerSettingsPage(category: args.category, key: args.key);
     },
   );
+}
+
+class PlayerSettingsRouteArgs {
+  const PlayerSettingsRouteArgs({this.category, this.key});
+
+  final String? category;
+
+  final _i37.Key? key;
+
+  @override
+  String toString() {
+    return 'PlayerSettingsRouteArgs{category: $category, key: $key}';
+  }
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) return true;
+    if (other is! PlayerSettingsRouteArgs) return false;
+    return category == other.category && key == other.key;
+  }
+
+  @override
+  int get hashCode => category.hashCode ^ key.hashCode;
 }
 
 /// generated route for

@@ -16,7 +16,7 @@ import 'package:chudder/providers/settings/video_player_settings_provider.dart';
 import 'package:chudder/providers/shared_provider.dart';
 import 'package:chudder/screens/settings/client_sections/client_settings_image_cache.dart';
 import 'package:chudder/screens/settings/client_sections/client_settings_theme.dart';
-import 'package:chudder/screens/settings/player_settings_page.dart';
+import 'all_player_settings.dart';
 import 'package:chudder/screens/settings/settings_list_tile.dart';
 
 import 'dpad_fakes.dart';
@@ -91,9 +91,9 @@ void main() {
     await pumpDpad(
       tester,
       overrides: [...playerFakes, sharedPreferencesProvider.overrideWithValue(await SharedPreferences.getInstance())],
-      child: const PlayerSettingsPage(),
+      child: const AllPlayerSettings(),
     );
-    final container = ProviderScope.containerOf(tester.element(find.byType(PlayerSettingsPage)));
+    final container = ProviderScope.containerOf(tester.element(find.byType(AllPlayerSettings)));
     final row = find.widgetWithText(SettingsListTileEnum, _english.subtitleTimingStepSetting);
     await tester.scrollUntilVisible(row, 200, scrollable: find.byType(Scrollable).first);
     await _choose(tester, _english.subtitleTimingStepSetting, '0.5');

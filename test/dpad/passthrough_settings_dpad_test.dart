@@ -10,7 +10,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:chudder/models/settings/video_player_settings.dart';
 import 'package:chudder/providers/settings/video_player_settings_provider.dart';
 import 'package:chudder/providers/shared_provider.dart';
-import 'package:chudder/screens/settings/player_settings_page.dart';
+import 'all_player_settings.dart';
 
 import '../helpers/look_capture.dart';
 import 'dpad_fakes.dart';
@@ -25,9 +25,9 @@ Future<ProviderContainer> _open(WidgetTester tester, {Size size = tvSize}) async
       sharedPreferencesProvider.overrideWithValue(await SharedPreferences.getInstance()),
     ],
     size: size,
-    child: const PlayerSettingsPage(),
+    child: const AllPlayerSettings(),
   );
-  final container = ProviderScope.containerOf(tester.element(find.byType(PlayerSettingsPage)));
+  final container = ProviderScope.containerOf(tester.element(find.byType(AllPlayerSettings)));
   container.read(videoPlayerSettingsProvider.notifier).state =
       container.read(videoPlayerSettingsProvider).copyWith(playerOptions: PlayerOptions.libMPV);
   await tester.pumpAndSettle();
@@ -38,7 +38,9 @@ Future<ProviderContainer> _open(WidgetTester tester, {Size size = tvSize}) async
 Future<void> _downTo(WidgetTester tester, String text) async {
   for (var i = 0; i < 200; i++) {
     final focused = FocusManager.instance.primaryFocus?.context;
+    // Before the first press it is the page as a whole.
     if (focused != null &&
+        FocusManager.instance.primaryFocus is! FocusScopeNode &&
         find.descendant(of: find.byWidget(focused.widget), matching: find.text(text)).evaluate().isNotEmpty) {
       return;
     }

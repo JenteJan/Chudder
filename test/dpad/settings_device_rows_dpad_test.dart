@@ -34,7 +34,7 @@ import 'package:chudder/screens/settings/client_sections/client_settings_downloa
 import 'package:chudder/screens/settings/client_sections/client_settings_image_cache.dart';
 import 'package:chudder/screens/settings/client_sections/client_settings_visual.dart';
 import 'package:chudder/screens/settings/client_settings_page.dart';
-import 'package:chudder/screens/settings/player_settings_page.dart';
+import 'all_player_settings.dart';
 import 'package:chudder/screens/settings/settings_list_tile.dart';
 import 'package:chudder/screens/settings/widgets/settings_label_divider.dart';
 import 'package:chudder/screens/shared/file_picker.dart';
@@ -160,8 +160,8 @@ Future<ProviderContainer> _playerSettings(
   bool mpv = true,
   List<Override> more = const [],
 }) async {
-  await pumpDpad(tester, overrides: [...await _overrides(), ...more], child: const PlayerSettingsPage());
-  final container = ProviderScope.containerOf(tester.element(find.byType(PlayerSettingsPage)));
+  await pumpDpad(tester, overrides: [...await _overrides(), ...more], child: const AllPlayerSettings());
+  final container = ProviderScope.containerOf(tester.element(find.byType(AllPlayerSettings)));
   if (mpv) {
     container.read(videoPlayerSettingsProvider.notifier).state = container
         .read(videoPlayerSettingsProvider)
@@ -548,7 +548,7 @@ void main() {
       await tester.pumpAndSettle();
       Finder rowOf(String label) => find.widgetWithText(SettingsListTile, label).first;
       Finder fieldOf(String label) => find.descendant(of: rowOf(label), matching: find.byType(OutlinedTextField));
-      await tester.scrollUntilVisible(rowOf(_english.skipBackLength), 200, scrollable: find.byType(Scrollable).first);
+      await tester.scrollUntilVisible(find.widgetWithText(SettingsListTile, _english.skipBackLength), 200, scrollable: find.byType(Scrollable).first);
       await tester.pumpAndSettle();
       await expectFieldRow(tester, _english.skipBackLength);
       await expectFieldRow(tester, _english.skipForwardLength);

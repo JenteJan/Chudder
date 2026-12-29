@@ -10,7 +10,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:chudder/providers/settings/video_player_settings_provider.dart';
 import 'package:chudder/providers/shared_provider.dart';
-import 'package:chudder/screens/settings/player_settings_page.dart';
+import 'all_player_settings.dart';
 
 import 'dpad_fakes.dart';
 import 'dpad_walk.dart';
@@ -37,9 +37,9 @@ void main() {
     await pumpDpad(
       tester,
       overrides: [...playerFakes, sharedPreferencesProvider.overrideWithValue(await SharedPreferences.getInstance())],
-      child: const PlayerSettingsPage(),
+      child: const AllPlayerSettings(),
     );
-    final container = ProviderScope.containerOf(tester.element(find.byType(PlayerSettingsPage)));
+    final container = ProviderScope.containerOf(tester.element(find.byType(AllPlayerSettings)));
     expect(container.read(videoPlayerSettingsProvider).adaptiveQuality, isTrue, reason: 'on by default');
 
     await _downTo(tester, 'Adjust quality automatically');

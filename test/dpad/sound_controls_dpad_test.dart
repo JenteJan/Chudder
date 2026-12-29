@@ -20,7 +20,7 @@ import 'package:chudder/models/settings/video_player_settings.dart';
 import 'package:chudder/providers/settings/video_player_settings_provider.dart';
 import 'package:chudder/providers/shared_provider.dart';
 import 'package:chudder/providers/video_player_provider.dart';
-import 'package:chudder/screens/settings/player_settings_page.dart';
+import 'all_player_settings.dart';
 import 'package:chudder/screens/settings/settings_list_tile.dart';
 import 'package:chudder/screens/video_player/components/player_side_panel.dart';
 import 'package:chudder/screens/video_player/components/video_player_options_sheet.dart';
@@ -157,14 +157,15 @@ void main() {
 
   // Linux: its libmpv has the filters dialogue boost needs (Windows' does not).
   testWidgets('the settings page: night mode and dialogue boost by remote', (tester) async {
-    await pumpDpad(tester, overrides: await _overrides(), child: const PlayerSettingsPage());
-    final container = ProviderScope.containerOf(tester.element(find.byType(PlayerSettingsPage)));
+    await pumpDpad(tester, overrides: await _overrides(), child: const AllPlayerSettings());
+    final container = ProviderScope.containerOf(tester.element(find.byType(AllPlayerSettings)));
     container.read(videoPlayerSettingsProvider.notifier).state = container
         .read(videoPlayerSettingsProvider)
         .copyWith(playerOptions: PlayerOptions.libMPV);
     await tester.pumpAndSettle();
     final walk = await walkDpad(tester);
-    walk.expectAllReachable(within: find.byType(PlayerSettingsPage));
+    walk.expectAllReachable(within: find.byType(AllPlayerSettings));
+    await tester.scrollUntilVisible(find.text('Reduce loud sounds'), -300, scrollable: find.byType(Scrollable).first);
     expect(find.text('Reduce loud sounds'), findsOneWidget);
     expect(find.text('Dialogue boost'), findsOneWidget);
     expect(find.text('Same volume across films'), findsOneWidget);
@@ -200,8 +201,8 @@ void main() {
   });
 
   testWidgets('the settings page lists the saved delays, each reset by remote', (tester) async {
-    await pumpDpad(tester, overrides: await _overrides(), child: const PlayerSettingsPage());
-    final container = ProviderScope.containerOf(tester.element(find.byType(PlayerSettingsPage)));
+    await pumpDpad(tester, overrides: await _overrides(), child: const AllPlayerSettings());
+    final container = ProviderScope.containerOf(tester.element(find.byType(AllPlayerSettings)));
     container.read(videoPlayerSettingsProvider.notifier).state = container
         .read(videoPlayerSettingsProvider)
         .copyWith(playerOptions: PlayerOptions.libMPV, audioDelays: const {'device:Speakers (Realtek)': -75});
@@ -210,7 +211,10 @@ void main() {
     expect(find.text('Speakers (Realtek)'), findsOneWidget);
     expect(find.text('-75 ms'), findsOneWidget);
     final walk = await walkDpad(tester);
-    walk.expectAllReachable(within: find.byType(PlayerSettingsPage));
+    walk.expectAllReachable(within: find.byType(AllPlayerSettings));
+    // The walk ends at the foot of the page.
+    await tester.scrollUntilVisible(find.text('Speakers (Realtek)'), -300, scrollable: find.byType(Scrollable).first);
+    await tester.pumpAndSettle();
     final row = find.ancestor(of: find.text('Speakers (Realtek)'), matching: find.byType(SettingsListTile));
     focusNodeIn(row).requestFocus();
     await tester.pump();

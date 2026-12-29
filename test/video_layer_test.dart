@@ -20,7 +20,7 @@ import 'package:chudder/models/settings/video_player_settings.dart';
 import 'package:chudder/providers/settings/video_player_settings_provider.dart';
 import 'package:chudder/providers/shared_provider.dart';
 import 'package:chudder/providers/video_player_provider.dart';
-import 'package:chudder/screens/settings/player_settings_page.dart';
+import 'dpad/all_player_settings.dart';
 import 'package:chudder/screens/video_player/components/flying_video.dart';
 import 'package:chudder/screens/video_player/components/minimized_video_surfaces.dart';
 import 'package:chudder/screens/video_player/video_player_route.dart';
@@ -755,9 +755,9 @@ void main() {
       await pumpDpad(
         tester,
         overrides: [...playerFakes, sharedPreferencesProvider.overrideWithValue(await SharedPreferences.getInstance())],
-        child: const PlayerSettingsPage(),
+        child: const AllPlayerSettings(),
       );
-      final container = ProviderScope.containerOf(tester.element(find.byType(PlayerSettingsPage)));
+      final container = ProviderScope.containerOf(tester.element(find.byType(AllPlayerSettings)));
       container.read(videoPlayerSettingsProvider.notifier).state = container
           .read(videoPlayerSettingsProvider)
           .copyWith(playerOptions: PlayerOptions.libMPV);
@@ -773,7 +773,7 @@ void main() {
         await open(tester);
         expect(find.textContaining('own layer'), findsNothing);
         final walk = await walkDpad(tester, maxStops: 400);
-        walk.expectAllReachable(within: find.byType(PlayerSettingsPage));
+        walk.expectAllReachable(within: find.byType(AllPlayerSettings));
       }, variant: TargetPlatformVariant.only(TargetPlatform.android));
     }
 

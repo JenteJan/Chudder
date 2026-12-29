@@ -11,7 +11,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:chudder/models/settings/video_player_settings.dart';
 import 'package:chudder/providers/settings/video_player_settings_provider.dart';
 import 'package:chudder/providers/shared_provider.dart';
-import 'package:chudder/screens/settings/player_settings_page.dart';
+import 'all_player_settings.dart';
 
 import 'dpad_fakes.dart';
 import 'dpad_walk.dart';
@@ -23,9 +23,9 @@ Future<ProviderContainer> _open(WidgetTester tester) async {
   await pumpDpad(
     tester,
     overrides: [...playerFakes, sharedPreferencesProvider.overrideWithValue(await SharedPreferences.getInstance())],
-    child: const PlayerSettingsPage(),
+    child: const AllPlayerSettings(),
   );
-  final container = ProviderScope.containerOf(tester.element(find.byType(PlayerSettingsPage)));
+  final container = ProviderScope.containerOf(tester.element(find.byType(AllPlayerSettings)));
   container.read(videoPlayerSettingsProvider.notifier).state = container
       .read(videoPlayerSettingsProvider)
       .copyWith(playerOptions: PlayerOptions.libMPV);

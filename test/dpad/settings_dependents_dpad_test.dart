@@ -30,7 +30,7 @@ import 'package:chudder/screens/settings/client_sections/client_settings_dashboa
 import 'package:chudder/screens/settings/client_sections/client_settings_download.dart';
 import 'package:chudder/screens/settings/client_sections/client_settings_theme.dart';
 import 'package:chudder/screens/settings/language_preferences_dialog.dart';
-import 'package:chudder/screens/settings/player_settings_page.dart';
+import 'all_player_settings.dart';
 import 'package:chudder/screens/settings/profile_settings_page.dart';
 import 'package:chudder/screens/settings/widgets/settings_label_divider.dart';
 import 'package:chudder/seerr/seerr_models.dart';
@@ -108,8 +108,8 @@ Future<void> _rows(
 /// The player settings, on mpv unless [mpv] is false: a television keeps its
 /// native player, as switching would start mpv, which a test cannot.
 Future<ProviderContainer> _playerSettings(WidgetTester tester, {bool mpv = true}) async {
-  await pumpDpad(tester, overrides: await _overrides(), child: const PlayerSettingsPage());
-  final container = ProviderScope.containerOf(tester.element(find.byType(PlayerSettingsPage)));
+  await pumpDpad(tester, overrides: await _overrides(), child: const AllPlayerSettings());
+  final container = ProviderScope.containerOf(tester.element(find.byType(AllPlayerSettings)));
   if (mpv) {
     container.read(videoPlayerSettingsProvider.notifier).state = container
         .read(videoPlayerSettingsProvider)
@@ -206,7 +206,7 @@ void main() {
       // The track memory is the language dialog's now.
       expect(find.text('Set audio track based on previous item'), findsNothing);
       final walk = await walkDpad(tester);
-      walk.expectAllReachable(within: find.byType(PlayerSettingsPage));
+      walk.expectAllReachable(within: find.byType(AllPlayerSettings));
     }, variant: windows);
 
     testWidgets('"Ask if I\'m still watching" is off by default, and its count of episodes shows under it', (tester) async {
@@ -234,14 +234,14 @@ void main() {
       expect(find.text('Next upscaling quality'), findsNothing);
     }
     final walk = await walkDpad(tester, maxStops: 400);
-    walk.expectAllReachable(within: find.byType(PlayerSettingsPage));
+    walk.expectAllReachable(within: find.byType(AllPlayerSettings));
   }, variant: const TargetPlatformVariant({TargetPlatform.windows, TargetPlatform.macOS}));
 
   testWidgets('on a television: no speed boost, no keyboard shortcuts, no orientation', (tester) async {
     leanBackMode = true;
     await _playerSettings(tester, mpv: false);
     final walk = await walkDpad(tester, maxStops: 400);
-    walk.expectAllReachable(within: find.byType(PlayerSettingsPage));
+    walk.expectAllReachable(within: find.byType(AllPlayerSettings));
     // The whole page has been walked, so every row has been built.
     expect(find.text('Enable speed boost'), findsNothing);
     expect(_heading('Gestures'), findsNothing, reason: 'an empty group goes');

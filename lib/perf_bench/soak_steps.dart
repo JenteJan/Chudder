@@ -325,9 +325,10 @@ extension _SoakSteps on BenchStepRunner {
         });
 
       case 'settings_page':
-        final route = switch (step['page']) {
-          'client' => const ClientSettingsRoute(),
-          'player' => const PlayerSettingsRoute(),
+        final PageRouteInfo? route = switch (step['page']) {
+          // The list of its subjects, or the rows of one of them.
+          'client' => ClientSettingsRoute(category: step['category'] as String?),
+          'player' => PlayerSettingsRoute(category: step['category'] as String?),
           'profile' => const ProfileSettingsRoute(),
           'about' => const AboutSettingsRoute(),
           _ => null,

@@ -27,6 +27,13 @@ class SettingsScaffold extends ConsumerStatefulWidget {
   /// has nothing to go back to.
   final bool showBackButton;
   final bool showBackButtonNested;
+
+  /// Whether the page beside a list names itself too, with the way back in
+  /// front: one opened from another page there, not from the list.
+  final bool titleNested;
+
+  /// What the back button does, when not leaving the page.
+  final VoidCallback? onBack;
   final Widget? floatingActionButton;
   const SettingsScaffold({
     required this.label,
@@ -38,6 +45,8 @@ class SettingsScaffold extends ConsumerStatefulWidget {
     this.showUserIcon = false,
     this.showBackButton = true,
     this.showBackButtonNested = false,
+    this.titleNested = false,
+    this.onBack,
     super.key,
   });
 
@@ -89,21 +98,23 @@ class _SettingsScaffoldState extends ConsumerState<SettingsScaffold> {
                     SliverAppBar.large(
                       automaticallyImplyLeading: false,
                       leading: widget.showBackButton
-                          ? Center(child: LookBackButton(onTap: () => backAction(context)))
+                          ? Center(child: LookBackButton(onTap: widget.onBack ?? () => backAction(context)))
                           : null,
                       flexibleSpace: FlexibleSpaceBar(
                         titlePadding: EdgeInsets.only(left: padding.left, right: padding.right, bottom: 4)
                             .add(const EdgeInsets.symmetric(horizontal: 16)),
                         title: Row(
                           children: [
-                            // A long title (Control panel, at the large bar's
-                            // scale) ran past a phone's edge.
+                            // A long title is drawn as large as fits a phone.
                             Expanded(
-                              child: Text(
-                                widget.label,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: Theme.of(context).textTheme.headlineLarge,
+                              child: FittedBox(
+                                fit: BoxFit.scaleDown,
+                                alignment: AlignmentDirectional.centerStart,
+                                child: Text(
+                                  widget.label,
+                                  maxLines: 1,
+                                  style: Theme.of(context).textTheme.headlineLarge,
+                                ),
                               ),
                             ),
                             if (widget.showUserIcon)
@@ -134,8 +145,24 @@ class _SettingsScaffoldState extends ConsumerState<SettingsScaffold> {
                             ),
                         child: Row(
                           children: [
-                            if (widget.showBackButtonNested && !AdaptiveLayout.televisionOf(context))
-                              LookBackButton(onTap: () => backAction(context))
+                            if ((widget.showBackButtonNested || widget.titleNested) &&
+                                !AdaptiveLayout.televisionOf(context))
+                              LookBackButton(onTap: widget.onBack ?? () => backAction(context)),
+                            if (widget.titleNested)
+                              Expanded(
+                                child: Padding(
+                                  padding: EdgeInsets.symmetric(
+                                    horizontal: SettingsScaffold.gutterOf(context),
+                                    vertical: 12,
+                                  ),
+                                  child: Text(
+                                    widget.label,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: Theme.of(context).textTheme.headlineSmall,
+                                  ),
+                                ),
+                              ),
                           ],
                         ),
                       ),

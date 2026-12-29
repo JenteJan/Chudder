@@ -12,7 +12,7 @@ import 'package:chudder/models/settings/arguments_model.dart';
 import 'package:chudder/models/settings/video_player_settings.dart';
 import 'package:chudder/providers/settings/video_player_settings_provider.dart';
 import 'package:chudder/providers/shared_provider.dart';
-import 'package:chudder/screens/settings/player_settings_page.dart';
+import 'all_player_settings.dart';
 import 'package:chudder/wrappers/media_control_wrapper.dart';
 
 import 'dpad_fakes.dart';
@@ -23,9 +23,9 @@ Future<ProviderContainer> _open(WidgetTester tester, PlayerOptions player) async
   await pumpDpad(
     tester,
     overrides: [...playerFakes, sharedPreferencesProvider.overrideWithValue(await SharedPreferences.getInstance())],
-    child: const PlayerSettingsPage(),
+    child: const AllPlayerSettings(),
   );
-  final container = ProviderScope.containerOf(tester.element(find.byType(PlayerSettingsPage)));
+  final container = ProviderScope.containerOf(tester.element(find.byType(AllPlayerSettings)));
   container.read(videoPlayerSettingsProvider.notifier).state = container
       .read(videoPlayerSettingsProvider)
       .copyWith(playerOptions: player);
@@ -59,7 +59,7 @@ void main() {
     final row = find.text("Ask if I'm still watching", skipOffstage: false);
     await tester.scrollUntilVisible(row, 300, scrollable: find.byType(Scrollable).first);
     expect(row, findsOneWidget);
-    final container = ProviderScope.containerOf(tester.element(find.byType(PlayerSettingsPage)));
+    final container = ProviderScope.containerOf(tester.element(find.byType(AllPlayerSettings)));
     final settings = container.read(videoPlayerSettingsProvider.notifier);
     settings.state = settings.state.copyWith(playerOptions: PlayerOptions.nativePlayer);
     await tester.pumpAndSettle();

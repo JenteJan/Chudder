@@ -40,6 +40,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   final searchController = TextEditingController();
   String searchQuery = "";
 
+  /// Whether the category open was opened from the search: back from it is to
+  /// what was found, where that is not still beside it.
+  bool _openedFromSearch = false;
+
   @override
   void dispose() {
     searchController.dispose();
@@ -61,11 +65,19 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   Widget _pages() {
     return AutoTabsRouter(
       builder: (context, content) {
+        final dual = AdaptiveLayout.layoutModeOf(context) == LayoutMode.dual;
+        final tabs = context.tabsRouter;
+        // From a category back to its page's list, from a page to the list
+        // of pages, where that is not beside it.
+        final page = tabs.activeIndex == 0 ? null : _pageOfOpenCategory(tabs);
         return PopScope(
-          canPop: context.tabsRouter.activeIndex == 0 || AdaptiveLayout.layoutModeOf(context) == LayoutMode.dual,
+          canPop: page == null && (tabs.activeIndex == 0 || dual),
           onPopInvokedWithResult: (didPop, result) {
-            if (!didPop) {
-              context.tabsRouter.setActiveIndex(0);
+            if (didPop) return;
+            if (page != null && (dual || !_openedFromSearch)) {
+              tabs.navigate(page);
+            } else {
+              tabs.setActiveIndex(0);
             }
           },
           child: AdaptiveLayout.layoutModeOf(context) == LayoutMode.single
@@ -106,6 +118,16 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     );
   }
 
+  /// The page whose category is open, showing its list again.
+  PageRouteInfo? _pageOfOpenCategory(TabsRouter tabs) {
+    if (tabs.current.queryParams.optString('category') == null) return null;
+    return switch (tabs.current.name) {
+      ClientSettingsRoute.name => ClientSettingsRoute(),
+      PlayerSettingsRoute.name => PlayerSettingsRoute(),
+      _ => null,
+    };
+  }
+
   IconData get deviceIcon {
     if (AdaptiveLayout.of(context).isDesktop) {
       return IconsaxPlusLinear.monitor;
@@ -123,7 +145,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   }
 
   Widget _leftPane(BuildContext context) {
-    void navigateTo(PageRouteInfo route) => context.tabsRouter.navigate(route);
+    void navigateTo(PageRouteInfo route, {bool fromSearch = false}) {
+      _openedFromSearch = fromSearch;
+      context.tabsRouter.navigate(route);
+    }
 
     // In the wide layout the Chudder page is the one beside the list until
     // another is chosen (see build).
@@ -136,10 +161,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     // list's are on one entry. It always started on Chudder: with the Player
     // page open, two entries read as chosen.
     final pages = <PageRouteInfo>[
-      const ClientSettingsRoute(),
+      ClientSettingsRoute(),
       const ControlPanelSelectionRoute(),
       const ProfileSettingsRoute(),
-      const PlayerSettingsRoute(),
+      PlayerSettingsRoute(),
       const AboutSettingsRoute(),
     ];
     final openPage = pages.where(containsRoute).firstOrNull?.routeName ?? ClientSettingsRoute.name;
@@ -181,7 +206,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 ref,
                 searchQuery,
                 setState: setState,
-                onNavigate: navigateTo,
+                onNavigate: (route) => navigateTo(route, fromSearch: true),
               )
             else ...[
               if (hasNewUpdate && newRelease != null) ...[
@@ -199,21 +224,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               SettingsListTile(
                 label: Text(context.localized.settingsClientTitle),
                 subLabel: Text(context.localized.settingsClientDesc),
-                autoFocus: startsHere(const ClientSettingsRoute()),
-                selected: containsRoute(const ClientSettingsRoute()),
+                autoFocus: startsHere(ClientSettingsRoute()),
+                selected: containsRoute(ClientSettingsRoute()),
                 icon: deviceIcon,
-                onTap: () => navigateTo(const ClientSettingsRoute()),
-              ),
-              SettingsListTile(
-                label: Text(context.localized.arrangeSettingsTitle),
-                subLabel: Text(context.localized.arrangeSettingsDesc),
-                icon: IconsaxPlusLinear.row_vertical,
-                onTap: () => context.router.push(ArrangeRoute()),
-              ),
-              SettingsListTile(
-                label: Text(context.localized.labelsMine),
-                icon: IconsaxPlusLinear.tag,
-                onTap: () => context.router.push(const LabelsRoute()),
+                onTap: () => navigateTo(ClientSettingsRoute()),
               ),
               if (isAdmin)
                 SettingsListTile(
@@ -237,10 +251,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               SettingsListTile(
                 label: Text(context.localized.settingsPlayerTitle),
                 subLabel: Text(context.localized.settingsPlayerDesc),
-                selected: containsRoute(const PlayerSettingsRoute()),
-                autoFocus: startsHere(const PlayerSettingsRoute()),
+                selected: containsRoute(PlayerSettingsRoute()),
+                autoFocus: startsHere(PlayerSettingsRoute()),
                 icon: IconsaxPlusLinear.video_play,
-                onTap: () => navigateTo(const PlayerSettingsRoute()),
+                onTap: () => navigateTo(PlayerSettingsRoute()),
               ),
               SettingsListTile(
                 label: Text(context.localized.about),

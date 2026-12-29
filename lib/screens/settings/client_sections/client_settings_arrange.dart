@@ -11,8 +11,7 @@ import 'package:chudder/screens/settings/widgets/settings_label_divider.dart';
 import 'package:chudder/screens/settings/widgets/settings_list_group.dart';
 import 'package:chudder/util/localization_helper.dart';
 
-/// The way to where Home and the bar are arranged, and to the labels: here
-/// for whoever looks for them in the settings, or searches those.
+/// The way to where Home and the bar are arranged.
 List<Widget> buildClientSettingsArrange(BuildContext context) {
   final l10n = context.localized;
   return settingsListGroup(context, SettingsLabelDivider(label: l10n.arrangeSettingsTitle), [
@@ -25,11 +24,6 @@ List<Widget> buildClientSettingsArrange(BuildContext context) {
       label: Text(barKindOf(context) == BarKind.phone ? l10n.arrangeBar : l10n.arrangeSideBar),
       icon: IconsaxPlusLinear.menu_1,
       onTap: () => context.router.push(ArrangeRoute(bar: true)),
-    ),
-    SettingsListTile(
-      label: Text(l10n.labelsMine),
-      icon: IconsaxPlusLinear.tag,
-      onTap: () => context.router.push(const LabelsRoute()),
     ),
   ]);
 }

@@ -148,7 +148,7 @@ void main() {
     await pumpDpad(
       tester,
       overrides: [sharedPreferencesProvider.overrideWithValue(prefs), ...playerFakes],
-      child: Consumer(builder: (context, ref, _) => ListView(children: buildPlayerSettingsItems(context, ref))),
+      child: Consumer(builder: (context, ref, _) => ListView(children: [for (final category in buildPlayerSettingsCategories(context, ref)) ...category.items])),
     );
     expect(tester.takeException(), isNull);
     expect(find.text('Skip forward length'), findsNothing);
