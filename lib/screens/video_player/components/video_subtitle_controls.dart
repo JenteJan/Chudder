@@ -346,9 +346,12 @@ class _VideoSubtitleControlsState extends ConsumerState<VideoSubtitleControls> {
             // The two ways back together at the end, as a form's buttons are.
             Padding(
               padding: const EdgeInsets.only(top: 12, right: 8),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.end,
+              // Under each other where a phone or a long language leaves no room.
+              child: OverflowBar(
+                alignment: MainAxisAlignment.end,
+                overflowAlignment: OverflowBarAlignment.end,
                 spacing: 8,
+                overflowSpacing: 8,
                 children: [
                   LookButton(
                     role: LookRole.plain,
