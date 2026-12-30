@@ -91,7 +91,7 @@ void main() {
 
   // The setting for it, reached by remote from the wait above it.
   renderScreen('screensaver_maze_setting', sizes: const [ScreenSize.tv], (r) async {
-    await r.open('/settings/client');
+    await r.open('/settings/client?category=visual');
     expect(await r.scrollTo(find.text('Screensaver look')), isTrue);
     Focus.of(r.tester.element(find.text('Screensaver'))).requestFocus();
     await r.settle(rounds: 2);
