@@ -1,6 +1,6 @@
 # Casting: what works where
 
-A short overview of the coming version. [CASTING.md](CASTING.md) explains how it is built.
+A short overview for 0.18. [CASTING.md](CASTING.md) explains how it is built.
 
 | From | Chromecast | DLNA | AirPlay video | Another Jellyfin app |
 |---|---|---|---|---|
